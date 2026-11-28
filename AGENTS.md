@@ -41,11 +41,16 @@ instructions, stable contracts, contribution guidance, and legal attribution.
 Internal plans, handoffs, issue ledgers, local validation logs, and unfinished
 roadmaps do not belong in this tree.
 
-The canonical version is in `Directory.Build.props`. An authorized versioned
-source update must agree with README's current version and recent history.
-Keep README's current-version link aligned with CHANGELOG.md, which owns the
-version history; preserve older traceability in Git history. Use Semantic Versioning and retain development suffixes until
-the appropriate release is qualified.
+The canonical version is in `Directory.Build.props` (`Version` and
+`OpenVisionLabProductVersion`, always equal). Everything published to this
+repository is a release and uses plain `X.Y.Z` (Semantic Versioning 2.0.0)
+without a pre-release suffix; development versions (`X.Y.Z-dev.N`) stay in the
+private development repository. Raise the version on every publication: PATCH
+for fixes, MINOR for a new workflow or behavior change, MAJOR (after 1.0) for an
+incompatible change. Keep README's current-version line (English and Korean)
+at the published version and aligned with CHANGELOG.md, which owns the version
+history in Keep a Changelog format (`## [X.Y.Z] - YYYY-MM-DD`). Tag each
+publication `vX.Y.Z`. Existing tags and history stay unchanged.
 
 Commit, push, tag, release publication, and deployment are separate actions.
 Act only within the user's authorized repository and stage. Never force-push
