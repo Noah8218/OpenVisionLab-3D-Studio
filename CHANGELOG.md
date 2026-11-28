@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+## [0.8.2] - 2026-11-29
+
+### Changed
+
+- First release with a plain version number. The source is the same as `0.8.2-dev` below.
+
 ## 0.8.2-dev - 2026-11-23
 
 - Report validation with no expected decisions separately from matched results, and keep the actual preparation error and pending samples when validation cannot start.

@@ -289,13 +289,13 @@ The package quick-start source is available at
 
 - [Contributor rules and versioning](AGENTS.md)
 
-Current version: `v0.8.2-dev` · [Changelog](CHANGELOG.md)
+Current version: `v0.8.2` · [Changelog](CHANGELOG.md)
 
 ## Status and limitations
 
-- The latest hosted Workbench checks fail in docking/render cleanup, threshold-candidate review and one initial property-editor caption. Cause classification is still in progress; this snapshot is not fully CI-qualified.
+- The latest hosted Workbench checks fail in docking/render cleanup, threshold-candidate review and one initial property-editor caption. Cause classification is still in progress; this version is not fully CI-qualified.
 
-- This version is a development source snapshot, not a production qualification. Tags, releases and deployment have separate approval steps.
+- This version is a public source release, not a production qualification.
 - Measurement units follow the input data; the bundled example declares `raw-height` units and is not a calibrated camera capture.
 - Tool selection can still pause the interface. Some native dialog recovery, floating-panel and held-button states remain unverified.
 
