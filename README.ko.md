@@ -10,13 +10,13 @@
 [![CI](https://github.com/Noah8218/OpenVisionLab-3D-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/Noah8218/OpenVisionLab-3D-Studio/actions/workflows/ci.yml)
 ![Windows](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4) ![.NET](https://img.shields.io/badge/.NET-10-512BD4) [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
-![PCB 일괄 검사 예제에서 PCB-A03의 휨 측정 위치를 표시한 화면](docs/assets/openvisionlab-3d-pcb-lot-inspection.gif)
+![PCB 8장의 일괄 검사 결과와 NG 항목별 측정값](docs/assets/openvisionlab-3d-pcb-lot-inspection.gif)
 
 **검사 예제 · PCB 휨**
 
 같은 레시피로 검사한 8장 중 **5장은 OK, 3장은 NG**입니다.
-PCB-A03의 휨(PV)은 **610.88**로 상한 **296**을 넘었습니다. **기판 휨**을 선택하고 **높이** 화면을 열면 측정 영역이 표시됩니다.
-텍스처는 SMD 부품의 위치를, 컬러맵은 높이 차이를 보여줍니다.
+PCB-A03의 휨(PV)은 **608.48**로 상한 **296**을 넘었습니다. 결과표에서 NG 항목의 측정값과 허용 범위를 비교합니다.
+텍스처는 부품의 위치를, 컬러맵은 높이 차이를 보여줍니다.
 
 ## 빠른 시작
 
@@ -44,7 +44,7 @@ PCB-A03의 휨(PV)은 **610.88**로 상한 **296**을 넘었습니다. **기판 
 
 ## 티칭부터 일괄 검사까지
 
-![SMD 기판의 텍스처와 두께, IC 높이, 휨 측정 영역](docs/assets/openvisionlab-3d-pcb-teach.png)
+![PCB의 텍스처와 두께, IC 높이, 휨 측정 영역](docs/assets/openvisionlab-3d-pcb-teach.png)
 
 1. 레시피를 열거나 새 레시피에 C3D 파일을 불러옵니다.
 2. Tool을 추가하고 입력과 ROI를 지정합니다.
@@ -172,7 +172,7 @@ Lot 또는 패드 번호로 검사 결과를 검색합니다. 시편 S3의 P1은
 ROI 안의 높이값으로 기준면을 피팅하고, 기준면 대비 편차를 PV와 RMS로 표시합니다.
 PV는 최대 편차에서 최소 편차를 뺀 값입니다.
 
-PCB 예제에서 기준 시편의 PV는 **193.63**으로 상한 **296** 이내입니다. 휨과 비틀림이 있는 기판은 이 상한을 넘습니다.
+PCB 예제에서 기준 시편의 PV는 **196.27**으로 상한 **296** 이내입니다. 휨과 비틀림이 있는 기판은 이 상한을 넘습니다.
 9점 곡면 보정은 별도의 높이 맵을 생성합니다. 이 예제에서는 보정을 적용하지 않았습니다.
 
 ## Thickness
@@ -184,10 +184,10 @@ PCB 예제에서 기판 두께는 테이블을 기준으로, IC 높이는 IC 옆
 
 | 항목 | 측정값 | 허용 범위 |
 | --- | ---: | ---: |
-| 기판 두께 | 1707.85 | 1502–1913 |
-| IC 높이 | 1403.18 | 1234–1572 |
+| 기판 두께 | 1709.92 | 1502–1913 |
+| IC 높이 | 1403.8 | 1234–1572 |
 
-휨이 있는 PCB-A03의 기판 두께는 **2078.05**로 상한 **1913**을 넘었습니다.
+휨이 있는 PCB-A03의 기판 두께는 **2079.53**으로 상한 **1913**을 넘었습니다.
 
 웨이퍼는 중앙 1곳, 중간 반경 4곳, 대각선 4곳에서 두께를 측정합니다.
 각 지점의 기준 ROI는 진공 척 위에 둡니다.
@@ -222,9 +222,9 @@ C3D를 연 뒤 **색상·높이 표시 → 영상 선택…** 메뉴에서 높�
 
 </details>
 
-PCB와 웨이퍼 시연에는 검사 조건별 차이를 보여주기 위해 만든 C3D 예제 파일을 사용했습니다. PCB의 SMD 텍스처 밝기는 높이와 무관합니다.
+PCB와 웨이퍼 시연에는 검사 조건별 차이를 보여주기 위해 만든 C3D 예제 파일을 사용했습니다. PCB의 텍스처 밝기는 높이와 무관합니다.
 웨이퍼는 단일 픽셀 노이즈가 없는 데이터로, 높이 표시 범위를 10650–10730으로 설정했습니다.
-웨이퍼 GIF의 커서는 녹화한 포인터 위치에 맞춰 표시했습니다.
+PCB와 웨이퍼 GIF의 커서는 녹화한 포인터 위치에 맞춰 표시했습니다.
 
 시연용 PCB·웨이퍼 파일과 레시피는 저장소에 포함되지 않습니다.
 직접 실행할 수 있는 예제는 [Thickness Coupon](3D/Samples/ThicknessCouponV1/README.md)입니다.
@@ -308,7 +308,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-windows-app.
 - [샘플 출처·고지](3D/PublicSamples/README.md)
 - [Source Quality 및 지원 ZIP 내보내기](docs/README.md)
 
-현재 버전: `v0.9.0` · [변경 이력](CHANGELOG.md)
+현재 버전: `v0.9.1` · [변경 이력](CHANGELOG.md)
 
 ## 사용 시 제한 사항
 

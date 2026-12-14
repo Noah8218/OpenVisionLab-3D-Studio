@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-14
+
+### Fixed
+
+- Restored the original PCB inspection GIFs and screenshots. Updated the English and Korean captions and measurements to match.
+
 ## [0.9.0] - 2026-12-14
 
 ### Added

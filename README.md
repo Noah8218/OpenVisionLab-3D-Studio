@@ -10,13 +10,13 @@ Run it on a batch of files, then select a failed step to see the measurement loc
 [![CI](https://github.com/Noah8218/OpenVisionLab-3D-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/Noah8218/OpenVisionLab-3D-Studio/actions/workflows/ci.yml)
 ![Windows](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4) ![.NET](https://img.shields.io/badge/.NET-10-512BD4) [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
-![Batch inspection example showing the warpage measurement on PCB-A03](docs/assets/openvisionlab-3d-pcb-lot-inspection-en.gif)
+![Batch inspection of eight PCBs with failed measurements and limits](docs/assets/openvisionlab-3d-pcb-lot-inspection-en.gif)
 
 **Example · PCB warpage**
 
 The same recipe checked eight boards. **Five passed and three failed.**
-On PCB-A03, the peak-to-valley (PV) reading of **610.88** exceeded the limit of **296**. Select **Board warpage** and switch to **Height** to see the measured region.
-The texture shows the surface-mount components. The color map shows height differences.
+On PCB-A03, the peak-to-valley (PV) reading of **608.48** exceeded the limit of **296**. The results table shows each failed measurement and its limits.
+The texture shows the components. The color map shows height differences.
 
 ## Quick start
 
@@ -173,7 +173,7 @@ If process stability is unknown, the report gives the reason it cannot calculate
 Warpage fits a reference plane to the heights in the ROI and reports PV and RMS deviation.
 PV is the difference between the highest and lowest deviations from that plane.
 
-In the PCB example, the reference board measures **193.63** PV, below the **296** limit. The bowed and twisted boards exceed it.
+In the PCB example, the reference board measures **196.27** PV, below the **296** limit. The bowed and twisted boards exceed it.
 Nine-point surface compensation creates a separate height map. This example uses the original map.
 
 ## Thickness
@@ -185,10 +185,10 @@ The PCB example uses two reference surfaces. Board thickness is measured from th
 
 | Measurement | Reading | Limits |
 | --- | ---: | ---: |
-| Board thickness | 1707.85 | 1502–1913 |
-| IC height | 1403.18 | 1234–1572 |
+| Board thickness | 1709.92 | 1502–1913 |
+| IC height | 1403.8 | 1234–1572 |
 
-On the bowed board **PCB-A03**, the thickness reading of **2078.05** exceeds the upper limit of **1913**.
+On the bowed board **PCB-A03**, the thickness reading of **2079.53** exceeds the upper limit of **1913**.
 
 The wafer recipe checks nine points, one at the center, four at mid-radius and four on the diagonals.
 Each point uses its own reference ROI on the vacuum chuck.
@@ -225,7 +225,7 @@ Changing the texture leaves the height readings and inspection input unchanged.
 
 The PCB and wafer examples use C3D files created to demonstrate different inspection conditions. The brightness of the PCB texture is independent of height.
 The wafer scans contain no isolated noise pixels. Their height display range is 10650–10730.
-The wafer GIF shows the pointer at its recorded positions.
+The PCB and wafer GIFs show the pointer at its recorded positions.
 
 The repository excludes the PCB and wafer demo scans and recipes.
 Use the bundled [Thickness Coupon](3D/Samples/ThicknessCouponV1/README.md) to run an inspection.
@@ -309,7 +309,7 @@ It contains the app, .NET runtime, samples, recipes, user documentation, license
 - [Sample data and attribution](3D/PublicSamples/README.md)
 - [Source Quality and support ZIP export](docs/README.md)
 
-Current version: `v0.9.0` · [Changelog](CHANGELOG.md)
+Current version: `v0.9.1` · [Changelog](CHANGELOG.md)
 
 ## Status and limitations
 
