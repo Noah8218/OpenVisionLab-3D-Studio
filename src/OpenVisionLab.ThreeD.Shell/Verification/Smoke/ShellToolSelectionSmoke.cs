@@ -82,6 +82,12 @@ internal sealed class ShellToolSelectionSmoke
         {
             workbenchView.ActivateSelectedToolPane();
             await dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+            // The selected recipe may restore the Region page. Open Conditions before inspecting its fields.
+            var conditions = ShellSmokeArtifacts.FindVisualDescendants<RadioButton>(workbenchView)
+                .FirstOrDefault(tab => tab.IsVisible
+                    && System.Windows.Automation.AutomationProperties.GetAutomationId(tab) == "SelectedToolEditorPageAll");
+            conditions?.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, true);
+            await dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
             var parametersExpander = ShellSmokeArtifacts.FindVisualDescendants<Expander>(workbenchView)
                 .FirstOrDefault(expander =>
                     System.Windows.Automation.AutomationProperties.GetAutomationId(expander)

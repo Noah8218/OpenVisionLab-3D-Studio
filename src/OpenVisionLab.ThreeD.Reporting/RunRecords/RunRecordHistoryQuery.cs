@@ -36,6 +36,8 @@ public static class RunRecordHistoryQuery
 
         var records = new List<RunRecordHistoryEntry>();
         var issues = new List<RunRecordHistoryIssue>();
+        var lots = RunRecordHistoryAnalysis.ReadLots(queryOptions.LotsPath);
+        var runIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var stagingCount = 0;
         var candidatePaths = Directory
             .EnumerateFiles(fullRootPath, "run-record.json", SearchOption.AllDirectories)
@@ -54,16 +56,39 @@ public static class RunRecordHistoryQuery
 
             try
             {
-                var record = InspectionRunRecordJson.Read(fullCandidatePath);
-                records.Add(CreateEntry(fullCandidatePath, record));
+                if (!queryOptions.HasAnalysis)
+                {
+                    records.Add(CreateEntry(fullCandidatePath, InspectionRunRecordJson.Read(fullCandidatePath)));
+                    continue;
+                }
+
+                var record = InspectionRunRecordJson.ReadEvidence(fullCandidatePath, out var hash);
+                if (record.RecordedAtUtc == default)
+                    throw new InvalidDataException("The Run Record timestamp is missing.");
+                var entry = CreateEntry(fullCandidatePath, record);
+                records.Add(entry with { Detail = RunRecordHistoryAnalysis.Project(record, hash, queryOptions) });
             }
             catch (Exception exception) when (IsRecordReadFailure(exception))
             {
                 issues.Add(new RunRecordHistoryIssue(
                     fullCandidatePath,
                     $"{exception.GetType().Name}: {exception.Message}"));
+                continue;
+            }
+
+            var current = records[^1];
+            if (!runIds.Add(current.RunId))
+                throw new InvalidDataException($"Duplicate Run ID '{current.RunId}' in history.");
+            if (lots.Remove(current.RunId, out var binding))
+            {
+                if (binding.RunId != current.RunId || binding.RunRecordSha256 != current.Detail!.RunRecordSha256)
+                    throw new InvalidDataException($"Lot binding does not match the saved record for '{current.RunId}'.");
+                records[^1] = current with { Detail = current.Detail with { LotId = binding.LotId } };
             }
         }
+
+        if (lots.Count > 0)
+            throw new InvalidDataException($"No readable Run Record for lot binding '{lots.Keys.First()}'.");
 
         records.Sort(CompareEntries);
         var filteredRecords = records
@@ -86,7 +111,10 @@ public static class RunRecordHistoryQuery
             filteredRecords.ToArray(),
             issues.ToArray(),
             records.Count - filteredRecords.Count,
-            queryOptions);
+            queryOptions)
+        {
+            Analysis = queryOptions.HasAnalysis ? RunRecordHistoryAnalysis.Summarize(filteredRecords, queryOptions) : null
+        };
     }
 
     public static RunRecordHistorySummary Summarize(
@@ -169,7 +197,7 @@ public static class RunRecordHistoryQuery
         return double.MaxValue;
     }
 
-    private static RunRecordHistoryEntry CreateEntry(
+    internal static RunRecordHistoryEntry CreateEntry(
         string jsonPath,
         InspectionRunRecord record)
     {
@@ -207,7 +235,7 @@ public static class RunRecordHistoryQuery
             stepCount) { WorkflowKind = record.WorkflowKind };
     }
 
-    private static bool IsTransientPath(string rootPath, string candidatePath)
+    internal static bool IsTransientPath(string rootPath, string candidatePath)
     {
         var relativePath = Path.GetRelativePath(rootPath, candidatePath);
         var segments = relativePath.Split(
@@ -261,7 +289,10 @@ public sealed record RunRecordHistoryQueryResult(
     IReadOnlyList<RunRecordHistoryEntry> Records,
     IReadOnlyList<RunRecordHistoryIssue> Issues,
     int FilteredOutRecordCount,
-    RunRecordHistoryQueryOptions Filter);
+    RunRecordHistoryQueryOptions Filter)
+{
+    public RunRecordHistoryAnalysis? Analysis { get; init; }
+}
 
 public sealed record RunRecordHistoryQueryOptions(
     ResultStatus? Status = null,
@@ -269,8 +300,27 @@ public sealed record RunRecordHistoryQueryOptions(
     DateTimeOffset? FromUtc = null,
     DateTimeOffset? ToUtc = null)
 {
+    public string? LotsPath { get; init; }
+    public string? LotId { get; init; }
+    public string? RecipeSha256 { get; init; }
+    public string? StepId { get; init; }
+    public string? MetricName { get; init; }
+    public double? QuantileTailFraction { get; init; }
+    internal bool HasAnalysis => LotsPath is not null || RecipeSha256 is not null || MetricName is not null;
+
     public void Validate()
     {
+        if (LotsPath is not null && string.IsNullOrWhiteSpace(LotsPath)
+            || LotId is not null && (LotsPath is null || !RunRecordHistoryAnalysis.ValidId(LotId)))
+            throw new ArgumentException("A lot filter requires --history-lots <file> and a nonempty lot ID.");
+        if (RecipeSha256 is not null && !ToolRecipeValidationSampleDefinition.IsValidSourceSha256(RecipeSha256))
+            throw new ArgumentException("The recipe SHA-256 must contain 64 hexadecimal digits.");
+        if ((StepId is not null || MetricName is not null)
+            && (!RunRecordHistoryAnalysis.ValidId(StepId) || !RunRecordHistoryAnalysis.ValidId(MetricName)))
+            throw new ArgumentException("Metric statistics require both --history-step and --history-metric.");
+        if (QuantileTailFraction is { } tail && (MetricName is null || !double.IsFinite(tail) || tail is < 0 or >= 0.5))
+            throw new ArgumentException("--history-quantile-tail requires --history-step, --history-metric and a fraction in [0, 0.5).");
+
         if (ToolName is not null && string.IsNullOrWhiteSpace(ToolName))
         {
             throw new ArgumentException(
@@ -293,6 +343,8 @@ public sealed record RunRecordHistoryQueryOptions(
         ArgumentNullException.ThrowIfNull(record);
         var recordedAtUtc = record.RecordedAtUtc.ToUniversalTime();
         return (Status is null || record.Status == Status)
+            && (LotId is null || string.Equals(LotId, record.Detail?.LotId, StringComparison.OrdinalIgnoreCase))
+            && (RecipeSha256 is null || string.Equals(RecipeSha256, record.Detail?.RecipeSha256, StringComparison.OrdinalIgnoreCase))
             && (ToolName is null
                 || string.Equals(record.ToolName, ToolName, StringComparison.Ordinal))
             && (FromUtc is null || recordedAtUtc >= FromUtc.Value.ToUniversalTime())
@@ -327,6 +379,7 @@ public sealed record RunRecordHistoryEntry(
     int StepCount)
 {
     public RunRecordWorkflowKind WorkflowKind { get; init; }
+    public RunRecordHistoryDetail? Detail { get; init; }
 }
 
 public sealed record RunRecordHistoryIssue(string JsonPath, string Reason);

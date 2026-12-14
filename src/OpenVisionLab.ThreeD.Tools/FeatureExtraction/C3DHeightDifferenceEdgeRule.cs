@@ -18,7 +18,10 @@ public sealed record C3DHeightDifferenceEdgeInput(
 
 public sealed record C3DHeightDifferenceEdgeEvaluation(
     ToolResult Result,
-    C3DHeightDifferenceEdgePointSet? Output);
+    C3DHeightDifferenceEdgePointSet? Output)
+{
+    internal IReadOnlyList<HeightDifferenceEdgeScanlineDiagnostics>? Scanlines { get; init; }
+}
 
 /// <summary>
 /// C3D lineage/result adapter. Adjacent-pair scan and strongest-per-scanline
@@ -120,7 +123,10 @@ public static class C3DHeightDifferenceEdgeRule
                         new Metric("Accepted magnitude mean", MetricKind.Deviation, diagnostics.AcceptedMagnitudeMean, input.Source.Unit)
                     ],
                     [new Overlay(input.OutputEntityId, OverlayKind.Point, "Height-difference edge points", SourceEntityId: input.Source.EntityId)]),
-                output);
+                output)
+            {
+                Scanlines = numericalDiagnostics.Scanlines
+            };
         }
         catch (OperationCanceledException)
         {

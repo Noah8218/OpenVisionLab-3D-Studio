@@ -125,7 +125,7 @@
                 <DataTrigger Binding="{Binding Agreement}" Value="Error"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.Error, Korean='오류', English='Error'}" /><Setter Property="Foreground" Value="{DynamicResource ThreeD.WarningBrush}" /></DataTrigger>
                 <DataTrigger Binding="{Binding Agreement}" Value="Warning"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.Warning, Korean='경고', English='Warning'}" /><Setter Property="Foreground" Value="{DynamicResource ThreeD.WarningBrush}" /></DataTrigger>
                 <DataTrigger Binding="{Binding Agreement}" Value="Unset"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.Unset, Korean='—', English='Expectation unset'}" /></DataTrigger>
-                <DataTrigger Binding="{Binding Agreement}" Value="HeldOut"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Test', English='Held-out'}" /></DataTrigger>
+                <DataTrigger Binding="{Binding Agreement}" Value="HeldOut"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Test', English='Test'}" /></DataTrigger>
             </Style.Triggers>
         </Style>
         <Style x:Key="ValidationMatrixAgreementLabelStyle" TargetType="TextBlock" BasedOn="{StaticResource ValidationAgreementTextStyle}">
@@ -342,8 +342,7 @@
                                            Foreground="{DynamicResource ThreeD.MutedTextBrush}"
                                            FontSize="12"
                                            Text="{Binding OrderedRunEvidenceSummary}"
-                                           TextTrimming="CharacterEllipsis"
-                                           ToolTip="{Binding CurrentOrderedRunRecordPath}" />
+                                           TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -834,10 +833,10 @@
                                            Margin="0,0,3,4"
                                            Appearance="Secondary"
                                            Icon="{ui:SymbolIcon Document24}"
-                                           Content="{Binding Localization.RunRecordOpenCurrent}"
+                                           Content="{shell:ThreeDText Key=ThreeD.Validation.OpenOriginalRecord, Korean='기록 원본 열기', English='Open original record'}"
                                            Command="{Binding RunRecordContext.OpenRunRecordCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                            AutomationProperties.AutomationId="RunRecordOpenJsonButton"
-                                           AutomationProperties.Name="{Binding Localization.RunRecordOpenCurrent}" />
+                                           AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.OpenOriginalRecord, Korean='기록 원본 열기', English='Open original record'}" />
                                 <ui:Button Margin="0,0,3,4"
                                            Appearance="Secondary"
                                            Icon="{ui:SymbolIcon DocumentText24}"
@@ -1142,7 +1141,7 @@
                                     <TextBlock Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
                                                FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Typography.NumeralAlignment="Tabular"
                                                FontSize="12"
-                                               Text="{Binding RunRecordContext.RunRecordComparisonDetails, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                               Text="{Binding RunRecordContext.RunRecordComparisonDisplayDetails, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                TextWrapping="Wrap"
                                                AutomationProperties.AutomationId="RunRecordComparisonDetails" />
                                 </ScrollViewer>
@@ -1907,7 +1906,7 @@
                                                 <TextBlock Margin="0,4,0,0" FontSize="12" LineHeight="19.2" Text="{Binding MismatchGuidance}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
                                                 <WrapPanel Margin="0,2,0,0">
                                                     <Button Style="{StaticResource ValidationMismatchActionStyle}" Padding="8,2" Margin="0,0,6,4" Command="{Binding DataContext.OpenValidationSetComparisonCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ><StackPanel Orientation="Horizontal"><ui:SymbolIcon Width="14" Height="14" Margin="0,0,5,0" Symbol="ArrowRight24" /><TextBlock Text="{shell:ThreeDText Key=ThreeD.Validation.CompareInTeach, Korean='티칭에서 비교', English='Compare in Teach'}" /></StackPanel></Button>
-                                                    <Button Style="{StaticResource ValidationMismatchActionStyle}" Padding="8,2" Margin="0,0,6,4" Command="{Binding RunRecordContext.OpenSelectedValidationIssueInTeachCommand, ElementName=ValidationReviewRoot}" CommandParameter="{Binding}" ><StackPanel Orientation="Horizontal"><ui:SymbolIcon Width="14" Height="14" Margin="0,0,5,0" Symbol="Settings24" /><TextBlock Text="{shell:ThreeDText Key=ThreeD.Validation.OpenSettings, Korean='도구 설정 열기', English='Open tool settings'}" /></StackPanel></Button>
+                                                    <Button Style="{StaticResource ValidationMismatchActionStyle}" Padding="8,2" Margin="0,0,6,4" Command="{Binding RunRecordContext.OpenSelectedValidationIssueInTeachCommand, ElementName=ValidationReviewRoot}" CommandParameter="{Binding}" ><StackPanel Orientation="Horizontal"><ui:SymbolIcon Width="14" Height="14" Margin="0,0,5,0" Symbol="Settings24" /><TextBlock Text="{shell:ThreeDText Key=ThreeD.Validation.OpenSettings, Korean='Tool 설정 열기', English='Open tool settings'}" /></StackPanel></Button>
                                                     <Button Style="{StaticResource ValidationMismatchActionStyle}" Padding="8,2" Margin="0,0,6,4" Command="{Binding DataContext.OpenValidationMismatchSectionCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ><StackPanel Orientation="Horizontal"><ui:SymbolIcon Width="14" Height="14" Margin="0,0,5,0" Symbol="SlideText24" /><TextBlock Text="{shell:ThreeDText Key=ThreeD.Validation.InputSection, Korean='입력 단면 보기', English='View input section'}" /></StackPanel></Button>
                                                     <Button Style="{StaticResource ValidationMismatchActionStyle}" Padding="8,2" Margin="0,0,6,4" Command="{Binding DataContext.ValidationWorkspace.OpenMismatchDistributionCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ><StackPanel Orientation="Horizontal"><ui:SymbolIcon Width="14" Height="14" Margin="0,0,5,0" Symbol="ChartMultiple24" /><TextBlock Text="{shell:ThreeDText Key=ThreeD.Validation.ValueDistribution, Korean='값 분포', English='Value distribution'}" /></StackPanel></Button>
                                                 </WrapPanel>
@@ -1916,11 +1915,11 @@
                                     </DataTemplate></ListBox.ItemTemplate>
                                 </ListBox>
                                 <TextBlock Margin="20" VerticalAlignment="Center" HorizontalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" AutomationProperties.AutomationId="ValidationMismatchEmptyState">
-                                    <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.ComparisonPending, Korean='정답과 비교를 마치지 못한 샘플이 있습니다.', English='Some samples with an expected decision still need a comparison.'}" /><Style.Triggers>
-                                        <DataTrigger Binding="{Binding AllValidationExpectationsMatch}" Value="True"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.ExpectedSamplesMatch, Korean='정답이 있는 샘플이 모두 일치합니다.', English='All samples with an expected decision match.'}" /></DataTrigger>
-                                        <DataTrigger Binding="{Binding HasValidationExpectations}" Value="False"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.NoExpectedDecisions, Korean='정답이 지정된 샘플이 없습니다.', English='No samples have an expected decision.'}" /></DataTrigger>
+                                    <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.ComparisonPending, Korean='정답 비교 미완료', English='Comparison pending'}" /><Style.Triggers>
+                                        <DataTrigger Binding="{Binding AllValidationExpectationsMatch}" Value="True"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.ExpectedSamplesMatch, Korean='정답 지정 샘플 모두 일치', English='All labeled samples match'}" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding HasValidationExpectations}" Value="False"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.NoExpectedDecisions, Korean='정답 지정 샘플 없음', English='No labeled samples'}" /></DataTrigger>
                                         <DataTrigger Binding="{Binding HasValidationMismatches}" Value="False"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
-                                        <DataTrigger Binding="{Binding HasValidationResults}" Value="False"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.NoResults, Korean='검증 결과가 없습니다.', English='No validation results.'}" /></DataTrigger>
+                                        <DataTrigger Binding="{Binding HasValidationResults}" Value="False"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.NoResults, Korean='검증 결과 없음', English='No validation results'}" /></DataTrigger>
                                     </Style.Triggers></Style></TextBlock.Style>
                                 </TextBlock>
                             </Grid>
@@ -1934,7 +1933,7 @@
                                 <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                                     <StackPanel Margin="12,8">
                                         <TextBlock FontWeight="SemiBold" Text="{Binding SelectedValidationDistributionOutput.Label}" TextWrapping="Wrap" />
-                                        <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" TextWrapping="Wrap" Text="{shell:ThreeDText Key=ThreeD.Validation.DistributionLegend, Korean='정답 OK ○ · 정답 NG ◆ · Test Ⅱ · 노란 고리 = 불일치', English='Expected OK ○ · expected NG ◆ · held-out Ⅱ · yellow ring = mismatch'}" />
+                                        <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" TextWrapping="Wrap" Text="{shell:ThreeDText Key=ThreeD.Validation.DistributionLegend, Korean='정답 OK ○ · 정답 NG ◆ · Test Ⅱ · 노란 고리 = 불일치', English='Expected OK ○ · expected NG ◆ · Test Ⅱ · yellow ring = mismatch'}" />
                                         <Border Padding="10,8" Margin="0,6,0,0" Background="{DynamicResource ThreeD.PanelAlternateBrush}" BorderBrush="{DynamicResource ThreeD.SoftDividerBrush}" BorderThickness="1" CornerRadius="6">
                                             <TextBlock x:Name="ValidationDistributionReadout" FontSize="13" TextWrapping="Wrap" Text="{Binding SelectedValidationDistributionReadout}"
                                                        AutomationProperties.AutomationId="ValidationDistributionReadout" AutomationProperties.Name="{Binding SelectedValidationDistributionReadout}" />
@@ -1949,14 +1948,14 @@
                                                     <ComboBox x:Name="ValidationDistributionCandidates" Width="250" ItemsSource="{Binding ValidationDistributionCandidates}" DisplayMemberPath="Limits" AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.Candidate, Korean='후보', English='Candidate'}" />
                                                 </WrapPanel>
                                                 <WrapPanel Margin="0,6,0,0">
-                                                    <Button Margin="0,0,6,4" Padding="8,4" Command="{Binding ProposeValidationThresholdCandidateCommand}" Content="{shell:ThreeDText Key=ThreeD.Validation.ProposeDraft, Korean='초안 제안', English='Propose draft'}" />
-                                                    <Button Margin="0,0,6,4" Padding="8,4" Command="{Binding ReviewValidationThresholdCandidateCommand}" Content="{shell:ThreeDText Key=ThreeD.Validation.ReviewDraft, Korean='초안 검토', English='Review draft'}" />
+                                                    <Button Margin="0,0,6,4" Padding="8,4" Command="{Binding ProposeValidationThresholdCandidateCommand}" Content="{shell:ThreeDText Key=ThreeD.Validation.ProposeDraft, Korean='설정안 생성', English='Propose draft'}" />
+                                                    <Button Margin="0,0,6,4" Padding="8,4" Command="{Binding ReviewValidationThresholdCandidateCommand}" Content="{shell:ThreeDText Key=ThreeD.Validation.ReviewDraft, Korean='설정안 검토', English='Review draft'}" />
                                                     <Button Margin="0,0,6,4" Padding="8,4" Command="{Binding ApplyValidationThresholdCandidateCommand}" Content="{shell:ThreeDText Key=ThreeD.Validation.ApplyDraft, Korean='설정창에 입력', English='Enter in settings'}" />
                                                 </WrapPanel>
                                                 <TextBlock FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="{Binding ValidationThresholdAssistantSummary}" TextWrapping="Wrap" />
                                             </StackPanel>
                                         </Border>
-                                        <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" TextWrapping="Wrap" Text="{shell:ThreeDText Key=ThreeD.Validation.ManualLimits, Korean='후보 입력 후 티칭에서 적용하세요.', English='Apply the entered candidate in Teach.'}" />
+                                        <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" TextWrapping="Wrap" Text="{shell:ThreeDText Key=ThreeD.Validation.ManualLimits, Korean='티칭에서 적용', English='Apply in Teach'}" />
                                     </StackPanel>
                                 </ScrollViewer>
                             </Grid>
@@ -1986,14 +1985,14 @@
                                           IsReadOnly="True"
                                           ItemsSource="{Binding ValidationEvidenceDistributions}"
                                           HeadersVisibility="Column"
-                                          AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.LabeledMetricDistributionsAccessible, Korean='도구·영역별 측정값 분포', English='Measurement distributions by tool and region'}">
+                                          AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.LabeledMetricDistributionsAccessible, Korean='Tool·영역별 측정값 분포', English='Measurement distributions by tool and region'}">
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Width="78" Header="{Binding ValidationSetScope, Source={x:Static shell:ThreeDLocalization.Shared}}" Binding="{Binding Scope}" />
                                         <DataGridTextColumn Width="130" Header="{Binding ValidationSetOwner, Source={x:Static shell:ThreeDLocalization.Shared}}" Binding="{Binding OwnerName}" />
                                         <DataGridTextColumn Width="150" Header="{Binding ValidationSetMetric, Source={x:Static shell:ThreeDLocalization.Shared}}" Binding="{Binding MetricName}" />
-                                        <DataGridTextColumn Width="1*" Header="{shell:ThreeDText Key=ThreeD.Validation.GoodDevelopment, Korean='양품 · 조정용', English='Good · adjustment'}" Binding="{Binding Good}" />
-                                        <DataGridTextColumn Width="1*" Header="{shell:ThreeDText Key=ThreeD.Validation.BadDevelopment, Korean='불량 · 조정용', English='Bad · adjustment'}" Binding="{Binding Bad}" />
-                                        <DataGridTextColumn Width="1*" Header="{shell:ThreeDText Key=ThreeD.Validation.HeldOutExcluded, Korean='Test · 제외', English='Held-out · excluded'}" Binding="{Binding HeldOut}" />
+                                        <DataGridTextColumn Width="1*" Header="{shell:ThreeDText Key=ThreeD.Validation.GoodDevelopment, Korean='양품 · Tuning', English='Good · Tuning'}" Binding="{Binding Good}" />
+                                        <DataGridTextColumn Width="1*" Header="{shell:ThreeDText Key=ThreeD.Validation.BadDevelopment, Korean='불량 · Tuning', English='Bad · Tuning'}" Binding="{Binding Bad}" />
+                                        <DataGridTextColumn Width="1*" Header="{shell:ThreeDText Key=ThreeD.Validation.HeldOutExcluded, Korean='Test · 제외', English='Test · excluded'}" Binding="{Binding HeldOut}" />
                                     </DataGrid.Columns>
                                 </DataGrid>
                             </StackPanel>
@@ -2206,12 +2205,12 @@
                                           ItemsSource="{Binding ValidationThresholdParameterChanges}"
                                           HeadersVisibility="Column"
                                           Visibility="{Binding HasValidationThresholdParameterChanges, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                          AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.ReviewedTypedParameterChangesAccessible, Korean='검토한 설정값 변경', English='Reviewed typed parameter changes'}">
+                                          AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.ReviewedTypedParameterChangesAccessible, Korean='설정 변경 내역', English='Reviewed typed parameter changes'}">
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn Width="1*" Header="{shell:ThreeDText Key=ThreeD.Validation.TypedParameter, Korean='도구 설정값', English='Typed parameter'}" Binding="{Binding ParameterName}" />
+                                        <DataGridTextColumn Width="1*" Header="{shell:ThreeDText Key=ThreeD.Validation.TypedParameter, Korean='Tool 설정값', English='Typed parameter'}" Binding="{Binding ParameterName}" />
                                         <DataGridTextColumn Width="95" Header="{shell:ThreeDText Key=ThreeD.Validation.Before, Korean='이전 값', English='Before'}" Binding="{Binding BeforeValue}" />
-                                        <DataGridTextColumn Width="82" Header="{shell:ThreeDText Key=ThreeD.Validation.Suggested, Korean='제안 값', English='Suggested'}" Binding="{Binding ProposedValue}" />
-                                        <DataGridTextColumn Width="82" Header="{shell:ThreeDText Key=ThreeD.Validation.Manual, Korean='수동 값', English='Manual'}" Binding="{Binding ManualValue}" />
+                                        <DataGridTextColumn Width="82" Header="{shell:ThreeDText Key=ThreeD.Validation.Suggested, Korean='제안값', English='Suggested'}" Binding="{Binding ProposedValue}" />
+                                        <DataGridTextColumn Width="82" Header="{shell:ThreeDText Key=ThreeD.Validation.Manual, Korean='입력값', English='Manual'}" Binding="{Binding ManualValue}" />
                                     </DataGrid.Columns>
                                 </DataGrid>
                                 <DataGrid x:Name="ValidationThresholdHeldOutGrid"
@@ -2227,7 +2226,7 @@
                                           ItemsSource="{Binding ValidationThresholdHeldOutSamples}"
                                           HeadersVisibility="Column"
                                           Visibility="{Binding HasValidationThresholdHeldOutEvidence, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                          AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.HeldOutReplayEvidenceAccessible, Korean='검증 샘플 재검사 기록', English='Explicit Held-out replay evidence'}">
+                                          AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.HeldOutReplayEvidenceAccessible, Korean='검증 샘플 재검사 기록', English='Explicit Test replay evidence'}">
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Width="32" Header="#" Binding="{Binding SampleOrder}" />
                                         <DataGridTextColumn Width="115" Header="{Binding ValidationSetFile, Source={x:Static shell:ThreeDLocalization.Shared}}" Binding="{Binding FileName}" />
@@ -2281,7 +2280,7 @@
                                           SelectionMode="Single"
                                           SelectionUnit="FullRow"
                                           HeadersVisibility="Column"
-                                          AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.DeterministicThresholdCandidatesAccessible, Korean='임계값 후보', English='Threshold candidates'}">
+                                          AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.DeterministicThresholdCandidatesAccessible, Korean='Threshold 후보', English='Threshold candidates'}">
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Width="92" Header="{Binding ValidationSetScope, Source={x:Static shell:ThreeDLocalization.Shared}}" Binding="{Binding Scope}" />
                                         <DataGridTextColumn Width="125" Header="{Binding ValidationSetOwner, Source={x:Static shell:ThreeDLocalization.Shared}}" Binding="{Binding OwnerName}" />
@@ -2306,7 +2305,7 @@
                                           IsReadOnly="True"
                                           ItemsSource="{Binding SelectedValidationThresholdDecisions}"
                                           HeadersVisibility="Column"
-                                          AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.SelectedThresholdSampleDecisionsAccessible, Korean='선택 임계값 후보의 정확한 샘플 판정', English='Exact sample decisions for selected threshold candidate'}">
+                                          AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.SelectedThresholdSampleDecisionsAccessible, Korean='선택 Threshold 후보의 정확한 샘플 판정', English='Exact sample decisions for selected threshold candidate'}">
                                     <DataGrid.Columns>
                                         <DataGridTextColumn Width="32" Header="#" Binding="{Binding SampleOrder}" />
                                         <DataGridTextColumn Width="115" Header="{Binding ValidationSetFile, Source={x:Static shell:ThreeDLocalization.Shared}}" Binding="{Binding FileName}" />

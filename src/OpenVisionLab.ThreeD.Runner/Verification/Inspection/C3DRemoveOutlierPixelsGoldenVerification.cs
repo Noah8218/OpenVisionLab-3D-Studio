@@ -81,6 +81,7 @@ internal static class C3DRemoveOutlierPixelsGoldenVerification
         var sourceFileUnchanged = sourceBytesBefore.LongLength == sourceBytesAfter.LongLength
             && string.Equals(sourceSha256Before, sourceSha256After, StringComparison.Ordinal)
             && sourceBytesBefore.SequenceEqual(sourceBytesAfter);
+        var preprocessing = VerifyPreprocessingImpact(directory);
         cases.Add(
             Check(
                 "recipe-adapter-parity-and-source-file-immutability",
@@ -94,8 +95,8 @@ internal static class C3DRemoveOutlierPixelsGoldenVerification
                 && !string.Equals(adapterOutput.EntityId, fixture.EntityId, StringComparison.OrdinalIgnoreCase)
                 && !string.Equals(Path.GetFullPath(outputPath), Path.GetFullPath(fixturePath), StringComparison.OrdinalIgnoreCase)
                 && saved?.ContentSha256 == adapterOutput.ContentSha256
-                && sourceFileUnchanged,
-                $"status={adapter.Result.Status};sourceBefore={sourceSha256Before};sourceAfter={sourceSha256After};bytesBefore={sourceBytesBefore.LongLength};bytesAfter={sourceBytesAfter.LongLength};output={adapter.Output?.ContentSha256};outputEntity={adapter.Output?.EntityId};outputPath={outputPath};isDerived={adapter.Output?.IsDerived};root={adapter.Output?.RootSourceSha256};mask={adapter.OutlierMask?.Sha256}"));
+                && sourceFileUnchanged && preprocessing.Passed,
+                $"status={adapter.Result.Status};sourceBefore={sourceSha256Before};sourceAfter={sourceSha256After};bytesBefore={sourceBytesBefore.LongLength};bytesAfter={sourceBytesAfter.LongLength};output={adapter.Output?.ContentSha256};outputEntity={adapter.Output?.EntityId};outputPath={outputPath};isDerived={adapter.Output?.IsDerived};root={adapter.Output?.RootSourceSha256};mask={adapter.OutlierMask?.Sha256};preprocessingImpact={preprocessing.Passed}"));
 
         cases.Add(VerifyRunnerReportAtomicity(directory, recipePath));
 
@@ -178,10 +179,152 @@ internal static class C3DRemoveOutlierPixelsGoldenVerification
             cases.Select(
                 item =>
                     $"{item.Name}|{(item.Passed ? "PASS" : "FAIL")}|{item.Evidence}"));
+        lines.AddRange(preprocessing.Lines);
         File.WriteAllLines(fullReportPath, lines);
         Console.WriteLine(
             $"Remove Outlier Pixels golden verification: {(passed == cases.Count ? "PASS" : "FAIL")} ({passed}/{cases.Count})");
         return passed == cases.Count ? 0 : 1;
+    }
+
+    private static (bool Passed, IReadOnlyList<string> Lines) VerifyPreprocessingImpact(string reportDirectory)
+    {
+        const int width = 17, height = 17, missingRow = 2, missingColumn = 2;
+        const double background = 100d, amplitude = 40d, pvLimit = 20d;
+        var directory = Path.Combine(reportDirectory, "preprocessing-impact");
+        Directory.CreateDirectory(directory);
+        var lines = new List<string>
+        {
+            "PreprocessingContract|fixture=synthetic|unit=raw-height|medianKernel=3|outlierWindow=3|outlierMinimumNeighbors=3|outlierDeviationStrictlyGreaterThan=20|outlierPolicy=SetMissing|warpagePvLimit=20|warpageRmsLimit=1000|originalMissing=row2,column2"
+        };
+        var scenarios = new[] { (Name: "clean", Size: 0, Offset: 0d), (Name: "noise-spike-1", Size: 1, Offset: amplitude) }
+            .Concat(new[] { 1, 2, 3, 5 }.SelectMany(size => new[] { ($"bump-{size}", size, amplitude), ($"dent-{size}", size, -amplitude) }));
+        var allPassed = true;
+        string? spikeIdentity = null;
+        foreach (var (name, size, offset) in scenarios)
+        {
+            var values = Enumerable.Repeat(background, width * height).ToArray();
+            values[missingRow * width + missingColumn] = double.NaN;
+            var first = (width - size) / 2;
+            var feature = new List<int>();
+            for (var row = first; row < first + size; row++)
+            for (var column = first; column < first + size; column++)
+            {
+                var index = row * width + column;
+                values[index] = background + offset;
+                feature.Add(index);
+            }
+
+            var scenarioDirectory = Path.Combine(directory, name);
+            Directory.CreateDirectory(scenarioDirectory);
+            var sourcePath = Path.Combine(scenarioDirectory, "raw.c3d");
+            var source = C3DHeightFieldSnapshot.CreateForVerification("source.preprocessing-impact", width, height, values);
+            source.SaveC3D(sourcePath);
+            var sourceBytesBefore = File.ReadAllBytes(sourcePath);
+            var outlierRecipe = CreateRecipe(source, sourcePath);
+            var medianStep = new ToolRecipeStep("step.median-impact", "filter", "Median Filter", 1,
+                [source.EntityId], "derived.median-impact",
+                [new("Method", "Median"), new("KernelSize", "3"), new("MissingValuePolicy", "PreserveMask"), new("BoundaryPolicy", "AvailableNeighbors")]);
+            var preparation = outlierRecipe with { Steps = [medianStep, outlierRecipe.Steps[0]] };
+            var prepared = ToolRecipeOrderedGraphExecution.Execute(preparation, sourcePath);
+            if (prepared.Status != ResultStatus.Pass || prepared.Steps.Count != 2
+                || prepared.Steps[0].RuntimeOutput is not C3DHeightFieldSnapshot taughtMedian
+                || prepared.Steps[1].RuntimeOutput is not C3DHeightFieldSnapshot taughtOutlier)
+            {
+                lines.Add($"PreprocessingImpact|{name}|FAIL|could not author exact derived bindings: {prepared.Message}");
+                allPassed = false;
+                continue;
+            }
+
+            var rectangle = new ToolRecipeGridRectangle(0, 0, height, width);
+            var rawSelection = new ToolRecipeSelection("selection.raw-impact", "Raw Warpage ROI", ToolRecipeSelectionKinds.GridRectangle,
+                source.EntityId, source.FrameId, ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(sourcePath), rectangle, null, null);
+            var medianSelection = rawSelection with
+            {
+                Id = "selection.median-impact", Name = "Median Warpage ROI",
+                SourceBinding = ToolRecipeSelectionSourceBindingVerifier.FromHeightField(taughtMedian)
+            };
+            var outlierSelection = rawSelection with
+            {
+                Id = "selection.outlier-impact", Name = "Outlier Warpage ROI",
+                SourceBinding = ToolRecipeSelectionSourceBindingVerifier.FromHeightField(taughtOutlier)
+            };
+            var rawWarpage = Warpage("raw", source.EntityId, rawSelection.Id);
+            var recipe = preparation with
+            {
+                Name = "Synthetic preprocessing impact at one Warpage limit",
+                Steps = [.. preparation.Steps, rawWarpage, Warpage("median", taughtMedian.EntityId, medianSelection.Id),
+                    Warpage("outlier", taughtOutlier.EntityId, outlierSelection.Id)],
+                Selections = [rawSelection, medianSelection, outlierSelection]
+            };
+            var recipePath = Path.Combine(scenarioDirectory, "warpage-comparison.ov3d-recipe.json");
+            ToolRecipeDocumentStore.Save(recipePath, recipe);
+            var measured = ToolRecipeOrderedGraphExecution.Execute(ToolRecipeDocumentStore.Load(recipePath), sourcePath);
+            var standaloneRaw = ToolRecipeOrderedGraphExecution.Execute(recipe with { Steps = [rawWarpage], Selections = [rawSelection] }, sourcePath);
+            if (measured.Steps.Count != 5 || standaloneRaw.Steps.Count != 1
+                || measured.Steps[0].RuntimeOutput is not C3DHeightFieldSnapshot median
+                || measured.Steps[1].RuntimeOutput is not C3DHeightFieldSnapshot outlier
+                || measured.Steps[1].OutlierMask is not { } mask
+                || measured.Steps[2].RuntimeOutput is not ToolRecipeHeightMeasurementOutput rawResult
+                || measured.Steps[3].RuntimeOutput is not ToolRecipeHeightMeasurementOutput medianResult
+                || measured.Steps[4].RuntimeOutput is not ToolRecipeHeightMeasurementOutput outlierResult)
+            {
+                lines.Add($"PreprocessingImpact|{name}|FAIL|ordered replay status={measured.Status};steps={measured.Steps.Count};message={measured.Message}");
+                allPassed = false;
+                continue;
+            }
+
+            median.SaveC3D(Path.Combine(scenarioDirectory, "median.c3d"));
+            outlier.SaveC3D(Path.Combine(scenarioDirectory, "outlier.c3d"));
+            var rawPv = PeakToValley(rawResult);
+            var medianPv = PeakToValley(medianResult);
+            var outlierPv = PeakToValley(outlierResult);
+            var medianRetained = feature.Count(index => median.Values.Span[index] == values[index]);
+            var outlierRetained = feature.Count(index => outlier.Values.Span[index] == values[index]);
+            var exclusions = Enumerable.Range(0, values.Length).Where(IsExcluded).ToArray();
+            var sourceUnchanged = sourceBytesBefore.SequenceEqual(File.ReadAllBytes(sourcePath))
+                && source.ContentSha256 == Convert.ToHexString(SHA256.HashData(sourceBytesBefore))
+                && measured.SourceContentSha256 == source.ContentSha256
+                && measured.ReboundDocument.Source.Id == source.EntityId && measured.ReboundDocument.Source.Path == sourcePath
+                && median.IsDerived && outlier.IsDerived && median.RootSourceSha256 == source.ContentSha256
+                && outlier.RootSourceSha256 == source.ContentSha256
+                && rawResult.InputEntityId == source.EntityId && medianResult.InputEntityId == median.EntityId
+                && outlierResult.InputEntityId == outlier.EntityId
+                && standaloneRaw.Steps[0].OutputContentSha256 == rawResult.ContentSha256
+                && standaloneRaw.Steps[0].Result.Metrics.SequenceEqual(rawResult.Result.Metrics);
+            var correctMissing = median.MissingCount == source.MissingCount && source.MissingCount == 1
+                && outlier.MissingCount == source.MissingCount + mask.OutlierCellCount
+                && exclusions.Length == mask.OutlierCellCount && exclusions.All(feature.Contains)
+                && Enumerable.Range(0, values.Length).All(index =>
+                    double.IsNaN(median.Values.Span[index]) == double.IsNaN(values[index])
+                    && double.IsNaN(outlier.Values.Span[index]) == (double.IsNaN(values[index]) || IsExcluded(index)));
+            var expectsSuppression = size is 1 or 2;
+            var rawStatus = size == 0 ? ResultStatus.Pass : ResultStatus.Fail;
+            var derivedStatus = size <= 2 ? ResultStatus.Pass : ResultStatus.Fail;
+            var correctDecision = rawResult.Result.Status == rawStatus && medianResult.Result.Status == derivedStatus
+                && outlierResult.Result.Status == derivedStatus
+                && (size == 0 ? Math.Abs(rawPv) < 1e-8 : rawPv > pvLimit)
+                && (size <= 2 ? Math.Abs(medianPv) < 1e-8 && Math.Abs(outlierPv) < 1e-8 : medianPv > pvLimit && outlierPv > pvLimit)
+                && (expectsSuppression ? medianRetained == 0 && outlierRetained == 0 && exclusions.Length == feature.Count
+                    : size == 0 || medianRetained > 0 && outlierRetained > 0);
+            var identity = $"{source.ContentSha256}/{median.ContentSha256}/{outlier.ContentSha256}/{mask.Sha256}";
+            if (name == "noise-spike-1") spikeIdentity = identity;
+            var identicalSite = name != "bump-1" || identity == spikeIdentity;
+            var passed = sourceUnchanged && correctMissing && correctDecision && identicalSite;
+            allPassed &= passed;
+            lines.Add(FormattableString.Invariant(
+                $"PreprocessingImpact|{name}|{(passed ? "PASS" : "FAIL")}|width={size}|height={size}|offset={offset:R}|rawPv={rawPv:R}|rawStatus={rawResult.Result.Status}|medianPv={medianPv:R}|medianStatus={medianResult.Result.Status}|medianRetained={medianRetained}/{feature.Count}|outlierPv={outlierPv:R}|outlierStatus={outlierResult.Result.Status}|outlierRetained={outlierRetained}/{feature.Count}|excludedRowColumn={string.Join(';', exclusions.Select(index => $"{index / width},{index % width}"))}|originalMissing={source.MissingCount}|medianMissing={median.MissingCount}|outlierMissing={outlier.MissingCount}|maskCount={mask.OutlierCellCount}|sourceUnchanged={sourceUnchanged}|missingPreserved={correctMissing}|identicalSite={identicalSite}|rawSha256={source.ContentSha256}|medianSha256={median.ContentSha256}|outlierSha256={outlier.ContentSha256}|maskSha256={mask.Sha256}"));
+
+            bool IsExcluded(int index) => mask.TryIsOutlier(index % width, index / width, out var isOutlier) && isOutlier;
+        }
+
+        return (allPassed, lines);
+
+        static ToolRecipeStep Warpage(string branch, string input, string selection) => new(
+            $"step.warpage-{branch}", "warpage", $"Warpage ({branch})", 1, [input, selection], $"result.warpage-{branch}",
+            [new("MaximumPeakToValley", pvLimit.ToString(CultureInfo.InvariantCulture)), new("MaximumRms", "1000"), new("MinimumValidSampleCount", "3")]);
+
+        static double PeakToValley(ToolRecipeHeightMeasurementOutput output) =>
+            output.Result.Metrics.Single(metric => metric.Name == "PeakToValley").Value;
     }
 
     private static C3DHeightFieldSnapshot CreateFixture()

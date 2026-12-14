@@ -72,10 +72,10 @@ public sealed partial class ToolWorkbenchViewModel
     public string SurfaceMatchExperimentViewSummary =>
         surfaceMatchExperiment.IsCandidateDisplayed
             ? LocalizeSurfaceMatchExperiment(
-                "뷰어: 후보 미리보기(임시)",
+                "Viewer: 후보 미리보기(임시)",
                 "Viewer: Candidate Preview (temporary)")
             : LocalizeSurfaceMatchExperiment(
-                "뷰어: 적용 기준선",
+                "Viewer: 적용 기준선",
                 "Viewer: Published baseline");
 
     public ICommand ShowPublishedSurfaceMatchExperimentCommand =>

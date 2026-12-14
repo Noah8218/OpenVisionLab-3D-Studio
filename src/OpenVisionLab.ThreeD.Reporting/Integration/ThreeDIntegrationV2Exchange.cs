@@ -183,7 +183,16 @@ public static class ThreeDIntegrationV2Exchange
         Guid transactionId,
         IntegrationApplicationIdentity consumerBuild,
         string existingRunRecordPath,
-        IReadOnlyList<ThreeDIntegrationEvidenceArtifact>? additionalEvidence)
+        IReadOnlyList<ThreeDIntegrationEvidenceArtifact>? additionalEvidence) =>
+        PublishCompletedResultCore(exchangeRoot, transactionId, consumerBuild, existingRunRecordPath, additionalEvidence, null);
+
+    internal static IntegrationResultV2 PublishRegisteredHeightResult(string exchangeRoot, Guid transactionId,
+        IntegrationApplicationIdentity consumerBuild, ThreeDRegisteredHeightInspection inspection) =>
+        PublishCompletedResultCore(exchangeRoot, transactionId, consumerBuild, inspection.RecordPath, null, inspection);
+
+    private static IntegrationResultV2 PublishCompletedResultCore(string exchangeRoot, Guid transactionId,
+        IntegrationApplicationIdentity consumerBuild, string existingRunRecordPath,
+        IReadOnlyList<ThreeDIntegrationEvidenceArtifact>? additionalEvidence, ThreeDRegisteredHeightInspection? registered)
     {
         ArgumentNullException.ThrowIfNull(consumerBuild);
         ArgumentException.ThrowIfNullOrWhiteSpace(existingRunRecordPath);
@@ -208,11 +217,22 @@ public static class ThreeDIntegrationV2Exchange
                 "The Handoff already has a Result.");
         }
 
-        using var publication = ThreeDIntegrationRunRecordPublication.Create(
-            existingRunRecordPath,
+        using var publication = registered is null
+            ? ThreeDIntegrationRunRecordPublication.Create(existingRunRecordPath, transactionDirectory, handoff.Context, additionalEvidence)
+            : ThreeDIntegrationRunRecordPublication.CreateRegisteredHeight(registered, transactionDirectory, handoff.Context);
+        var result = BuildCompletedResult(handoff, acknowledgement, consumerBuild, publication);
+        WriteNewMessage(
             transactionDirectory,
-            handoff.Context,
-            additionalEvidence);
+            IntegrationTransactionLayout.ResultFileName,
+            IntegrationContractJson.SerializeCanonical(result));
+        publication.Commit();
+        return result;
+    }
+
+    internal static IntegrationResultV2 BuildCompletedResult(IntegrationHandoffV2 handoff,
+        IntegrationAcknowledgementV2 acknowledgement, IntegrationApplicationIdentity consumerBuild,
+        ThreeDIntegrationRunRecordPublication publication)
+    {
         var result = new IntegrationResultV2(
             IntegrationContractSchema.V2,
             IntegrationMessageKind.Result,
@@ -234,11 +254,6 @@ public static class ThreeDIntegrationV2Exchange
             handoff,
             acknowledgement,
             result));
-        WriteNewMessage(
-            transactionDirectory,
-            IntegrationTransactionLayout.ResultFileName,
-            IntegrationContractJson.SerializeCanonical(result));
-        publication.Commit();
         return result;
     }
 

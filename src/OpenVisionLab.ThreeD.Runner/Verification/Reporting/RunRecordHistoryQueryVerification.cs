@@ -406,6 +406,8 @@ internal static class RunRecordHistoryQueryVerification
                 && query.Issues.SequenceEqual(RunRecordHistoryQuery.Read(fixtureRoot).Issues),
                 "two independent reads have the same projection order"));
             checks.AddRange(VerifyRecoveryContracts(fixtureRoot));
+            checks.AddRange(VerifyReferenceTrend(fixtureRoot));
+            checks.AddRange(VerifyMetricHistory(fixtureRoot));
         }
         catch (Exception exception)
         {
@@ -503,6 +505,336 @@ internal static class RunRecordHistoryQueryVerification
         };
         InspectionRunRecordJson.Write(jsonPath, record);
         return jsonPath;
+    }
+
+    private static IEnumerable<VerificationCase> VerifyMetricHistory(string fixtureRoot)
+    {
+        var root = Path.Combine(fixtureRoot, "metric-history");
+        var utc = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        var lots = Path.Combine(root, "lots.json");
+        var bindings = new List<object>();
+        string Add(int index, double value, ResultStatus status = ResultStatus.Pass, string unit = "mm",
+            string? lot = "A", string frame = "frame", char recipe = 'A')
+        {
+            var id = $"run-{index}";
+            var path = WriteRecord(root, id, utc.AddHours(index), status, "Tool");
+            var record = InspectionRunRecordJson.Read(path);
+            InspectionRunRecordJson.Write(path, record with
+            {
+                WorkflowKind = RunRecordWorkflowKind.Inspection,
+                Source = record.Source with { FrameId = frame },
+                Recipe = record.Recipe with { Sha256 = new string(recipe, 64) },
+                Steps = [record.Steps!.Single() with
+                {
+                    SemanticFingerprint = new string('E', 64),
+                    Metrics = [new InspectionRunMetric("height", MetricKind.Length, value, unit, status)]
+                }]
+            });
+            if (lot is not null)
+            {
+                var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
+                bindings.Add(new { runId = id, runRecordSha256 = hash, lotId = lot });
+            }
+            return path;
+        }
+
+        var first = Add(0, 10);
+        Add(1, 900, ResultStatus.Error);
+        Add(2, 0);
+        Add(3, 20, ResultStatus.Fail);
+        Add(4, 500, unit: "µm");
+        Add(5, 11.999999986566893, lot: "B");
+        Add(6, 200, lot: null);
+        Add(7, 100, frame: "other");
+        Add(8, 80, recipe: 'C');
+        Add(9, double.NaN);
+        Add(10, 120, ResultStatus.NotRun);
+        void WriteLots(IEnumerable<object> records) => File.WriteAllText(lots, JsonSerializer.Serialize(new { records }));
+        WriteLots(bindings);
+        var manifestBytes = File.ReadAllBytes(lots);
+        var options = new RunRecordHistoryQueryOptions
+        {
+            LotsPath = lots, LotId = "a", StepId = "step", MetricName = "height", RecipeSha256 = new string('a', 64)
+        };
+        var result = RunRecordHistoryQuery.Read(root, options);
+        var analysis = result.Analysis!;
+        yield return Check("metric-history-separates-frame-unit-and-recipe",
+            result is { FilteredOutRecordCount: 3, Issues.Count: 0 }
+            && analysis is { TargetCount: 8, MeasuredCount: 5, ExcludedCount: 3, Groups.Length: 3 }
+            && analysis.Groups.Single(x => x.Conditions.Unit == "µm") is { MeasuredCount: 1, Mean: 500, SampleStandardDeviation: null }
+            && analysis.Groups.Single(x => x.Conditions.FrameId == "other") is { MeasuredCount: 1, Mean: 100, SampleStandardDeviation: null }
+            && analysis.Groups.Single(x => x.MeasuredCount == 3) is { Minimum: 0, Maximum: 20, Mean: 10, SampleStandardDeviation: 10 },
+            $"target={analysis.TargetCount};measured={analysis.MeasuredCount};excluded={analysis.ExcludedCount};groups={analysis.Groups.Length}");
+        var all = RunRecordHistoryQuery.Read(root, options with { LotId = null, RecipeSha256 = null });
+        var empty = RunRecordHistoryQuery.Read(root, options with { LotId = "absent" });
+        var absent = RunRecordHistoryQuery.Read(root, options with { MetricName = "absent" });
+        yield return Check("metric-history-keeps-unbound-empty-and-missing-distinct",
+            all.Analysis is { UnboundCount: 1, Groups.Length: 6 }
+            && all.Records.Single(x => x.Detail!.LotId is null).RunId == "run-6"
+            && empty.Analysis is { TargetCount: 0, MeasuredCount: 0, Groups.Length: 0 }
+            && absent.Analysis is { TargetCount: 8, MeasuredCount: 0, ExcludedCount: 8, Groups.Length: 0 },
+            "unknown lot remains null; missing metric excluded; no invented zero");
+
+        var quantileOptions = options with { QuantileTailFraction = 0.4 };
+        var trimmed = RunRecordHistoryQuery.Read(root, quantileOptions).Analysis!;
+        var raw = RunRecordHistoryQuery.Read(root, options with { QuantileTailFraction = 0 }).Analysis!;
+        yield return Check("history-quantiles-isolate-measured-conditions",
+            trimmed is { TargetCount: 8, MeasuredCount: 5, ExcludedCount: 3, Groups.Length: 3, QuantileTailFraction: 0.4 }
+            && trimmed.Groups.Single(g => g.MeasuredCount == 3) is
+            {
+                Minimum: 0, Maximum: 20, Mean: 10, SampleStandardDeviation: 10,
+                Quantiles: { Q1: 5, Median: 10, Q3: 15, Range: 20, ExcludedPerTail: 1, LowerQuantile: 10, UpperQuantile: 10, Spread: 0 }
+            }
+            && trimmed.Groups.Single(g => g.Conditions.Unit == "µm") is
+            {
+                SampleStandardDeviation: null, Quantiles: { Q1: 500, Median: 500, Q3: 500, ExcludedPerTail: 0, Spread: 0 }
+            }
+            && trimmed.Groups.Single(g => g.Conditions.FrameId == "other").Quantiles?.Median == 100
+            && raw.Groups.Single(g => g.MeasuredCount == 3).Quantiles is
+                { Q1: 5, Median: 10, Q3: 15, ExcludedPerTail: 0, LowerQuantile: 0, UpperQuantile: 20, Spread: 20 },
+            "0, 10, NG 20; no error 900, NaN or NotRun 120; one rank per tail leaves 10; raw range retained");
+        var noData = RunRecordHistoryQuery.Read(root, quantileOptions with { Status = ResultStatus.Error });
+        var noValue = RunRecordHistoryQuery.Read(root, quantileOptions with { MetricName = "absent" });
+        var noLot = RunRecordHistoryQuery.Read(root, quantileOptions with { LotId = "absent" });
+        yield return Check("history-quantiles-empty-is-not-zero",
+            noData.Analysis is { TargetCount: 1, MeasuredCount: 0, ExcludedCount: 1, Groups: [{ Quantiles: null }] }
+            && noValue.Analysis is { TargetCount: 8, MeasuredCount: 0, ExcludedCount: 8, Groups.Length: 0 }
+            && noLot.Analysis is { TargetCount: 0, MeasuredCount: 0, Groups.Length: 0 }
+            && RunRecordHistoryHtml.Create(noData).Contains("중앙값\">—<", StringComparison.Ordinal)
+            && RunRecordHistoryHtml.Create(noValue).Contains("측정 항목 확인 불가", StringComparison.Ordinal)
+            && RunRecordHistoryHtml.Create(noLot).Contains("조회 결과 없음", StringComparison.Ordinal),
+            "no valid measurement, missing metric and empty lot remain distinct");
+
+        var text = Path.Combine(root, "history.txt");
+        var json = Path.Combine(root, "history.json");
+        string[] args = ["--run-record-history", root, "--report", text, "--history-json", json,
+            "--history-lots", lots, "--history-lot", "A", "--history-step", "step", "--history-metric", "height",
+            "--history-recipe-sha256", new string('A', 64), "--history-from-utc", "2026-12-01T09:00:00+09:00",
+            "--history-to-utc", "2026-12-01T03:00:00Z"];
+        var exit = RunnerCommandRouter.Run(args);
+        using var report = JsonDocument.Parse(File.ReadAllBytes(json));
+        var summary = report.RootElement.GetProperty("analysis");
+        var rows = report.RootElement.GetProperty("records");
+        yield return Check("metric-history-cli-inclusive-utc-and-original-path",
+            exit == 0 && summary.GetProperty("targetCount").GetInt32() == 4
+            && summary.GetProperty("groups")[0].GetProperty("sampleStandardDeviation").GetDouble() == 10
+            && rows[0].GetProperty("status").GetString() == "Fail"
+            && rows[2].GetProperty("detail").GetProperty("value").ValueKind == JsonValueKind.Null
+            && rows[3].GetProperty("jsonPath").GetString() == first
+            && File.ReadAllText(text).Contains("Analysis|", StringComparison.Ordinal),
+            "10, error 900, 0, Fail 20; both endpoints included");
+        var before = File.ReadAllBytes(text);
+        var qText = Path.Combine(root, "quantiles.txt");
+        var qJson = Path.Combine(root, "quantiles.json");
+        var qHtml = Path.Combine(root, "quantiles.html");
+        string[] qArgs = ["--run-record-history", root, "--history-html", qHtml, "--report", qText, "--history-json", qJson,
+            "--history-quantile-tail", "0.4", .. args[6..]];
+        var quantileExit = RunnerCommandRouter.Run(qArgs);
+        using var parsed = JsonDocument.Parse(File.ReadAllBytes(qJson));
+        var selected = parsed.RootElement.GetProperty("analysis");
+        var qGroup = selected.GetProperty("groups")[0].GetProperty("quantiles");
+        var qPage = File.ReadAllText(qHtml);
+        yield return Check("history-quantiles-cli-linked-reports",
+            quantileExit == 0 && !summary.TryGetProperty("quantileTailFraction", out _)
+            && !summary.GetProperty("groups")[0].TryGetProperty("quantiles", out _)
+            && selected.GetProperty("quantileTailFraction").GetDouble() == 0.4
+            && selected.GetProperty("quantileSemantics").GetString() == "symmetric-rank-type7-quartiles-v1"
+            && qGroup.GetProperty("q1").GetDouble() == 5 && qGroup.GetProperty("median").GetDouble() == 10
+            && qGroup.GetProperty("q3").GetDouble() == 15 && qGroup.GetProperty("excludedPerTail").GetInt32() == 1
+            && qGroup.GetProperty("spread").GetDouble() == 0
+            && File.ReadAllText(qText).Contains("\"median\":10", StringComparison.Ordinal)
+            && qPage.Contains("중앙값\">10<", StringComparison.Ordinal) && qPage.Contains("한쪽 제외 수\">1<", StringComparison.Ordinal)
+            && qPage.Contains("href=\"#group-1\"", StringComparison.Ordinal) && qPage.Contains("href=\"#row-4\"", StringComparison.Ordinal)
+            && !qPage.Contains(root, StringComparison.Ordinal) && !qPage.Contains("900", StringComparison.Ordinal),
+            "opt-in groups linked to original rows; legacy fields absent by default");
+        yield return Check("history-quantiles-refuse-invalid-tail-or-missing-metric",
+            new[] { "0.5", "-0.1", "NaN", "Infinity", "abc" }.All(value =>
+                RunnerCommandRouter.Run([.. args, "--history-quantile-tail", value]) == 2)
+            && RunnerCommandRouter.Run([.. args, "--history-quantile-tail", "0", "--history-quantile-tail", "0.1"]) == 2
+            && RunnerCommandRouter.Run(["--run-record-history", root, "--report", text, "--history-quantile-tail", "0"]) == 2
+            && File.ReadAllBytes(text).SequenceEqual(before), "invalid filters never replace existing output");
+        yield return Check("metric-history-invalid-options-and-output-collision",
+            RunnerCommandRouter.Run([.. args, "--history-lot", "B"]) == 2
+            && RunnerCommandRouter.Run([.. args, "--history-lot"]) == 2
+            && RunnerCommandRouter.Run(["--run-record-history", root, "--report", text, "--history-lot", "A"]) == 2
+            && RunnerCommandRouter.Run(["--run-record-history", root, "--report", text, "--history-step", "step"]) == 2
+            && RunRecordHistoryExecution.Run(root, lots, options) == 1
+            && File.ReadAllBytes(lots).SequenceEqual(manifestBytes) && File.ReadAllBytes(text).SequenceEqual(before),
+            "missing, duplicate and partial arguments rejected; manifest and previous output preserved");
+        WriteLots([.. bindings, bindings[0]]);
+        var duplicate = RunRecordHistoryExecution.Run(root, text, options);
+        WriteLots(bindings);
+        var original = File.ReadAllBytes(first);
+        File.AppendAllText(first, " ");
+        var changed = RunRecordHistoryExecution.Run(root, text, options);
+        File.WriteAllBytes(first, original);
+        var copy = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "copy")).FullName, "run-record.json");
+        File.Copy(first, copy);
+        var duplicatedRun = RunRecordHistoryExecution.Run(root, text, options);
+        var duplicateQuantile = RunRecordHistoryExecution.Run(root, text, quantileOptions);
+        File.Delete(copy);
+        yield return Check("metric-history-binding-and-run-identity-fail-closed",
+            duplicate == 1 && changed == 1 && duplicatedRun == 1 && duplicateQuantile == 1 && File.ReadAllBytes(text).SequenceEqual(before)
+            && RunnerCommandRouter.Run(args) == 0 && File.ReadAllBytes(text).SequenceEqual(before),
+            $"duplicateBinding={duplicate};changedSha={changed};duplicateRun={duplicatedRun};recovery");
+
+        var html = Path.Combine(root, "history.html");
+        string[] htmlArgs = ["--run-record-history", root, "--history-html", html,
+            "--history-metric", "height", "--history-step", "step", "--history-lots", lots];
+        var htmlExit = RunnerCommandRouter.Run(htmlArgs);
+        var page = File.ReadAllText(html);
+        yield return Check("history-html-anonymous-rows-and-two-way-links",
+            htmlExit == 0 && all.Records.Select((record, i) =>
+                page.Contains($"href=\"#row-{i + 1}\"", StringComparison.Ordinal)
+                && page.Contains($"id=\"row-{i + 1}\" tabindex=\"-1\"", StringComparison.Ordinal)
+                && !page.Contains(record.RunId, StringComparison.Ordinal)
+                && !page.Contains(record.Detail!.RunRecordSha256, StringComparison.Ordinal)).All(passed => passed)
+            && Enumerable.Range(1, 6).All(i => page.Contains($"href=\"#group-{i}\"", StringComparison.Ordinal))
+            && !page.Contains(root, StringComparison.Ordinal) && !page.Contains("900", StringComparison.Ordinal)
+            && page.Contains("title=\"11.999999986566893\">12</data>", StringComparison.Ordinal)
+            && page.Contains("측정값\">0<", StringComparison.Ordinal) && page.Contains("전체 판정\">NG<", StringComparison.Ordinal),
+            "11 linked rows and 6 groups; no paths, hashes, Run IDs or invalid error value");
+        var untouched = Path.Combine(root, "new.html");
+        var companion = Path.Combine(root, "companion.txt");
+        var fresh = htmlArgs.ToArray();
+        fresh[3] = untouched;
+        yield return Check("history-html-never-replaces-input-or-output",
+            RunnerCommandRouter.Run([.. htmlArgs, "--report", companion]) == 1 && !File.Exists(companion)
+            && RunnerCommandRouter.Run([.. fresh, "--history-json", first]) == 1
+            && RunnerCommandRouter.Run([.. fresh, "--report", untouched]) == 1
+            && RunnerCommandRouter.Run([.. fresh, "--history-csv", lots]) == 1
+            && !File.Exists(untouched) && File.ReadAllText(html) == page
+            && File.ReadAllBytes(first).SequenceEqual(original) && File.ReadAllBytes(lots).SequenceEqual(manifestBytes),
+            "existing file, record, duplicate output, and lot manifest rejected before writing");
+        yield return Check("history-html-requires-a-single-metric-selection",
+            RunnerCommandRouter.Run([.. fresh, "--tool-recipe", first, "--report", companion]) == 2
+            && RunnerCommandRouter.Run([.. fresh, "--history-step", "step"]) == 2
+            && RunnerCommandRouter.Run([.. fresh, "--history-html", html]) == 2
+            && RunnerCommandRouter.Run(fresh[..6]) == 2 && RunnerCommandRouter.Run(fresh[..4]) == 2
+            && !File.Exists(untouched) && !File.Exists(companion),
+            "mixed command, duplicate option, incomplete selection rejected");
+        var hostileLabel = "<img src=x onerror=alert(1)>" + new string('한', 240);
+        var noMetric = RunRecordHistoryHtml.Create(RunRecordHistoryQuery.Read(root, options with { MetricName = hostileLabel }));
+        var noRows = RunRecordHistoryHtml.Create(empty);
+        yield return Check("history-html-unavailable-values-and-label-escaping",
+            noRows.Contains("조회 결과 없음", StringComparison.Ordinal) && !noRows.Contains("#row-", StringComparison.Ordinal)
+            && noMetric.Contains(System.Net.WebUtility.HtmlEncode(hostileLabel), StringComparison.Ordinal)
+            && !noMetric.Contains("<img", StringComparison.Ordinal)
+            && noMetric.Contains("측정 항목 확인 불가", StringComparison.Ordinal)
+            && noMetric.Contains("href=\"#row-8\"", StringComparison.Ordinal)
+            && !noMetric.Contains("측정값\">0<", StringComparison.Ordinal),
+            "empty selection is distinct from absent measurements; untrusted text encoded");
+    }
+
+    private static IEnumerable<VerificationCase> VerifyReferenceTrend(string fixtureRoot)
+    {
+        var root = Path.Combine(fixtureRoot, "reference-trend");
+        var utc = new DateTimeOffset(2025, 1, 6, 8, 0, 0, TimeSpan.Zero);
+        var sourcePath = WriteRecord(root, "template", utc, ResultStatus.Pass, "Tool");
+        var template = InspectionRunRecordJson.Read(sourcePath);
+        var step = template.Steps!.Single();
+        var manifest = Path.Combine(root, "manifest.json");
+        var output = Path.Combine(root, "trend.html");
+        var records = new List<InspectionRunRecord>();
+        const string reference = "coupon <A> & <script>";
+        const string name = "Height deviation";
+        var examples = new[]
+        {
+            (reference, "cal-1", .25), (reference, "cal-1", .25), (reference, "cal-1", .5),
+            (reference, "cal-2", .75), (reference, "cal-1", -.125), ("coupon-B", "cal-1", .5)
+        };
+        for (int i = 0; i < examples.Length; i++)
+        {
+            var (_, calibration, value) = examples[i];
+            var status = i == 2 ? ResultStatus.Fail : ResultStatus.Pass;
+            var metric = new InspectionRunMetric(name, MetricKind.Deviation, value, "mm", status);
+            var record = template with
+            {
+                RunId = $"run-{i}",
+                WorkflowKind = RunRecordWorkflowKind.Inspection,
+                RecordedAtUtc = utc.AddDays(i),
+                Source = template.Source with
+                {
+                    Sha256 = new string((char)('A' + i), 64),
+                    FrameId = "frame",
+                    SensorId = "sensor",
+                    MeasurementEvidence = HeightMeasurementEvidence.CalibratedPhysical(
+                        "sensor", calibration, "frame", "synthetic metadata", utc.AddDays(10))
+                },
+                Metrics = [metric],
+                Status = status,
+                Steps = [step with { Status = status, SemanticFingerprint = new string('1', 64), Metrics = [metric] }]
+            };
+            records.Add(record);
+            InspectionRunRecordJson.Write(Path.Combine(root, $"{record.RunId}.json"), record);
+        }
+
+        var rows = records.Select((record, i) => new
+        {
+            referenceId = examples[i].Item1,
+            runId = record.RunId,
+            sourceSha256 = record.Source.Sha256,
+            path = $"{record.RunId}.json"
+        }).Reverse().ToArray();
+        void Save(object entries) => File.WriteAllText(manifest, JsonSerializer.Serialize(new { stepId = step.Id, metricName = name, records = entries }));
+        Save(rows);
+        var exit = RunRecordHistoryExecution.RunReferenceTrend(manifest, output);
+        var html = File.ReadAllText(output);
+        yield return Check("reference-trend-sorts-utc-and-breaks-on-return-to-calibration",
+            exit == 0 && html.Split("<section>").Length == 5 && html.Split("<polyline ").Length == 2
+            && html.Split("<circle ").Length == 4 && html.IndexOf("run-0", StringComparison.Ordinal) < html.IndexOf("run-2", StringComparison.Ordinal)
+            && html.Contains("<strong>NG</strong>", StringComparison.Ordinal) && html.Contains("-0.125", StringComparison.Ordinal)
+            && html.Contains("coupon &lt;A&gt; &amp; &lt;script&gt;", StringComparison.Ordinal) && !html.Contains("<script>", StringComparison.Ordinal),
+            "fixed offset and change, calibration A-B-A, separate reference and escaped text");
+        yield return Check("reference-trend-refuses-to-replace-report",
+            RunRecordHistoryExecution.RunReferenceTrend(manifest, output) == 1
+            && File.ReadAllText(output) == html && !Directory.EnumerateFiles(root, "*.tmp.*").Any(),
+            "previous report remains intact");
+
+        var invalid = Path.Combine(root, "invalid.html");
+        bool Rejected() => RunRecordHistoryExecution.RunReferenceTrend(manifest, invalid) != 0 && !File.Exists(invalid);
+        Save(new[] { rows[0], rows[0] });
+        yield return Check("reference-trend-duplicate-run", Rejected(), "same run listed twice");
+        Save(new[] { rows[0] with { sourceSha256 = new string('9', 64) } });
+        yield return Check("reference-trend-wrong-source", Rejected(), "manifest hash does not match the record");
+        Save(new[] { rows[0] with { runId = rows[1].runId } });
+        yield return Check("reference-trend-wrong-run", Rejected(), "manifest runId does not match the record");
+        Save(rows);
+        var original = records[0];
+        var firstStep = original.Steps!.Single();
+        var firstMetric = firstStep.Metrics.Single();
+        var source = original.Source;
+        var calibrationEvidence = source.MeasurementEvidence!;
+        var firstFile = Path.Combine(root, $"{original.RunId}.json");
+        foreach (var (key, changed) in new (string, InspectionRunRecord)[]
+        {
+            ("utc-tie", original with { RecordedAtUtc = records[1].RecordedAtUtc.ToOffset(TimeSpan.FromHours(9)) }),
+            ("missing-calibration", original with { Source = source with { MeasurementEvidence = null } }),
+            ("expired-at-recording", original with { Source = source with { MeasurementEvidence = calibrationEvidence with { ExpiresAtUtc = utc } } }),
+            ("sensor-mismatch", original with { Source = source with { SensorId = "other-sensor" } }),
+            ("frame-mismatch", original with { Source = source with { FrameId = "other-frame" } }),
+            ("raw", original with { Source = source with { Unit = "raw-height", MeasurementEvidence = HeightMeasurementEvidence.RawHeight() } }),
+            ("invalid-quality", original with { SourceQualityEvidence = InspectionRunSourceQualityEvidence.Unavailable("") }),
+            ("ambiguous-step", original with { Steps = [firstStep, firstStep] }),
+            ("missing-condition", original with { Steps = [firstStep with { SemanticFingerprint = null }] }),
+            ("missing-metric", original with { Steps = [firstStep with { Metrics = [] }] }),
+            ("ambiguous-metric", original with { Steps = [firstStep with { Metrics = [firstMetric, firstMetric] }] }),
+            ("wrong-kind", original with { Steps = [firstStep with { Metrics = [firstMetric with { Kind = MetricKind.Length }] }] }),
+            ("wrong-unit", original with { Steps = [firstStep with { Metrics = [firstMetric with { Unit = "µm" }] }] }),
+            ("nonfinite", original with { Steps = [firstStep with { Metrics = [firstMetric with { Value = double.NaN }] }] }),
+            ("error", original with { Status = ResultStatus.Error })
+        })
+        {
+            InspectionRunRecordJson.Write(firstFile, changed);
+            yield return Check("reference-trend-rejects-" + key, Rejected(), "no partial output");
+        }
+
+        InspectionRunRecordJson.Write(firstFile, original);
+        var recovery = Path.Combine(root, "recovered.html");
+        yield return Check("reference-trend-recovery-preserves-input",
+            RunRecordHistoryExecution.RunReferenceTrend(manifest, recovery) == 0 && File.ReadAllText(recovery) == html
+            && InspectionRunRecordJson.Read(firstFile).Source == source,
+            "matching evidence after valid retry");
     }
 
     private static IReadOnlyList<VerificationCase> VerifyRecoveryContracts(string fixtureRoot)

@@ -28,7 +28,15 @@ namespace OpenVisionLab.ThreeD.Viewer;
 
 public sealed partial class OpenVisionThreeDViewerControl
 {
+    private ViewerCameraState? lastSourceAutoFit;
+
     public string? CurrentC3DSourcePath => c3dSample?.SourcePath;
+
+    public C3DSourceReadLease? TryAcquireSourceReadLease()
+    {
+        VerifyHostDispatcherAccess(nameof(TryAcquireSourceReadLease));
+        return C3DSourceReadLease.TryAcquire(c3dSample);
+    }
 
     public string? CurrentViewerOnlySourcePath { get; private set; }
 
@@ -342,6 +350,7 @@ public sealed partial class OpenVisionThreeDViewerControl
         try
         {
             var stageStart = Stopwatch.GetTimestamp();
+            var preserveCamera = HasAdjustedCameraFor(loaded);
             c3dSample = loaded;
             CurrentViewerOnlySourcePath = null;
             CurrentViewerOnlySourceFormat = null;
@@ -379,7 +388,7 @@ public sealed partial class OpenVisionThreeDViewerControl
             sampleStatusMilliseconds = Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
 
             stageStart = Stopwatch.GetTimestamp();
-            viewModel.UseC3DSmokeScene();
+            viewModel.UseC3DSmokeScene(resetCamera: false);
             sceneMilliseconds = Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
 
             stageStart = Stopwatch.GetTimestamp();
@@ -391,10 +400,7 @@ public sealed partial class OpenVisionThreeDViewerControl
                 ModelTransform.Identity,
                 "C3D grid-index scalar frame",
                 Path.GetFileNameWithoutExtension(fullPath));
-            TryFitCurrentC3D(
-                useTopInspectionView: false,
-                "C3D source fitted to perspective view");
-            RequestSettledSourceAutoFit();
+            if (!preserveCamera) FitNewC3DSource();
             alignmentMilliseconds = Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
 
             stageStart = Stopwatch.GetTimestamp();
@@ -471,14 +477,12 @@ public sealed partial class OpenVisionThreeDViewerControl
                 operation,
                 () =>
                 {
+                    var preserveCamera = HasAdjustedCameraFor(loaded);
                     c3dSample = loaded;
                     SetC3DSampleStatus();
-                    viewModel.UseC3DSmokeScene();
+                    viewModel.UseC3DSmokeScene(resetCamera: false);
                     viewModel.SetC3DAlignment(ModelTransform.Identity, "C3D grid-index scalar frame", label);
-                    TryFitCurrentC3D(
-                        useTopInspectionView: false,
-                        "Workbench result fitted to perspective view");
-                    RequestSettledSourceAutoFit();
+                    if (!preserveCamera) FitNewC3DSource();
                     viewModel.ViewerStatus = $"Workbench display: {label}";
                     RenderNow();
                 });
@@ -523,6 +527,27 @@ public sealed partial class OpenVisionThreeDViewerControl
         }
     }
 
+    private bool HasAdjustedCameraFor(C3DHeightGrid loaded) =>
+        viewModel.C3DSampleVisible && c3dSample is { } current
+        && string.Equals(current.SourcePath, loaded.SourcePath, StringComparison.OrdinalIgnoreCase)
+        && current.ContentSha256 == loaded.ContentSha256
+        && CaptureCameraState() != lastSourceAutoFit;
+
+    private void FitNewC3DSource()
+    {
+        viewModel.SetC3DIsoOrientation(newSource: true);
+        TryFitCurrentC3DOrthographic(viewModel.ViewerStatus);
+        RequestSettledSourceAutoFit();
+    }
+
+    private void RefitCurrentC3D()
+    {
+        var fitted = viewModel.IsOrthographicView
+            ? TryFitCurrentC3DOrthographic(viewModel.ViewerStatus)
+            : TryFitCurrentC3D(useTopInspectionView: false, viewModel.ViewerStatus);
+        if (fitted) RequestVisibleFrame();
+    }
+
     private void CancelPendingSourceAutoFit()
     {
         pendingSourceAutoFit?.Abort();
@@ -557,9 +582,7 @@ public sealed partial class OpenVisionThreeDViewerControl
             var settledAspect = Viewport.ActualWidth / Viewport.ActualHeight;
             CancelPendingSourceAutoFit();
             if (settledAspect == aspect) return;
-            // Finish this source once at its first visible layout; later resize and user camera changes keep their camera.
-            TryFitCurrentC3D(useTopInspectionView: false, viewModel.ViewerStatus);
-            RequestVisibleFrame();
+            RefitCurrentC3D();
         }
         pendingSourceAutoFitLayoutUpdated = (_, _) => CompleteSourceAutoFit();
         pendingSourceAutoFitShutdown = (_, _) => CancelPendingSourceAutoFit();
@@ -985,8 +1008,8 @@ public sealed partial class OpenVisionThreeDViewerControl
         viewModel.SetC3DHeightDistribution(
             c3dSample.HeightDistribution,
             c3dSample.ContentSha256,
-            viewModel.C3DHeightDistributionSourceSha256 == c3dSample.ContentSha256 ? default : c3dSample.GetSharedHeightMapValues(),
-            c3dSample.Width, c3dSample.Height, c3dSample.IsSignedDelta, c3dSample.DisplayUnit);
+            default, c3dSample.Width, c3dSample.Height, c3dSample.IsSignedDelta, c3dSample.DisplayUnit,
+            c3dSample.GetSharedHeightMapValues);
         viewModel.C3DTexture.SetSource(c3dSample);
         UpdateHeightMapFromC3D();
         if (!preserveInspectionState) UpdateSectionProfileFromC3D();

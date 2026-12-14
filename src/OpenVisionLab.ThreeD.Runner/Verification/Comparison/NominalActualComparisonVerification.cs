@@ -242,6 +242,13 @@ internal static class NominalActualComparisonVerification
                 new RunArtifactOptions(alignedRunRecordPath, null, null, null));
             var alignedRunRecord = InspectionRunRecordJson.Read(alignedRunRecordPath);
             var alignedRunnerReport = File.ReadAllText(alignedReportPath);
+            var correspondence = alignedRunnerReport.Split(Environment.NewLine)
+                .Single(line => line.StartsWith("NominalActualCorrespondence|", StringComparison.Ordinal));
+            Check(
+                "alignment-coverage-is-not-correspondence",
+                alignedRunExitCode == 0 && alignedResult.AlignmentEvidence?.CoverageRatio == 1.0
+                && correspondence == "NominalActualCorrespondence|method=ClosestPoint|sign=LocalWinding|boundaryExclusion=False|maximumDistance=None|validCorrespondenceRatio=NotEvaluated|missingSurface=NotEvaluated|excessSurface=NotEvaluated",
+                $"alignmentCoverage={alignedResult.AlignmentEvidence?.CoverageRatio},{correspondence}");
             Check(
                 "run-record-retains-exact-alignment-identities",
                 alignedRunExitCode == 0
@@ -339,6 +346,7 @@ internal static class NominalActualComparisonVerification
                 && farResult.ComparedPointCount == 2
                 && farResult.Signed.Count == 2,
                 $"status={farResult.Status},points={farResult.ComparedPointCount},signed={farResult.Signed.Count},spatialCoverage=not-defined");
+            VerifyLocalCorrespondence(tempDirectory, input, executor, cases);
             Check(
                 "signed-statistics",
                 Approximately(passResult.Signed.Minimum, -2.0)
@@ -606,6 +614,89 @@ internal static class NominalActualComparisonVerification
 
         void Check(string name, bool condition, string evidence) =>
             cases.Add(new VerificationCase(name, condition, evidence));
+    }
+
+    private static void VerifyLocalCorrespondence(
+        string directory,
+        NominalActualComparisonInput input,
+        NominalActualComparisonExecutor executor,
+        List<VerificationCase> cases)
+    {
+        var face = new BinaryStlTriangle(Vector3.UnitZ, Vector3.Zero, new(2, 0, 0), new(0, 2, 0), 0);
+        CheckMesh("reversed-stored-normal-keeps-winding",
+            [face with { StoredNormal = -Vector3.UnitZ }],
+            [(new(0.5f, 0.5f, 1), 0, new(0.5f, 0.5f, 0), 1, false)], below: 0, above: 1);
+
+        var flipped = new BinaryStlTriangle(-Vector3.UnitZ, new(2, 2, 0), face.B, face.C, 0);
+        CheckMesh("flipped-adjacent-face-reverses-local-sign",
+            [face, flipped],
+            [(new(0.5f, 0.5f, 1), 0, new(0.5f, 0.5f, 0), 1, false),
+             (new(1.5f, 1.5f, 1), 1, new(1.5f, 1.5f, 0), -1, false)], below: 1, above: 1);
+
+        // The perpendicular projection misses the open edge by 0.75 mm. Its nearest point is still counted.
+        CheckMesh("open-edge-included-with-recovered-sign",
+            [face], [(new(1, -0.75f, -1), 0, new(1, 0, 0), -1.25, true)], below: 1, above: 0);
+
+        var upper = new BinaryStlTriangle(Vector3.UnitZ, new(0, 0, 2), new(2, 0, 2), new(0, 2, 2), 0);
+        CheckMesh("parallel-walls-switch-nearest-face",
+            [face, upper],
+            [(new(0.5f, 0.5f, 0.25f), 0, new(0.5f, 0.5f, 0), 0.25, false),
+             (new(0.5f, 0.5f, 1.75f), 1, new(0.5f, 0.5f, 2), -0.25, false)], below: 0, above: 0);
+        CheckMesh("unsampled-wall-has-no-missing-surface-test",
+            [face, upper], [(new(0.5f, 0.5f, 0), 0, new(0.5f, 0.5f, 0), 0, false)], below: 0, above: 0);
+
+        // Square annulus, outer [0,6]² and opening [2,4]². No triangle covers (3, 2.75).
+        Vector3[] outer = [new(0, 0, 0), new(6, 0, 0), new(6, 6, 0), new(0, 6, 0)];
+        Vector3[] inner = [new(2, 2, 0), new(4, 2, 0), new(4, 4, 0), new(2, 4, 0)];
+        var ring = new List<BinaryStlTriangle>();
+        for (var i = 0; i < 4; i++)
+        {
+            var next = (i + 1) % 4;
+            ring.Add(new(Vector3.UnitZ, outer[i], outer[next], inner[next], 0));
+            ring.Add(new(Vector3.UnitZ, outer[i], inner[next], inner[i], 0));
+        }
+        CheckMesh("hole-query-counted-at-rim",
+            ring.ToArray(), [(new(3, 2.75f, 1), 1, new(3, 2, 0), 1.25, true)], below: 0, above: 1);
+
+        void CheckMesh(
+            string name,
+            BinaryStlTriangle[] triangles,
+            (Vector3 Query, long Triangle, Vector3 Closest, double Signed, bool Recovered)[] expected,
+            int below,
+            int above)
+        {
+            var nominalPath = Path.Combine(directory, $"{name}.stl");
+            var queryPath = Path.Combine(directory, $"{name}.ply");
+            WriteBinaryStl(nominalPath, triangles);
+            WriteBinaryPly(queryPath, expected.Select(point => point.Query).ToArray());
+            var fixture = input with
+            {
+                NominalSource = CreateIdentity("source.nominal", name, nominalPath),
+                QuerySource = CreateIdentity("query.actual-vertices", name, queryPath),
+                LowerTolerance = -0.5,
+                UpperTolerance = 0.5
+            };
+            var result = executor.ExecuteAsync(fixture, expected.Length).GetAwaiter().GetResult();
+            var passed = result.Status == (below + above == 0 ? ResultStatus.Pass : ResultStatus.Fail)
+                && result.ComparedPointCount == expected.Length
+                && result.BelowLowerToleranceCount == below && result.AboveUpperToleranceCount == above
+                && result.WithinToleranceCount == expected.Length - below - above
+                && result.DisplaySamples.Count == expected.Length;
+            for (var i = 0; passed && i < expected.Length; i++)
+            {
+                var sample = result.DisplaySamples[i];
+                var point = expected[i];
+                passed = sample.QueryPointIndex == i && sample.Position == point.Query
+                    && sample.NominalTriangleIndex == point.Triangle && sample.ClosestNominalPoint == point.Closest
+                    && Approximately(sample.SignedDeviation, point.Signed)
+                    && Approximately(sample.UnsignedDeviation, Math.Abs(point.Signed))
+                    && sample.RobustSignRecovered == point.Recovered;
+            }
+            var samples = string.Join(";", result.DisplaySamples.Select(sample =>
+                $"triangle={sample.NominalTriangleIndex},closest={sample.ClosestNominalPoint},signed={Format(sample.SignedDeviation)},recovered={sample.RobustSignRecovered}"));
+            cases.Add(new VerificationCase(name, passed,
+                $"status={result.Status},below={result.BelowLowerToleranceCount},within={result.WithinToleranceCount},above={result.AboveUpperToleranceCount},{samples},nominalSha256={fixture.NominalSource.Sha256},querySha256={fixture.QuerySource.Sha256}"));
+        }
     }
 
     private static NominalActualFileIdentity CreateIdentity(string id, string name, string path)

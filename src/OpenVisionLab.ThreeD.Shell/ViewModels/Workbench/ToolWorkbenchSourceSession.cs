@@ -7,12 +7,13 @@ using OpenVisionLab.ThreeD.Data;
 internal sealed class ToolWorkbenchSourceSession : IDisposable
 {
     private readonly object decodedSourceSync = new();
-    private string decodedSourceKey = string.Empty;
+    private (string Path, long Length, long WriteTicks, string? Sha256, string EntityId, string Unit, string FrameId)? decodedSourceKey;
     private Task<C3DHeightFieldSnapshot>? decodedSourceTask;
     private AsyncLoadCancellation? decodedSourceCancellation;
     private bool disposed;
 
     public ToolRecipeSelectionSourceBinding? SourceBinding { get; private set; }
+    internal C3DSourceReadLease? BindingLease { get; set; }
 
     public ToolRecipeAcquisitionProvenance? SourceAcquisitionProvenance { get; private set; }
 
@@ -94,15 +95,8 @@ internal sealed class ToolWorkbenchSourceSession : IDisposable
         ArgumentNullException.ThrowIfNull(loadSourceAsync);
 
         var file = new FileInfo(fullPath);
-        var sourceKey = string.Join(
-            "|",
-            fullPath,
-            file.Length,
-            file.LastWriteTimeUtc.Ticks,
-            sourceBinding?.ContentSha256 ?? string.Empty,
-            entityId,
-            unit,
-            frameId);
+        var sourceKey = (fullPath.ToUpperInvariant(), file.Length, file.LastWriteTimeUtc.Ticks,
+            sourceBinding?.ContentSha256.ToUpperInvariant(), entityId.ToUpperInvariant(), unit, frameId);
 
         AsyncLoadCancellation? previousCancellation = null;
         Task<C3DHeightFieldSnapshot>? previousTask = null;
@@ -117,7 +111,7 @@ internal sealed class ToolWorkbenchSourceSession : IDisposable
 
             if (decodedSourceTask is null
                 || decodedSourceCancellation is null
-                || !string.Equals(decodedSourceKey, sourceKey, StringComparison.OrdinalIgnoreCase))
+                || decodedSourceKey != sourceKey)
             {
                 previousCancellation = decodedSourceCancellation;
                 previousTask = decodedSourceTask;
@@ -149,7 +143,7 @@ internal sealed class ToolWorkbenchSourceSession : IDisposable
                 if (ReferenceEquals(decodedSourceTask, sourceTask))
                 {
                     decodedSourceTask = null;
-                    decodedSourceKey = string.Empty;
+                    decodedSourceKey = null;
                     decodedSourceCancellation = null;
                     retireOperation = true;
                 }
@@ -174,7 +168,7 @@ internal sealed class ToolWorkbenchSourceSession : IDisposable
             task = decodedSourceTask;
             decodedSourceCancellation = null;
             decodedSourceTask = null;
-            decodedSourceKey = string.Empty;
+            decodedSourceKey = null;
         }
 
         RetireDecodedSource(cancellation, task);
@@ -196,7 +190,7 @@ internal sealed class ToolWorkbenchSourceSession : IDisposable
             task = decodedSourceTask;
             decodedSourceCancellation = null;
             decodedSourceTask = null;
-            decodedSourceKey = string.Empty;
+            decodedSourceKey = null;
         }
 
         RetireDecodedSource(cancellation, task);

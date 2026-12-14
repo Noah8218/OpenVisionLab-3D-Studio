@@ -100,13 +100,24 @@ internal static class ToolHeightMeasurementWorkbenchVerification
             var readinessTimestamp = File.GetLastWriteTimeUtc(sourcePath);
             var readinessActions = workbench.RunLog.Count(item => item.Category is "Preview" or "Publish" or "Run");
             var readinessDirty = workbench.IsDirty;
+            var loadedGrid = C3DHeightGrid.Load(sourcePath);
+            using (var guard = C3DSourceReadLease.TryAcquire(loadedGrid) ?? throw new InvalidDataException("Viewer read lease unavailable."))
+            {
+                workbench.SetC3DSourceFromLoadedViewer(sourcePath, binding, markDirty: false, lease: guard);
+                Check("viewer binding proof expires with the synchronous source update",
+                    workbench.SourceSession.BindingLease is null && guard.Matches(sourcePath, binding.ContentSha256, binding.GridWidth, binding.GridHeight)
+                    && !guard.Matches(changedSourcePath, binding.ContentSha256, binding.GridWidth, binding.GridHeight)
+                    && !guard.Matches(sourcePath, binding.ContentSha256, binding.GridWidth + 1, binding.GridHeight),
+                    "path and dimensions must match; no persistent bypass");
+            }
             var readinessWarm = workbench.PreviewSelectedStepCommand.CanExecute(null) && workbench.PreviewSelectedStepCommand.CanExecute(null);
             bool changedBytesRejected;
             try
             {
                 File.Copy(changedSourcePath, sourcePath, overwrite: true);
                 File.SetLastWriteTimeUtc(sourcePath, readinessTimestamp);
-                changedBytesRejected = !workbench.PreviewSelectedStepCommand.CanExecute(null);
+                using var changedLease = C3DSourceReadLease.TryAcquire(loadedGrid);
+                changedBytesRejected = changedLease is null && !workbench.PreviewSelectedStepCommand.CanExecute(null);
             }
             finally
             {
@@ -189,11 +200,11 @@ internal static class ToolHeightMeasurementWorkbenchVerification
             OpenVisionLanguageService.SetLanguage(blockerLanguage, save: false);
             Check(
                 "Thickness execution blocker keeps the primary cause, counts, and raw result in both languages",
-                englishBlockerDetail.Contains("Measurement ROI is the primary cause", StringComparison.Ordinal)
+                englishBlockerDetail.Contains("Measurement ROI lacks finite samples:", StringComparison.Ordinal)
                 && englishBlockerDetail.Contains("8", StringComparison.Ordinal)
                 && englishBlockerDetail.Contains("9", StringComparison.Ordinal)
                 && englishBlockerDetail.Contains(blockedThicknessMessage, StringComparison.Ordinal)
-                && koreanBlockerDetail.Contains("측정 ROI가 1차 원인", StringComparison.Ordinal)
+                && koreanBlockerDetail.Contains("주 원인: 측정 ROI 샘플 부족", StringComparison.Ordinal)
                 && koreanBlockerDetail.Contains(blockedThicknessMessage, StringComparison.Ordinal),
                 $"en={englishBlockerDetail};ko={koreanBlockerDetail}");
             thicknessMinimumValidSamples.Value = "1";
@@ -271,7 +282,7 @@ internal static class ToolHeightMeasurementWorkbenchVerification
                 englishThicknessGuide.Item1 == "Measurement ROI \u00B7 2 grid corners"
                 && englishThicknessGuide.Item2.Contains("H-axis separation", StringComparison.Ordinal)
                 && englishThicknessGuide.Item3 == "Replace ROI"
-                && koreanThicknessGuide.Item1 == "\uCE21\uC815 ROI \u00B7 3D \uADF8\uB9AC\uB4DC \uBAA8\uC11C\uB9AC 2\uAC1C"
+                && koreanThicknessGuide.Item1 == "측정 ROI · 3D Grid 모서리 2개"
                 && koreanThicknessGuide.Item2.Contains("H\uCD95 \uAC70\uB9AC", StringComparison.Ordinal)
                 && koreanThicknessGuide.Item3 == "ROI \uAD50\uCCB4",
                 $"en={englishThicknessGuide}; ko={koreanThicknessGuide}");
@@ -931,21 +942,21 @@ internal static class ToolHeightMeasurementWorkbenchVerification
                 Check("An out-of-grid Rectangle candidate reports English source bounds and blocks Apply",
                     !captureWorkbench.IsTeachingGridRectangleDraftValid
                     && !captureWorkbench.ApplyTeachingSelectionCaptureCommand.CanExecute(null)
-                    && captureWorkbench.TeachingGridRectangleValidationSummary.Contains("rows 0..3 and columns 0..3", StringComparison.Ordinal),
+                    && captureWorkbench.TeachingGridRectangleValidationSummary.Contains("Rows 0–3, columns 0–3", StringComparison.Ordinal),
                     captureWorkbench.TeachingGridRectangleValidationSummary);
                 rectangleMessageNotified = false;
                 OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.Korean, save: false);
                 Check("Changing language refreshes the existing Rectangle error without changing the candidate",
                     rectangleMessageNotified
                     && captureWorkbench.TeachingGridRectangleColumn == 4
-                    && captureWorkbench.TeachingGridRectangleValidationSummary == "행 범위 0~3, 열 범위 0~3 안에 지정하세요."
+                    && captureWorkbench.TeachingGridRectangleValidationSummary == "ROI 범위 · 행 0~3, 열 0~3"
                     && !captureWorkbench.ApplyTeachingSelectionCaptureCommand.CanExecute(null),
                     $"notified={rectangleMessageNotified};{captureWorkbench.TeachingGridRectangleValidationSummary}");
                 captureWorkbench.TeachingGridRectangleColumn = 0;
                 captureWorkbench.TeachingGridRectangleRowCount = 0;
                 Check("An empty Rectangle reports the required positive row and column counts",
                     !captureWorkbench.IsTeachingGridRectangleDraftValid
-                    && captureWorkbench.TeachingGridRectangleValidationSummary == "시작 행과 열은 0 이상, 행 수와 열 수는 1 이상이어야 합니다.",
+                    && captureWorkbench.TeachingGridRectangleValidationSummary == "시작 행·열 ≥ 0, 행·열 수 ≥ 1",
                     captureWorkbench.TeachingGridRectangleValidationSummary);
                 captureWorkbench.TeachingGridRectangleRowCount = 2;
                 Check("Valid Rectangle recovery re-enables Apply while retaining a transient draft",
@@ -1203,6 +1214,19 @@ internal static class ToolHeightMeasurementWorkbenchVerification
                 semanticStep.Id,
                 root);
             var semanticOutput = semanticEvaluation.Output;
+            var originalPath = Path.GetFullPath(savedDocument.Source.Path, root);
+            var loaded = C3DHeightGrid.Load(originalPath);
+            var proof = C3DSourceReadLease.TryAcquire(loaded) ?? throw new InvalidDataException("Missing source proof.");
+            using (proof)
+            {
+                var accepted = ToolRecipeHeightMeasurementExecution.CheckViewerReadiness(savedDocument, semanticStep.Id, root, proof, out var detail);
+                var replaced = savedDocument with { Source = savedDocument.Source with { ContentSha256 = new string('F', 64) } };
+                Check("verified display readiness accepts only the bound document", accepted &&
+                    !ToolRecipeHeightMeasurementExecution.CheckViewerReadiness(replaced, semanticStep.Id, root, proof, out _), detail);
+            }
+            Check("disposed read proof cannot validate a later action",
+                !ToolRecipeHeightMeasurementExecution.CheckViewerReadiness(savedDocument, semanticStep.Id, root, proof, out _),
+                "explicit measurement still uses full preparation");
             var semanticPreparationReady = ToolRecipeHeightMeasurementExecution.TryPrepare(
                 savedDocument,
                 semanticStep.Id,
@@ -1359,13 +1383,7 @@ internal static class ToolHeightMeasurementWorkbenchVerification
                 && !workbench.CancelSelectedPreviewCommand.CanExecute(null),
                 $"before={hadMeasurementOutputBeforeDispose};running={workbench.IsMeasurementPreviewRunning};current={workbench.HasCurrentMeasurementPreview};published={workbench.IsMeasurementPreviewPublished};output={workbench.CurrentMeasurementOutput is not null};preview={workbench.PreviewSelectedStepCommand.CanExecute(null)};publish={workbench.PublishSelectedStepCommand.CanExecute(null)};cancel={workbench.CancelSelectedPreviewCommand.CanExecute(null)}");
 
-            var blockerRendering = VerifyRecipeHealthBlockerRendering(root);
-            Check("Rectangle XAML inputs block malformed drafts, retain errors, and recover without applying or running", blockerRendering.RectangleInputPassed, blockerRendering.RectangleInputDetail);
-            Check(
-                "Recipe Health navigates to and renders the blocker without mutation or Compact/Wide clipping",
-                blockerRendering.Passed,
-                blockerRendering.Detail);
-
+            // The rendering fixture shuts down the WPF app and its log appenders.
             OVLog.Flush();
             var logDirectory = OVLog.GetLogDirectory();
             var allLog = string.IsNullOrWhiteSpace(logDirectory)
@@ -1380,6 +1398,13 @@ internal static class ToolHeightMeasurementWorkbenchVerification
                 && persistedLog.Contains("Recipe save requested", StringComparison.Ordinal)
                 && persistedLog.Contains("role=measurement", StringComparison.Ordinal),
                 allLog ?? "no ALL log");
+
+            var blockerRendering = VerifyRecipeHealthBlockerRendering(root);
+            Check("Rectangle XAML inputs block malformed drafts, retain errors, and recover without applying or running", blockerRendering.RectangleInputPassed, blockerRendering.RectangleInputDetail);
+            Check(
+                "Recipe Health navigates to and renders the blocker without mutation or Compact/Wide clipping",
+                blockerRendering.Passed,
+                blockerRendering.Detail);
         }
         catch (HealthRenderingIncompleteException)
         { retainFixture = true; throw; }

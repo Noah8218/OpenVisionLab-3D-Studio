@@ -61,6 +61,13 @@ public static class ThreeDIntegrationHeightMapRunner
         VerifyArtifactIdentity(recipePath, recipeArtifact);
         cancellationToken.ThrowIfCancellationRequested();
 
+        using var registered = TryPrepareRegisteredHeight(exchangeRoot, handoff, recipeArtifact, recipePath, cancellationToken);
+        if (registered is not null)
+        {
+            return ThreeDIntegrationV2Exchange.PublishRegisteredHeightResult(
+                exchangeRoot, transactionId, consumerBuild, registered);
+        }
+
         var recipe = C3DWarpageRecipe.Load(recipePath);
         cancellationToken.ThrowIfCancellationRequested();
         if (!recipe.Step.Enabled)
@@ -93,6 +100,22 @@ public static class ThreeDIntegrationHeightMapRunner
                     recipe.Step.Roi.ColumnCount),
                 recipe.Step.MinimumValidSamples),
             cancellationToken);
+    }
+
+    internal static ThreeDRegisteredHeightInspection? TryPrepareRegisteredHeight(string exchangeRoot, IntegrationHandoffV2 handoff,
+        IntegrationArtifactReference recipeArtifact, string recipePath, CancellationToken token)
+    {
+        var bytes = File.ReadAllBytes(recipePath);
+        if (bytes.LongLength != recipeArtifact.ByteLength
+            || !Convert.ToHexString(SHA256.HashData(bytes)).Equals(recipeArtifact.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw new IntegrationContractException(IntegrationErrorCode.ArtifactHashMismatch, "Registered recipe changed after admission.");
+        if (C3DRegisteredHeightRecipe.TryParse(bytes) is not { } recipe) return null;
+        if (ThreeDIntegrationV2Exchange.ReadAcknowledgement(exchangeRoot, handoff.TransactionId).Status != IntegrationAcknowledgementStatus.Accepted)
+            throw new IntegrationContractException(IntegrationErrorCode.InvalidState, "An accepted Acknowledgement is required.");
+        var directory = GetTransactionDirectory(exchangeRoot, handoff.TransactionId);
+        var input = RequireArtifact(handoff, IntegrationArtifactRoles.InspectionSource, handoff.Context.InputSha256);
+        return ThreeDRegisteredHeightInspection.Prepare(directory, handoff, recipeArtifact, input,
+            ResolveArtifactPath(directory, input), recipe, token);
     }
 
     public static IntegrationResultV2 RunAcceptedHandoff(

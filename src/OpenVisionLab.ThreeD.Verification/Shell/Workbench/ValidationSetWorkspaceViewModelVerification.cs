@@ -632,9 +632,15 @@ internal static class ValidationSetWorkspaceViewModelVerification
         check("selected real NG readout changes to its own failed value", workbench.SelectedValidationDistributionReadout.Contains("13 raw-height")
             && workbench.SelectedValidationDistributionReadout.Contains("× NG") && workbench.SelectedValidationDistributionReadout.Contains("7.75 – 8.25"), workbench.SelectedValidationDistributionReadout.Replace('\n', '|'));
         workbench.SelectedValidationSetSample = rows[2];
-        check("selected real Error readout preserves NaN and lacks recorded limits", workbench.SelectedValidationDistributionReadout.Contains("NaN raw-height")
-            && !workbench.SelectedValidationDistributionReadout.Contains("7.75")
-            && (workbench.SelectedValidationDistributionReadout.Contains("기록된 허용 범위 없음") || workbench.SelectedValidationDistributionReadout.Contains("No recorded limits")), workbench.SelectedValidationDistributionReadout.Replace('\n', '|'));
+        var errorStep = rows[2].Steps.Single(step => step.StepId == firstMean.Column.StepId);
+        var errorReadout = workbench.SelectedValidationDistributionReadout;
+        check("selected real Error readout preserves a missing measurement and lacks recorded limits",
+            rows[2].Status == "Error" && errorStep.Status == "Error"
+            && !errorStep.Metrics.Any(metric => metric.Name is "Mean" or "LowerLimit" or "UpperLimit")
+            && !firstMean.Points.Any(point => point.Sample == rows[2])
+            && (errorReadout.Contains("값 없음 · 오류") || errorReadout.Contains("No value · Error"))
+            && !errorReadout.Contains("7.75")
+            && (errorReadout.Contains("기록된 허용 범위 없음") || errorReadout.Contains("No recorded limits")), errorReadout.Replace('\n', '|'));
         workbench.SelectedValidationDistributionOutput = secondMean;
         check("missing next step readout does not borrow another sample value or range", !workbench.SelectedValidationDistributionReadout.Contains("12.00")
             && !workbench.SelectedValidationDistributionReadout.Contains("11.75"), workbench.SelectedValidationDistributionReadout.Replace('\n', '|'));
@@ -864,13 +870,22 @@ internal static class ValidationSetWorkspaceViewModelVerification
                     var readout = (System.Windows.Controls.TextBlock)view.FindName("ValidationDistributionReadout");
                     var firstOutput = workbench.ValidationDistributionOutputs.First(output => output.Column.StepId == groupedRows[0].RecipeSteps![0].StepId && output.Column.MetricName == "Mean");
                     var secondOutput = workbench.ValidationDistributionOutputs.First(output => output.Column.StepId == groupedRows[0].RecipeSteps![1].StepId && output.Column.MetricName == "Mean");
+                    ValidationSetSampleRow WithRecordedMean(double value, string state)
+                    {
+                        var step = groupedRows[2].Steps.Single(step => step.StepId == firstOutput.Column.StepId);
+                        var mean = new ValidationSetMetricRow("Mean", value.ToString(System.Globalization.CultureInfo.InvariantCulture), firstOutput.Column.Unit, state, state, value);
+                        return groupedRows[2] with { Status = state, StatusText = state, Steps = [step with { Status = state, StatusText = state, Metrics = [mean] }] };
+                    }
                     foreach (var width in new[] { 956, 1600 })
                     {
                         view.Width = width;
                         foreach (var (name, sample, output, expected) in new[]
                         {
                             ("coupon", groupedRows[0], firstOutput, "8 raw-height"), ("ng", groupedRows[1], firstOutput, "13 raw-height"),
-                            ("error", groupedRows[2], firstOutput, "NaN raw-height"), ("missing", groupedRows[2], secondOutput, language == global::OpenVisionLab.OpenVisionLanguage.Korean ? "값 없음" : "No value"),
+                            ("error", groupedRows[2], firstOutput, language == global::OpenVisionLab.OpenVisionLanguage.Korean ? "값 없음 · 오류" : "No value · Error"),
+                            ("missing", groupedRows[2], secondOutput, language == global::OpenVisionLab.OpenVisionLanguage.Korean ? "값 없음 · 결과 없음" : "No value · No result"),
+                            ("explicit NaN", WithRecordedMean(double.NaN, "Error"), firstOutput, "NaN raw-height"),
+                            ("recorded zero", WithRecordedMean(0, "Fail"), firstOutput, "0 raw-height · × NG"),
                             ("recovery", groupedRows[0], secondOutput, "12 raw-height")
                         })
                         {
@@ -962,7 +977,7 @@ internal static class ValidationSetWorkspaceViewModelVerification
                         && cards.ActualWidth > 700 && app.Windows.Count == 0, $"count={cards.Items.Count};width={cards.ActualWidth};Window0");
                     var cardLabels = VisualChildren<System.Windows.Controls.TextBlock>(cards).Select(text => text.Text).ToArray();
                     check($"{language} mismatch cards expose status guidance and recorded facts at {width}", cardLabels.Any(text => text.Contains("Long measurement"))
-                        && cardLabels.Any(text => text.Contains(language == global::OpenVisionLab.OpenVisionLanguage.Korean ? "원인 도구" : "cause tool")), string.Join(" | ", cardLabels));
+                        && cardLabels.Any(text => text.Contains(language == global::OpenVisionLab.OpenVisionLanguage.Korean ? "원인 Tool" : "cause tool")), string.Join(" | ", cardLabels));
                     var actionButtons = VisualChildren<System.Windows.Controls.Button>(cards).Where(button => button.CommandParameter is ValidationSetSampleRow && button.Content is System.Windows.Controls.StackPanel).ToArray();
                     var actionStates = actionButtons.Select(button => (Button: button, Row: (ValidationSetSampleRow)button.CommandParameter, Template: button.Template, Enabled: button.IsEnabled, Foreground: button.Foreground)).ToArray();
                     foreach (var state in actionStates) state.Button.CommandParameter = state.Row with { SourcePath = Path.Combine(Path.GetDirectoryName(reportPath)!, "unavailable-card38.C3D") };

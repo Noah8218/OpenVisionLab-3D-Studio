@@ -223,6 +223,15 @@ internal sealed class ShellRunRecordPersistence
             sessionLog);
     }
 
+    internal static void ExportInspectionReport(string path, IReadOnlyList<(string Path, InspectionRunRecord Record)> records,
+        string stepId, string metric, string? groupRecipePath)
+    {
+        if (File.Exists(path) || Directory.Exists(path) || !Path.GetExtension(path).Equals(".html", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Choose a new HTML file.");
+        if (groupRecipePath is null) RunRecordHistoryHtml.WriteSelection(path, records, stepId, metric);
+        else GroupedMetricPlan.ReviewSelection(groupRecipePath, stepId, metric, records, path);
+    }
+
     public void ExportInspectionQueueCsv(
         IReadOnlyList<InspectionQueueExportRow> rows,
         string targetPath)
@@ -256,6 +265,11 @@ internal sealed class ShellRunRecordPersistence
                 if (metrics.Length == 0) metrics = [null];
                 foreach (var metric in metrics)
                 {
+                    var (lower, upper) = step is { Status: ResultStatus.Pass or ResultStatus.Fail }
+                        && metric is { Kind: not MetricKind.Count, Status: null or ResultStatus.Pass or ResultStatus.Fail }
+                        && metric.Name is not ("LowerLimit" or "UpperLimit") && double.IsFinite(metric.Value)
+                            ? InspectionQueueMeasurementPoint.ReadRecordedRange(step, metric.Name, metric.Kind, metric.Unit)
+                            : default;
                     string[] tool = [step?.RecipeIndex.ToString(CultureInfo.InvariantCulture) ?? string.Empty, step?.Id ?? string.Empty,
                         step?.ToolId ?? string.Empty, step?.ToolName ?? row.Record?.ToolName ?? string.Empty,
                         step?.Message == ToolRecipeStep.UnconfiguredAcceptanceMessage ? "Unjudged" : step?.Status.ToString() ?? string.Empty,
@@ -264,8 +278,8 @@ internal sealed class ShellRunRecordPersistence
                     {
                         CsvCell(metric?.Value.ToString("R", CultureInfo.InvariantCulture) ?? string.Empty, protectFormula: false),
                         CsvCell(metric?.Unit ?? string.Empty), CsvCell(metric?.Status?.ToString() ?? string.Empty),
-                        CsvCell(step?.Metrics.FirstOrDefault(value => value.Name == "LowerLimit")?.Value.ToString("R", CultureInfo.InvariantCulture) ?? string.Empty, protectFormula: false),
-                        CsvCell(step?.Metrics.FirstOrDefault(value => value.Name == "UpperLimit")?.Value.ToString("R", CultureInfo.InvariantCulture) ?? string.Empty, protectFormula: false),
+                        CsvCell(lower?.ToString("R", CultureInfo.InvariantCulture) ?? string.Empty, protectFormula: false),
+                        CsvCell(upper?.ToString("R", CultureInfo.InvariantCulture) ?? string.Empty, protectFormula: false),
                         CsvCell(step?.OutputEntityId ?? string.Empty), CsvCell(step?.OutputContentSha256 ?? string.Empty),
                         CsvCell(step?.ElapsedMilliseconds.ToString("R", CultureInfo.InvariantCulture) ?? string.Empty, protectFormula: false)
                     });

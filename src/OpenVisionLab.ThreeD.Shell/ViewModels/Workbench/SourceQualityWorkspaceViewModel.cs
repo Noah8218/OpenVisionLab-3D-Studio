@@ -26,7 +26,8 @@ public sealed class SourceQualityWorkspaceViewModel : INotifyPropertyChanged, ID
     private Task? loadObservationTask;
     private SourceQualityReport? report;
     private C3DHeightImageDisplayFrame? previewFrame;
-    private string loadedSourceKey = string.Empty;
+    private (string Path, long Length, long WriteTicks, string EntityId, string Unit, string FrameId,
+        HeightMeasurementEvidence? Evidence, string? SensorId)? loadedSourceKey;
     private string error = string.Empty;
     private bool isLoading;
     private int loadGeneration;
@@ -417,7 +418,8 @@ public sealed class SourceQualityWorkspaceViewModel : INotifyPropertyChanged, ID
         string frameId,
         Func<CancellationToken, Task<C3DHeightFieldSnapshot>> loadSourceAsync,
         HeightMeasurementEvidence? measurementEvidence = null,
-        string? sourceSensorId = null)
+        string? sourceSensorId = null,
+        string? sourceSha256 = null)
     {
         ArgumentNullException.ThrowIfNull(loadSourceAsync);
         if (string.IsNullOrWhiteSpace(path))
@@ -433,19 +435,13 @@ public sealed class SourceQualityWorkspaceViewModel : INotifyPropertyChanged, ID
             return;
         }
 
-        var sourceKey = string.Join(
-            "|",
-            fullPath,
-            new FileInfo(fullPath).Length.ToString(CultureInfo.InvariantCulture),
-            File.GetLastWriteTimeUtc(fullPath).Ticks.ToString(CultureInfo.InvariantCulture),
-            entityId,
-            unit,
-            frameId,
-            measurementEvidence?.ToString() ?? string.Empty,
-            sourceSensorId ?? string.Empty);
-        if (string.Equals(loadedSourceKey, sourceKey, StringComparison.OrdinalIgnoreCase)
-            && Report is not null
-            && !IsLoading)
+        var file = new FileInfo(fullPath);
+        var sourceKey = (fullPath.ToUpperInvariant(), file.Length, file.LastWriteTimeUtc.Ticks,
+            entityId.ToUpperInvariant(), unit, frameId, measurementEvidence, sourceSensorId);
+        // A path-only caller must identify the current bytes before publishing a report.
+        if (!IsLoading && Report is { } current && loadedSourceKey == sourceKey
+            && sourceSha256 is { Length: 64 } && string.Equals(current.Source.ContentSha256, sourceSha256, StringComparison.OrdinalIgnoreCase)
+            && !current.EffectiveMeasurementEvidence.IsExpired(DateTimeOffset.UtcNow))
         {
             return;
         }
@@ -468,7 +464,8 @@ public sealed class SourceQualityWorkspaceViewModel : INotifyPropertyChanged, ID
                 C3DHeightImageDisplayFrame? preview = null;
                 try
                 {
-                    preview = C3DHeightImageFrame.Create(snapshot).DefaultDisplayFrame;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    preview = C3DHeightImageFrame.Create(snapshot, cancellationToken).DefaultDisplayFrame;
                 }
                 catch (Exception exception) when (exception is InvalidDataException or ArgumentException or OverflowException)
                 {
@@ -502,7 +499,7 @@ public sealed class SourceQualityWorkspaceViewModel : INotifyPropertyChanged, ID
                 return;
             }
 
-            loadedSourceKey = string.Empty;
+            loadedSourceKey = null;
             SetReport(null);
             Error = exception.Message;
         }
@@ -554,7 +551,7 @@ public sealed class SourceQualityWorkspaceViewModel : INotifyPropertyChanged, ID
         var cancellation = Interlocked.Exchange(ref loadCancellation, null);
         cancellation?.Cancel();
         loadGeneration++;
-        loadedSourceKey = string.Empty;
+        loadedSourceKey = null;
         Error = string.Empty;
         IsLoading = false;
         SetReport(null);
@@ -636,7 +633,7 @@ public sealed class SourceQualityWorkspaceViewModel : INotifyPropertyChanged, ID
                         CultureInfo.InvariantCulture,
                         localization.Resolve(
                             "ThreeD.SourceQuality.GridDiagnostics.EvidenceFormat",
-                            "진단 근거: {0}",
+                            "상세 · {0}",
                             "Diagnostic evidence: {0}"),
                         check.Message)
                     : string.Empty,
@@ -649,19 +646,19 @@ public sealed class SourceQualityWorkspaceViewModel : INotifyPropertyChanged, ID
         {
             SourceQualityGridDiagnosticCode.Topology => localization.Resolve(
                 "ThreeD.SourceQuality.GridDiagnostics.Topology",
-                "격자 구조",
+                "Grid 크기",
                 "Expected grid topology"),
             SourceQualityGridDiagnosticCode.LocatorMonotonicity => localization.Resolve(
                 "ThreeD.SourceQuality.GridDiagnostics.LocatorMonotonicity",
-                "위치 순서",
+                "셀 순서",
                 "Monotonic locator order"),
             SourceQualityGridDiagnosticCode.DuplicateLocator => localization.Resolve(
                 "ThreeD.SourceQuality.GridDiagnostics.DuplicateLocator",
-                "고유 위치",
+                "중복 좌표",
                 "Unique locators"),
             SourceQualityGridDiagnosticCode.CoordinateFiniteness => localization.Resolve(
                 "ThreeD.SourceQuality.GridDiagnostics.CoordinateFiniteness",
-                "유한 유효 셀 좌표",
+                "좌표 검사",
                 "Finite valid-cell coordinates"),
             _ => code.ToString()
         };
@@ -679,19 +676,19 @@ public sealed class SourceQualityWorkspaceViewModel : INotifyPropertyChanged, ID
             {
                 SourceQualityGridDiagnosticCode.Topology => localization.Resolve(
                     "ThreeD.SourceQuality.GridDiagnostics.Topology.Pass",
-                    "선언 크기와 관측 위치 구조가 일치합니다.",
+                    "Grid 크기 일치",
                     "Declared dimensions and observed locator coverage match."),
                 SourceQualityGridDiagnosticCode.LocatorMonotonicity => localization.Resolve(
                     "ThreeD.SourceQuality.GridDiagnostics.LocatorMonotonicity.Pass",
-                    "위치 식별자가 행 우선 순서로 단조 증가합니다.",
+                    "행 순서 정상",
                     "Locators are monotonic in row-major order."),
                 SourceQualityGridDiagnosticCode.DuplicateLocator => localization.Resolve(
                     "ThreeD.SourceQuality.GridDiagnostics.DuplicateLocator.Pass",
-                    "중복된 위치 식별자가 없습니다.",
+                    "중복 없음",
                     "No duplicate locators were found."),
                 SourceQualityGridDiagnosticCode.CoordinateFiniteness => localization.Resolve(
                     "ThreeD.SourceQuality.GridDiagnostics.CoordinateFiniteness.Pass",
-                    "모든 유효 셀 좌표가 유한합니다.",
+                    "좌표 정상",
                     "All valid-cell coordinates are finite."),
                 _ => check.Message
             };
@@ -701,7 +698,7 @@ public sealed class SourceQualityWorkspaceViewModel : INotifyPropertyChanged, ID
             CultureInfo.InvariantCulture,
             localization.Resolve(
                 "ThreeD.SourceQuality.GridDiagnostics.FirstLocationFormat",
-                "샘플 {0} · 행 {1} · 열 {2} · 성분 {3}",
+                "샘플 {0} · 행 {1} · 열 {2} · 축 {3}",
                 "sample {0} · row {1} · column {2} · component {3}"),
             FormatDiagnosticIndex(check.FirstSampleOrdinal),
             FormatDiagnosticIndex(check.FirstRow),
@@ -711,7 +708,7 @@ public sealed class SourceQualityWorkspaceViewModel : INotifyPropertyChanged, ID
             CultureInfo.InvariantCulture,
             localization.Resolve(
                 "ThreeD.SourceQuality.GridDiagnostics.ErrorDetailFormat",
-                "영향 {0:N0} · 첫 위치: {1}",
+                "{0:N0}개 · 첫 위치 {1}",
                 "{0:N0} affected · first location: {1}"),
             check.AffectedCount,
             location);

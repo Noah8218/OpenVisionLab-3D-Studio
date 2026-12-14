@@ -99,9 +99,17 @@ public sealed class ResultsWorkspaceViewModel : INotifyPropertyChanged, IDisposa
     public bool IsTrendSelected => historySection == ResultsHistorySection.Trend;
     public bool IsFailuresSelected => historySection == ResultsHistorySection.Failures;
     public bool IsReportSelected => historySection == ResultsHistorySection.Report;
-    public string HistorySummary => (OpenVisionLanguageService.CurrentLanguage == OpenVisionLanguage.Korean)
-        ? $"저장 기록 {history.Count}개 · 유한 측정값 {TrendPoints.Count}개"
-        : $"{history.Count} saved records · {TrendPoints.Count} finite values";
+    public string HistorySummary
+    {
+        get
+        {
+            var total = MeasurementStatistics.Sum(row => row.TotalCount);
+            var excluded = total - TrendPoints.Count;
+            return OpenVisionLanguageService.CurrentLanguage == OpenVisionLanguage.Korean
+                ? $"대상 {total} · 측정 {TrendPoints.Count} · 제외 {excluded}"
+                : $"Total {total} · Measured {TrendPoints.Count} · Excluded {excluded}";
+        }
+    }
 
     public ResultsMeasurementOption? SelectedMeasurement
     {
@@ -153,7 +161,10 @@ public sealed class ResultsWorkspaceViewModel : INotifyPropertyChanged, IDisposa
             .SelectMany(item => item.Snapshot!.Metrics)
             .Where(metric => metric.IsFinite)
             .DistinctBy(metric => metric.Key)
-            .Select(metric => new ResultsMeasurementOption(metric.Key, $"{metric.ToolName} · {metric.DisplayName}", metric.Unit))
+            .Select(metric => new ResultsMeasurementOption(metric.Key, $"{metric.ToolName} · {metric.DisplayName}", metric.Unit)
+            {
+                MetricIdentity = metric.MetricIdentity
+            })
             .ToArray();
         var selection = Measurements.FirstOrDefault(item => item.Key == selectedMeasurement?.Key)
             ?? Measurements.FirstOrDefault();
@@ -206,25 +217,73 @@ public sealed class ResultsWorkspaceViewModel : INotifyPropertyChanged, IDisposa
 
     private void RefreshTrend()
     {
-        TrendPoints = selectedMeasurement is null ? [] : history
+        var measurement = selectedMeasurement;
+        var candidates = measurement is null ? [] : history
             .Where(item => item.Snapshot is not null)
             .OrderBy(item => item.Snapshot!.RecordedAt)
-            .SelectMany(item => item.Snapshot!.Metrics
-                .Where(metric => metric.Key == selectedMeasurement.Key && metric.IsFinite)
-                .Select(metric => new ResultsTrendPoint(item, item.Snapshot!, metric)))
+            .ThenBy(item => item.Snapshot!.RunId, StringComparer.Ordinal)
+            .SelectMany(item =>
+            {
+                var snapshot = item.Snapshot!;
+                var matching = snapshot.Metrics.Where(metric => metric.Key == measurement.Key);
+                // Only a run with a different unit for this same metric breaks the selected series.
+                var routed = matching.Any() ? matching : snapshot.Metrics
+                    .Where(metric => metric.MetricIdentity == measurement.MetricIdentity).Take(1);
+                return routed.Select(metric => new ResultsTrendPoint(item, snapshot, metric));
+            })
+            .DistinctBy(point => (point.Snapshot.RunId, point.ComparisonGroup))
+            .Select((point, index) => point with { TrendIndex = index })
+            .Where(point => point.Metric.Key == measurement.Key)
             .ToArray();
-        MeasurementStatistics = TrendPoints.GroupBy(point => (point.Metric.SettingsIdentity, point.Snapshot.FrameId, point.Metric.Unit))
+        TrendPoints = candidates.Where(point => point.Metric.IsMeasured).ToArray();
+        var groups = candidates.GroupBy(point => (point.ComparisonGroup,
+            SeparateRun: point.HasComparableIdentity ? null : point.Snapshot.RunId)).ToArray();
+        var settingsWithMultipleFrames = groups.GroupBy(group => group.Key.ComparisonGroup.SettingsIdentity)
+            .Where(settings => settings.Select(group => group.Key.ComparisonGroup.FrameId).Distinct().Skip(1).Any())
+            .Select(settings => settings.Key).ToHashSet(StringComparer.Ordinal);
+        var recipesWithMultipleFrames = groups.GroupBy(group => group.First().RecipeIdentity, StringComparer.Ordinal)
+            .Where(recipe => recipe.Select(group => group.Key.ComparisonGroup.FrameId).Distinct().Skip(1).Any())
+            .Select(recipe => recipe.Key).ToHashSet(StringComparer.Ordinal);
+        var statistics = groups
             .Select(group =>
             {
-                var points = group.DistinctBy(point => (point.Snapshot.RunId, point.Metric.Key)).ToArray();
-                var values = points.Select(point => point.Metric.Value).ToArray();
-                var summary = new HeightDistributionStatisticsTool().Execute(values, new HeightDistributionStatisticsOptions { BinCount = 1, ZeroIsMissing = false });
+                var points = group.ToArray();
+                var measured = points.Where(point => point.Metric.IsMeasured).ToArray();
+                var values = measured.Select(point => point.Metric.Value).ToArray();
+                var summary = values.Length == 0 ? null : new HeightDistributionStatisticsTool().Execute(values,
+                    new HeightDistributionStatisticsOptions { BinCount = 1, ZeroIsMissing = false });
                 var repeatability = values.Length >= 2 ? new RepeatabilityStatisticsTool().Execute(values, RepeatabilityNegativeVariancePolicy.ClampAnyNegative) : null;
-                return new ResultsMeasurementStatistics(points[0].Snapshot.RecipeIdentity, group.Key.SettingsIdentity, group.Key.FrameId, group.Key.Unit,
-                    values.Length, summary.Success ? summary.Mean : null, summary.Success ? summary.Minimum : null, summary.Success ? summary.Maximum : null,
+                var key = group.Key.ComparisonGroup;
+                var recipeName = points[0].RecipeIdentity;
+                return new ResultsMeasurementStatistics(recipeName, key.SettingsIdentity, key.FrameId ?? string.Empty, key.Unit,
+                    values.Length, summary?.Success == true ? summary.Mean : null, summary?.Success == true ? summary.Minimum : null,
+                    summary?.Success == true ? summary.Maximum : null,
                     repeatability?.Success == true ? repeatability.SampleStandardDeviation : null,
-                    points.Count(point => point.Metric.Status == ResultStatus.Fail), points.Count(point => point.Metric.ExecutionStatus == ResultStatus.Error));
+                    measured.Count(point => point.Metric.Status == ResultStatus.Fail), points.Count(point => point.Metric.HasError))
+                {
+                    ExcludedCount = points.Length - measured.Length,
+                    ShowFrameInGroupLabel = group.Key.SeparateRun is not null || settingsWithMultipleFrames.Contains(key.SettingsIdentity)
+                        || recipesWithMultipleFrames.Contains(recipeName)
+                };
             }).ToArray();
+        var duplicatedLabels = statistics.GroupBy(row => row.GroupLabel, StringComparer.Ordinal)
+            .Where(label => label.Skip(1).Any()).ToDictionary(label => label.Key, _ => 0, StringComparer.Ordinal);
+        var usedLabels = statistics.Select(row => row.GroupLabel).ToHashSet(StringComparer.Ordinal);
+        for (var index = 0; index < statistics.Length; index++)
+        {
+            var row = statistics[index];
+            var originalLabel = row.GroupLabel;
+            if (!duplicatedLabels.TryGetValue(originalLabel, out var labelNumber)) continue;
+            ResultsMeasurementStatistics numberedRow;
+            do
+            {
+                numberedRow = row with { GroupNumber = ++labelNumber };
+            }
+            while (!usedLabels.Add(numberedRow.GroupLabel));
+            duplicatedLabels[originalLabel] = labelNumber;
+            statistics[index] = numberedRow;
+        }
+        MeasurementStatistics = statistics;
         OnPropertyChanged(nameof(MeasurementStatistics));
         OnPropertyChanged(nameof(TrendPoints));
         OnPropertyChanged(nameof(HasTrendPoints));

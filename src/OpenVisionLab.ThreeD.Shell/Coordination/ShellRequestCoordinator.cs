@@ -50,6 +50,7 @@ internal sealed class ShellRequestCoordinator : IDisposable
         viewModel.Workbench.InspectionQueue.SelectFilesRequested += callbacks.SelectInspectionInputFiles;
         viewModel.Workbench.InspectionQueue.SelectFolderRequested += callbacks.SelectInspectionInputFolder;
         viewModel.Workbench.InspectionQueue.ExportCsvRequested += callbacks.ExportInspectionQueueCsv;
+        viewModel.Workbench.InspectionQueue.ReportPathRequested += callbacks.SelectInspectionReportPath;
         viewModel.Workbench.InspectionQueue.OpenRunRecordRequested += callbacks.OpenInspectionQueueRunRecord;
         viewModel.Workbench.InspectionQueue.ReturnToTeachingRequested += callbacks.ReturnToTeachingFromInspectionQueue;
         viewModel.Workbench.InspectionQueue.UseSelectedInputForTeachingRequested += callbacks.UseInspectionInputForTeaching;
@@ -94,6 +95,7 @@ internal sealed class ShellRequestCoordinator : IDisposable
         viewModel.Workbench.InspectionQueue.SelectFilesRequested -= callbacks.SelectInspectionInputFiles;
         viewModel.Workbench.InspectionQueue.SelectFolderRequested -= callbacks.SelectInspectionInputFolder;
         viewModel.Workbench.InspectionQueue.ExportCsvRequested -= callbacks.ExportInspectionQueueCsv;
+        viewModel.Workbench.InspectionQueue.ReportPathRequested -= callbacks.SelectInspectionReportPath;
         viewModel.Workbench.InspectionQueue.OpenRunRecordRequested -= callbacks.OpenInspectionQueueRunRecord;
         viewModel.Workbench.InspectionQueue.ReturnToTeachingRequested -= callbacks.ReturnToTeachingFromInspectionQueue;
         viewModel.Workbench.InspectionQueue.UseSelectedInputForTeachingRequested -= callbacks.UseInspectionInputForTeaching;
@@ -135,6 +137,7 @@ internal sealed record ShellRequestCallbacks
     public required EventHandler SelectInspectionInputFiles { get; init; }
     public required EventHandler SelectInspectionInputFolder { get; init; }
     public required EventHandler ExportInspectionQueueCsv { get; init; }
+    public required EventHandler<InspectionReportPathEventArgs> SelectInspectionReportPath { get; init; }
     public required EventHandler<InspectionQueueRunRecordRequestEventArgs> OpenInspectionQueueRunRecord { get; init; }
     public required EventHandler ReturnToTeachingFromInspectionQueue { get; init; }
     public required EventHandler<InspectionQueueSelectionChangedEventArgs> UseInspectionInputForTeaching { get; init; }

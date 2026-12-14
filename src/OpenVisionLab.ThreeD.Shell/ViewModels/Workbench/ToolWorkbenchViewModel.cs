@@ -116,6 +116,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
     private bool deferSelectedStepStateRefresh;
     private int workspaceProjectionUpdateDepth;
     private bool workspaceProjectionPending;
+    private bool batchingSourceRefresh;
     private bool isRecipeInfoEditorVisible;
     private string recipeInfoCategoryDraft = string.Empty;
     private string recipeInfoInspectionTargetDraft = string.Empty;
@@ -685,7 +686,8 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
             UpdateMeasurementCompletenessPresentation,
             RefreshHeightMeasurementStateFromOwner,
             entityId => TryGetCurrentPublishedHeightField(entityId),
-            entityId => GetPublishedConnectedRegion(entityId));
+            entityId => GetPublishedConnectedRegion(entityId),
+            () => SourceSession.BindingLease);
         selectedStepExecutionOwner = new ToolWorkbenchSelectedStepExecutionOwner(
             () => SelectedPipelineStep,
             CreateSelectedStepExecutionRoutes(),
@@ -1137,7 +1139,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
 
             if (HasPendingStepParameterChanges)
             {
-                SetParameterDraftStatus(Localize("다른 도구를 선택하기 전에 설정값을 적용하거나 변경을 취소하세요.", "Apply or discard parameters before selecting another tool."));
+                SetParameterDraftStatus(Localize("Tool 변경 전 설정 적용 또는 취소 필요", "Apply or discard edits before switching tools."));
                 OnPropertyChanged();
                 return;
             }
@@ -1280,7 +1282,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
     public bool IsRecipeSaving => isRecipeSaving;
     public bool HasRecipeSaveFailure => recipeSaveFailure.Length > 0;
     public bool IsHeaderRecipeModified => IsDirty || IsValidationSetDefinitionDirty;
-    public string HeaderRecipeMetaText => Localize($"도구 {PipelineSteps.Count}", $"{PipelineSteps.Count} tools");
+    public string HeaderRecipeMetaText => Localize($"Tool {PipelineSteps.Count}", $"{PipelineSteps.Count} tools");
     public string HeaderRecipeSaveStateText => IsRecipeSaving ? Localize("저장 중", "Saving") : HasRecipeSaveFailure ? Localize("저장 실패", "Save failed") : IsDirty ? Localize("조건 미저장", "Conditions unsaved") : IsValidationSetDefinitionDirty ? Localize("샘플 미저장", "Samples unsaved") : HasRecipeIdentity ? Localization.Saved : Localization.Unsaved;
     public string HeaderRecipeDetailText => $"{HeaderRecipeText}\n{HeaderRecipeMetaText}\n{LocalizedRecipeStateSummary}" + (HasRecipeSaveFailure ? $"\n{recipeSaveFailure}" : string.Empty);
 
@@ -1882,7 +1884,8 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
     internal void SetC3DSourceFromLoadedViewer(
         string path,
         ToolRecipeSelectionSourceBinding sourceBinding,
-        bool markDirty = true)
+        bool markDirty = true,
+        C3DSourceReadLease? lease = null)
     {
         ArgumentNullException.ThrowIfNull(sourceBinding);
         if (!string.Equals(sourceBinding.Format, "C3D", StringComparison.OrdinalIgnoreCase)
@@ -1895,7 +1898,13 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
                 nameof(sourceBinding));
         }
 
-        SetC3DSourceCore(path, sourceBinding, markDirty);
+        var previous = SourceSession.BindingLease;
+        try
+        {
+            SourceSession.BindingLease = lease;
+            SetC3DSourceCore(path, sourceBinding, markDirty);
+        }
+        finally { SourceSession.BindingLease = previous; }
     }
 
     private void SetC3DSourceCore(
@@ -1931,60 +1940,53 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
         }
         captureMilliseconds = Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
 
-        var sourcePathChanged = !string.Equals(Source.Path, fullPath, StringComparison.OrdinalIgnoreCase);
-        stageStart = Stopwatch.GetTimestamp();
-        workspaceProjectionUpdateDepth++;
-        try
+        // Clear old outputs synchronously, but never project the intermediate cleared source.
+        // RefreshRecipeState still rebuilds the new graph before refreshing its execution owners.
+        void BatchSourceRefresh(Action update)
         {
-            if (sourcePathChanged)
+            var previous = batchingSourceRefresh;
+            workspaceProjectionUpdateDepth++;
+            batchingSourceRefresh = true;
+            try
             {
-                ninePointExecutionOwner.Clear();
-                ClearFilterPreview("Source changed; Preview is required.");
-                ClearHeightThresholdPreview(
-                    "Source changed; Height Threshold Background Removal Preview is required.");
-                ClearSignedDeltaBackgroundSubtractionPreview(
-                    "Source changed; Signed Delta Background Subtraction Preview is required.");
-                ClearRemoveOutlierPreview(
-                    "Source changed; Remove Outlier Pixels Preview is required.");
-                ClearConnectedRegionPreview(
-                    "Source changed; Connected Region Preview is required.");
-                ClearGridPolygonDomainPreview(
-                    "Source changed; Grid Polygon Domain Preview is required.");
-                ClearDomainMaskPreview(
-                    "Source changed; Domain / Mask Preview is required.");
-                ClearEditableRegionPreview(
-                    "Source changed; Editable Region Preview is required.");
-                ClearLevelSurfacePreview(
-                    "Source changed; Level Surface Preview is required.");
-                ClearRoiCropPreview(
-                    "Source changed; ROI / Crop Preview is required.");
-                ClearTwoPointLinePreview("Source changed; 2-Point Line Preview is required.");
-                ClearThreePointPlanePreview("Source changed; 3-Point Plane Preview is required.");
-                ClearMeasurementPreview("Source changed; measurement Preview is required.");
-                ClearPhysicalEdgeGapFlushPreview("Source changed; physical-edge Gap / Flush Preview is required.");
+                update();
+            }
+            finally
+            {
+                batchingSourceRefresh = previous;
+                try
+                {
+                    RebuildEntities();
+                    RefreshFilterCommands();
+                }
+                finally
+                {
+                    CompleteWorkspaceProjectionUpdate();
+                }
             }
         }
-        finally
-        {
-            CompleteWorkspaceProjectionUpdate();
-        }
-        clearPreviewMilliseconds = Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
 
-        stageStart = Stopwatch.GetTimestamp();
-        var sourceBindingChanged = SourceSession.SetSourceBinding(sourceBinding);
-        if (sourcePathChanged || sourceBindingChanged)
+        var sourcePathChanged = !string.Equals(Source.Path, fullPath, StringComparison.OrdinalIgnoreCase);
+        bool BindIdentity()
         {
-            EndStepRemovalHistory();
-            HeightImageViewer.ClearSource();
-            InvalidateOrderedRun(Localize(
-                "3D 입력이 변경되었습니다. 현재 레시피 결과는 더 이상 현재 입력의 결과가 아닙니다.",
-                "The 3D input changed. The current recipe result no longer belongs to the current input."));
+            stageStart = Stopwatch.GetTimestamp();
+            var sourceBindingChanged = SourceSession.SetSourceBinding(sourceBinding);
+            if (sourcePathChanged || sourceBindingChanged)
+            {
+                EndStepRemovalHistory();
+                HeightImageViewer.ClearSource();
+                InvalidateOrderedRun(Localize(
+                    "3D 입력이 변경되었습니다. 현재 레시피 결과는 더 이상 현재 입력의 결과가 아닙니다.",
+                    "The 3D input changed. The current recipe result no longer belongs to the current input."));
+            }
+            AcceptCurrentSourceIdentity();
+            identityMilliseconds = Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
+            return sourceBindingChanged;
         }
-        AcceptCurrentSourceIdentity();
-        identityMilliseconds = Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
+
         if (!sourcePathChanged)
         {
-            if (sourceBindingChanged && markDirty)
+            if (BindIdentity() && markDirty)
             {
                 SetDirty(true);
             }
@@ -2000,17 +2002,48 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
             return;
         }
 
-        stageStart = Stopwatch.GetTimestamp();
-        MutateRecipe(() =>
+        BatchSourceRefresh(() =>
         {
-            Source.Id = "source.c3d.height-map";
-            Source.Name = Path.GetFileNameWithoutExtension(fullPath);
-            Source.Format = "C3D";
-            Source.Unit = "raw-height";
-            Source.FrameId = "frame.c3d-grid-index";
-            Source.Path = fullPath;
-            SourceSession.SetSourceAcquisitionProvenance(CreateUnavailableSourceAcquisitionProvenance("frame.c3d-grid-index"));
-        }, markDirty);
+            stageStart = Stopwatch.GetTimestamp();
+            ninePointExecutionOwner.Clear();
+            ClearFilterPreview("Source changed; Preview is required.");
+            ClearHeightThresholdPreview(
+                "Source changed; Height Threshold Background Removal Preview is required.");
+            ClearSignedDeltaBackgroundSubtractionPreview(
+                "Source changed; Signed Delta Background Subtraction Preview is required.");
+            ClearRemoveOutlierPreview(
+                "Source changed; Remove Outlier Pixels Preview is required.");
+            ClearConnectedRegionPreview(
+                "Source changed; Connected Region Preview is required.");
+            ClearGridPolygonDomainPreview(
+                "Source changed; Grid Polygon Domain Preview is required.");
+            ClearDomainMaskPreview(
+                "Source changed; Domain / Mask Preview is required.");
+            ClearEditableRegionPreview(
+                "Source changed; Editable Region Preview is required.");
+            ClearLevelSurfacePreview(
+                "Source changed; Level Surface Preview is required.");
+            ClearRoiCropPreview(
+                "Source changed; ROI / Crop Preview is required.");
+            ClearTwoPointLinePreview("Source changed; 2-Point Line Preview is required.");
+            ClearThreePointPlanePreview("Source changed; 3-Point Plane Preview is required.");
+            ClearMeasurementPreview("Source changed; measurement Preview is required.");
+            ClearPhysicalEdgeGapFlushPreview("Source changed; physical-edge Gap / Flush Preview is required.");
+            clearPreviewMilliseconds = Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
+            BindIdentity();
+            stageStart = Stopwatch.GetTimestamp();
+            MutateRecipe(() =>
+            {
+                // Existing graph connections and viewer pins reference this port across file changes.
+                if (string.IsNullOrWhiteSpace(Source.Id)) Source.Id = "source.c3d.height-map";
+                Source.Name = Path.GetFileNameWithoutExtension(fullPath);
+                Source.Format = "C3D";
+                Source.Unit = "raw-height";
+                Source.FrameId = "frame.c3d-grid-index";
+                Source.Path = fullPath;
+                SourceSession.SetSourceAcquisitionProvenance(CreateUnavailableSourceAcquisitionProvenance("frame.c3d-grid-index"));
+            }, markDirty);
+        });
         SourceQuality.LoadAcquisitionProvenance(SourceSession.SourceAcquisitionProvenance, Source.FrameId);
         InvalidateSurfaceEdgeAcquisitionDirectionEvidence();
         OnPropertyChanged(nameof(SourceAcquisitionProvenance));
@@ -2106,7 +2139,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
         }
         if (HasPendingOrderedRunRecordSave)
         {
-            message = Localize("검사 기록 저장을 재시도한 뒤 레시피를 저장하세요.", "Retry saving the inspection Run Record before saving the recipe.");
+            message = Localize("레시피 저장 전 검사 기록 저장 재시도 필요", "Retry saving the Run Record before saving the recipe.");
             return false;
         }
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -2115,18 +2148,9 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
             $"Recipe save requested | path={Path.GetFullPath(path)} | dirty={IsDirty} | steps={PipelineSteps.Count} | selections={Selections.Count}.");
         if (HasPendingStepParameterChanges)
         {
-            message = Localize("변경한 설정값을 적용하거나 취소한 뒤 저장하세요.", "Apply or cancel the selected tool settings before saving.");
+            message = Localize("저장 전 설정 적용 또는 취소 필요", "Apply or discard edits before saving.");
             AppendLog("Warning", $"Recipe save rejected | reason={message}");
             return false;
-        }
-
-        // 이름을 한 번도 정하지 않은 레시피(기본 이름)를 처음 저장할 때는 고른 파일 이름을 레시피 이름으로 쓴다.
-        // 문서 안의 이름은 레시피 목록에 그대로 보이므로, 파일명과 다른 기본 이름이 남지 않게 한다.
-        if (string.Equals(RecipeName, ToolWorkbenchRecipeSession.DefaultName, StringComparison.Ordinal)
-            && string.IsNullOrWhiteSpace(RecipePath)
-            && RecipeNameFromFilePath(path) is { Length: > 0 } nameFromFile)
-        {
-            RecipeName = nameFromFile;
         }
 
         RefreshRecipeState();
@@ -2150,6 +2174,9 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
         try
         {
             var fullPath = Path.GetFullPath(path);
+            // Keep the first filename provisional until the recipe and its sidecars have committed.
+            var firstSaveName = RecipeName == ToolWorkbenchRecipeSession.DefaultName && string.IsNullOrWhiteSpace(RecipePath)
+                && RecipeNameFromFilePath(path) is { Length: > 0 } nameFromFile ? nameFromFile : null;
             var expectedRecipeSha256 = string.Equals(RecipePath, fullPath, StringComparison.OrdinalIgnoreCase)
                 ? RecipeSession.SavedSha256
                 : null;
@@ -2169,13 +2196,14 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
             {
                 using var savedRecipe = File.OpenRead(fullPath);
                 if (!Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(savedRecipe)).Equals(currentSha, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException(Localize("저장된 레시피 파일이 변경되었습니다. 다시 연 뒤 저장하세요.", "The saved recipe changed outside this session. Reopen it before saving."));
+                    throw new InvalidDataException(Localize("외부에서 레시피 변경 · 다시 연 뒤 저장", "Recipe changed on disk. Reopen before saving."));
                 savedSha256 = currentSha;
             }
             else
             {
                 var signedDeltaSidecar = signedDeltaBackgroundExecutionOwner.PersistPublishedSidecar(fullPath);
                 var document = CreateDocument(fullPath, signedDeltaSidecar);
+                if (firstSaveName is not null) document = document with { Name = firstSaveName };
                 if (RecipeSession.SavedSha256 is not { } previousSha
                     || !string.Equals(RecipePath, fullPath, StringComparison.OrdinalIgnoreCase)
                     || saveBackups[fullPath] is not { } savedSnapshotPath
@@ -2188,7 +2216,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
                 }
                 saveWriteIdentities[fullPath] = savedSha256;
             }
-            SaveValidationSetDefinition(fullPath, markClean: false);
+            SaveValidationSetDefinition(fullPath, markClean: false, savedRecipeName: firstSaveName);
             var validationSetPath = ToolRecipeValidationSetDefinitionStore.GetPathForRecipe(fullPath);
             saveWriteIdentities[validationSetPath] = ReadSaveFileSha256(validationSetPath);
             SaveValidationThresholdCorrectionEvidence(fullPath);
@@ -2196,6 +2224,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
             saveWriteIdentities[correctionPath] = ReadSaveFileSha256(correctionPath);
             ToolRecipeDocumentStore.VerifyUnchangedTarget(fullPath, savedSha256);
             primarySaveCommitted = true;
+            if (firstSaveName is not null) RecipeName = firstSaveName;
             if (RecipePath is { } previousPath && !string.Equals(previousPath, fullPath, StringComparison.OrdinalIgnoreCase)) EndStepRemovalHistory();
             RecipePath = fullPath;
             connectedRegionExecutionOwner.PersistPublishedArtifactIfPossible();
@@ -2295,7 +2324,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
     {
         if (HasPendingOrderedRunRecordSave)
         {
-            message = Localize("검사 기록 저장을 재시도한 뒤 다른 레시피를 여세요.", "Retry saving the inspection Run Record before opening another recipe.");
+            message = Localize("다른 레시피를 열기 전 검사 기록 저장 재시도 필요", "Retry saving the Run Record before opening another recipe.");
             return false;
         }
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -2353,6 +2382,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
             RecordRecentRecipe(fullPath);
             ToolSearchText = string.Empty;
             teachingSelectionStoreOwner.NotifyAppliedSelectionsChanged();
+            _ = InspectionQueue.RestoreInterruptedRunAsync(fullPath, savedSha256, document);
             message = $"Teaching recipe opened: {Path.GetFileName(fullPath)}";
             AppendLog("Teach", message);
             OVLog.Write(LogCategory.UI, LogLevel.Info, message);
@@ -2389,6 +2419,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
             SourceSession.SetSourceAcquisitionProvenance(CreateUnavailableSourceAcquisitionProvenance("frame.c3d-grid-index"));
             RecipeSession.SetSchemaVersion(ToolRecipeDocument.CurrentSchemaVersion);
             RecipeSession.SetMetadata(null, null, null);
+            RecipeSession.GroupCalculation = null;
             RecipeName = string.IsNullOrWhiteSpace(name)
                 ? ToolWorkbenchRecipeSession.DefaultName
                 : name.Trim();
@@ -3091,6 +3122,14 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
     private static bool IsFlowInputCompatible(ToolRecipeDocument document, int stepIndex, IReadOnlyList<string> inputs)
     {
         var steps = document.Steps.ToArray();
+        if (steps[stepIndex].ToolId == "three-d-line-fit"
+            && (inputs.Count != 1 || !steps.Take(stepIndex).Any(producer =>
+                string.Equals(producer.OutputEntityId, inputs[0], StringComparison.OrdinalIgnoreCase)
+                && ToolRecipePrimaryInputContract.GetProducedContract(producer.ToolId) == "EdgePointSet")))
+        {
+            return false;
+        }
+
         steps[stepIndex] = steps[stepIndex] with { InputEntityIds = inputs.ToArray() };
         return !HasAdditionalValidationErrors(ToolRecipeValidator.Validate(document).Errors,
             ToolRecipeValidator.Validate(document with { Steps = steps }).Errors);
@@ -3201,7 +3240,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
     {
         if (!CanRestoreLastRemovedStep || lastRemovedStep is not { } removed)
         {
-            message = Localize("복구할 도구가 없거나 현재 편집을 마쳐야 합니다.", "No tool can be restored, or the current edit must finish first.");
+            message = Localize("복구할 Tool이 없거나 현재 편집을 마쳐야 합니다.", "No tool can be restored, or the current edit must finish first.");
             return false;
         }
 
@@ -3209,7 +3248,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
             .Concat(Selections.Select(selection => selection.Id)).Concat(References.Select(reference => reference.Id)).Append(Source.Id), StringComparer.OrdinalIgnoreCase);
         if (!identities.Add(removed.Step.Id) || !identities.Add(removed.Step.OutputEntityId) || removed.Selections.Any(selection => !identities.Add(selection.Id)))
         {
-            message = Localize("같은 ID를 사용하는 도구·출력·ROI가 있습니다. 충돌을 해소한 뒤 복구하세요.", "A tool, output, or ROI uses the same ID. Resolve the collision before restoring.");
+            message = Localize("Tool·출력·ROI ID 중복 · 충돌 해소 후 복구", "Duplicate tool, output or ROI ID. Resolve before restoring.");
             SetParameterDraftStatus(message);
             return false;
         }
@@ -3224,7 +3263,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
         SelectedPipelineStep = restored;
         RefreshAuthoredRecipeState();
         teachingSelectionStoreOwner.NotifyAppliedSelectionsChanged();
-        message = Localize("도구 설정과 입력을 복구했습니다. 결과를 확인하려면 다시 실행하세요.", "Tool settings and inputs were restored. Run again to obtain results.");
+        message = Localize("설정·입력 복구 완료 · 결과 확인은 재실행 필요", "Settings and inputs restored. Run again for results.");
         SetParameterDraftStatus(message);
         AppendLog("Teach", $"Restored removed step without execution: {restored.ToolName}.");
         return true;
@@ -3661,6 +3700,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
                 RecipeSession.SetSchemaVersion(document.SchemaVersion);
                 RecipeName = document.Name;
                 RecipeSession.SetMetadata(document.Category, document.InspectionTarget, document.Description);
+                RecipeSession.GroupCalculation = document.GroupCalculation;
                 Source.Id = document.Source.Id;
                 Source.Name = document.Source.Name;
                 Source.Format = document.Source.Format;
@@ -3789,7 +3829,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
                     : Selections.ToArray(),
             RecipeSession.Category,
             RecipeSession.InspectionTarget,
-            RecipeSession.Description);
+            RecipeSession.Description) { GroupCalculation = RecipeSession.GroupCalculation };
     }
 
     private long? ResolveCurrentSourceByteLength(string currentSourcePath)
@@ -3960,7 +4000,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
                 ValidationMessages.Add(new ToolWorkbenchValidationItem("Error", error));
             }
 
-            RebuildEntities();
+            RebuildEntities(immediate: true);
             RefreshTeachingSelectionContext();
             OrientedBoxEditor.Synchronize(document.Source, SourceSession.SourceBinding, Selections);
             lastRecipeEntityRebuildMilliseconds = Stopwatch.GetElapsedTime(stageStarted).TotalMilliseconds;
@@ -4030,8 +4070,10 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
         }
     }
 
-    private void RebuildEntities()
+    private void RebuildEntities(bool immediate = false)
     {
+        if (batchingSourceRefresh && !immediate) return;
+
         var entities = new List<ToolWorkbenchEntityItem>
         {
             new(
@@ -4687,8 +4729,8 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
         if (value && invalidateOrderedRun)
         {
             InvalidateOrderedRun(Localize(
-                "레시피가 변경되었습니다. 저장한 뒤 직접 다시 실행하세요.",
-                "The recipe changed. Save it, then Run explicitly again."));
+                "레시피 변경 · 저장 후 재실행 필요",
+                "Recipe changed. Save and rerun."));
         }
         OnPropertyChanged(nameof(IsDirty));
         OnPropertyChanged(nameof(HasUncommittedRecipeChanges));
@@ -4707,6 +4749,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
         OnPropertyChanged(nameof(IsHeaderRecipeModified));
         OnPropertyChanged(nameof(HeaderRecipeMetaText));
         OnPropertyChanged(nameof(HeaderRecipeSaveStateText));
+        OnPropertyChanged(nameof(RecipeValidationNotice));
         OnPropertyChanged(nameof(HeaderRecipeDetailText));
     }
 
@@ -4788,7 +4831,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
     private void RecordSelectedExecution(ToolWorkbenchPipelineStepItem step, bool publish, ResultStatus? status, string detail, string reason, bool wasCanceled)
     {
         if (!PipelineSteps.Contains(step)) return;
-        var action = publish ? Localize("선택 도구 실행", "Run selected tool") : Localize("미리보기", "Preview");
+        var action = publish ? Localize("선택 Tool 실행", "Run selected tool") : Localize("미리보기", "Preview");
         var unjudged = status is null && (CurrentMeasurementOutput is { } measurement
             && string.Equals(measurement.OutputEntityId, step.OutputEntityId, StringComparison.OrdinalIgnoreCase)
             && measurement.Result.Message == ToolRecipeStep.UnconfiguredAcceptanceMessage
@@ -4869,7 +4912,8 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
             RefreshFlowConnectionCommands();
             teachingSelectionStoreOwner?.RefreshCommandStates();
             sourceLoadOwner?.RefreshCommandStates();
-            RefreshHeightImageRoiProjection();
+            // Each source refresh projects its final ROI in CompleteWorkspaceProjectionUpdate.
+            if (!batchingSourceRefresh) RefreshHeightImageRoiProjection();
             NotifyRecipeHealthSelectionChanged();
         }
     }

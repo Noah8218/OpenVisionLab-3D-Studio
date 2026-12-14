@@ -287,6 +287,28 @@ public static class C3DConnectedRegionAnalyzer
         return Map(result);
     }
 
+    /// <summary>Labels a full-resolution binary mask in tiles, retaining global cell coordinates and seed order.</summary>
+    public static C3DConnectedRegionAnalysis AnalyzeTiled(
+        int width,
+        int height,
+        IReadOnlyList<bool>? foreground,
+        int tileRows,
+        int tileColumns,
+        C3DConnectedRegionConnectivity connectivity = C3DConnectedRegionConnectivity.Four,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var admission = C3DMemoryAdmissionPolicy.Evaluate(width, height);
+        if (!admission.IsAdmitted) return Failed(admission.Reason);
+        if (foreground is null) return Failed("Connected-region foreground mask is required.");
+        if (!TryMapConnectivity(connectivity, out var sdkConnectivity))
+            return Failed("Connected-region connectivity must be Four or Eight.");
+
+        var result = Tool.ExecuteTiled(new HeightGridMask(height, width, foreground), tileRows, tileColumns,
+            new ConnectedRegionOptions { Connectivity = sdkConnectivity }, cancellationToken);
+        return Map(result, cancellationToken);
+    }
+
     public static C3DConnectedRegionAnalysis AnalyzeOutlierMask(
         C3DOutlierCellMap mask,
         C3DConnectedRegionConnectivity connectivity = C3DConnectedRegionConnectivity.Four,
@@ -298,6 +320,11 @@ public static class C3DConnectedRegionAnalyzer
         {
             return Failed("Connected-region outlier mask coordinates are invalid.");
         }
+
+        // Tiled labeling reserves an Int32 per grid cell. Sparse outlier masks use less memory directly.
+        const int denseForegroundCount = 4_194_304;
+        if (mask.OutlierCellCount >= denseForegroundCount && mask.CellCount <= C3DMemoryAdmissionPolicy.MaxSupportedSampleCount)
+            return AnalyzeTiled(mask.Width, mask.Height, foreground, 1024, 1024, connectivity, cancellationToken);
 
         return Analyze(mask.Width, mask.Height, foreground, connectivity, cancellationToken);
     }
@@ -714,8 +741,9 @@ public static class C3DConnectedRegionAnalyzer
             cancellationToken);
     }
 
-    private static C3DConnectedRegionAnalysis Map(ConnectedRegionResult result)
+    private static C3DConnectedRegionAnalysis Map(ConnectedRegionResult result, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var regions = result.Regions
             .Select(region => new C3DConnectedRegion(
                 region.Index,
@@ -723,13 +751,18 @@ public static class C3DConnectedRegionAnalyzer
                 region.SeedColumn,
                 Array.AsReadOnly(
                     region.Cells
-                        .Select(cell => new C3DConnectedRegionCell(cell.Row, cell.Column))
+                        .Select(cell =>
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            return new C3DConnectedRegionCell(cell.Row, cell.Column);
+                        })
                         .ToArray()),
                 region.MinimumRow,
                 region.MinimumColumn,
                 region.MaximumRow,
                 region.MaximumColumn))
             .ToArray();
+        cancellationToken.ThrowIfCancellationRequested();
         return new C3DConnectedRegionAnalysis(
             result.Success,
             result.Message,

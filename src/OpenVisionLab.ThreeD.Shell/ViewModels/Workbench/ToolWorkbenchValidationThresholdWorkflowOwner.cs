@@ -35,6 +35,7 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
     private readonly Action<string, string> appendLog;
     private readonly Func<string, string, string> localize;
     private readonly Func<ResultStatus, string> localizeStatus;
+    private readonly Action<ToolRecipeValidationSetResult, IReadOnlyList<ValidationSetSampleRow>> rememberVerifiedPins;
     private readonly ObservableCollection<ValidationEvidenceDistributionRow>
         validationEvidenceDistributions = [];
     private readonly ObservableCollection<ValidationThresholdCandidateRow>
@@ -91,7 +92,8 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
         Func<string?> getRecipePath,
         Action<string, string> appendLog,
         Func<string, string, string> localize,
-        Func<ResultStatus, string> localizeStatus)
+        Func<ResultStatus, string> localizeStatus,
+        Action<ToolRecipeValidationSetResult, IReadOnlyList<ValidationSetSampleRow>> rememberVerifiedPins)
     {
         this.executionOwner = executionOwner
             ?? throw new ArgumentNullException(nameof(executionOwner));
@@ -115,6 +117,7 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
         this.localize = localize ?? throw new ArgumentNullException(nameof(localize));
         this.localizeStatus = localizeStatus
             ?? throw new ArgumentNullException(nameof(localizeStatus));
+        this.rememberVerifiedPins = rememberVerifiedPins ?? throw new ArgumentNullException(nameof(rememberVerifiedPins));
 
         ValidationEvidenceDistributions =
             new ReadOnlyObservableCollection<ValidationEvidenceDistributionRow>(
@@ -178,8 +181,7 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
                      || (IsValidationThresholdDevelopmentValidated
                          && validationThresholdBeforeDevelopmentResult is not null
                          && validationThresholdAfterDevelopmentResult is not null))
-                 && samples.Any(sample =>
-                     sample.Role == ToolRecipeValidationSampleRole.HeldOut));
+                 && samples.Any(sample => sample.IsHeldOut));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -265,12 +267,12 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
                 "Analyzing the Validation Set. Apply remains unavailable until it completes.")
             : !HasValidationThresholdAssistantAnalysis
                 ? localize(
-                    "임계값 후보를 분석하세요.",
-                    "Analyze threshold candidates.")
+                    "Threshold 후보 분석 대기",
+                    "Threshold analysis pending")
                 : !HasSelectedValidationThresholdCandidate
                     ? localize(
-                        "후보를 선택하세요.",
-                        "Select a candidate.")
+                        "후보 미선택",
+                        "No candidate selected")
                     : IsValidationThresholdCandidateApplied
                         ? localize(
                             "설정창에 입력했습니다. 적용 전입니다.",
@@ -281,11 +283,11 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
                                 "Reviewing the proposed settings.")
                             : HasValidationThresholdAssistantProposal
                                 ? localize(
-                                    "추천 설정을 검토하세요.",
-                                    "Review the proposed settings.")
+                                    "추천 설정 검토",
+                                    "Review proposed settings")
                                 : localize(
-                                    "선택한 후보로 설정을 제안하세요.",
-                                    "Propose settings from the selected candidate.");
+                                    "선택한 후보로 설정 제안",
+                                    "Propose settings from the selected candidate");
 
     public ValidationThresholdCandidateRow? SelectedValidationThresholdCandidate
     {
@@ -596,7 +598,9 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
             || inputs.Where((input, index) =>
                 !string.Equals(Path.GetFullPath(input.SourcePath), Path.GetFullPath(samples[index].SourcePath), StringComparison.OrdinalIgnoreCase)
                 || input.EffectiveExpectation != samples[index].EffectiveExpectation
-                || input.EffectiveUsage != samples[index].EffectiveUsage).Any())
+                || input.EffectiveUsage != samples[index].EffectiveUsage
+                || !string.Equals(input.ExpectedSourceSha256, samples[index].ExpectedSourceSha256, StringComparison.OrdinalIgnoreCase)
+                || !ToolRecipeValidationSampleLineage.IdentityEquals(input.Lineage, samples[index].Lineage)).Any())
             throw new OperationCanceledException("Validation analysis context changed.", token);
     }
 
@@ -673,21 +677,17 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
             return;
         }
 
-        var development = samples
-            .Where(sample => sample.HasExpectation && sample.IsAdjustment)
-            .Select(sample => new ToolRecipeValidationSampleInput(
-                sample.SourcePath,
-                sample.DevelopmentRole) { Expectation = sample.EffectiveExpectation, Usage = sample.EffectiveUsage })
-            .ToArray();
+        var developmentRows = samples.Where(sample => sample.HasExpectation && sample.IsAdjustment).ToArray();
+        var development = developmentRows.Select(sample => sample.ToExecutionInput()).ToArray();
         if (development.Length == 0)
         {
             ValidationThresholdCorrectionSummary =
-                "Development revalidation requires Good/Bad samples.";
+                localize("Tuning 재검증에 OK 또는 NG 정답 필요", "Tuning requires samples with an OK or NG expectation.");
             return;
         }
 
         ValidationSetProgress = 0;
-        ValidationSetProgressText = "Preparing corrected development replay";
+        ValidationSetProgressText = localize("Tuning 재검증 준비 중", "Preparing Tuning replay");
         try
         {
             var progress = new Progress<ToolRecipeValidationProgress>(ReportProgress);
@@ -705,6 +705,7 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
                 return;
             }
 
+            rememberVerifiedPins(result, developmentRows);
             validationThresholdAfterDevelopmentResult = result;
             var afterMismatchCount = result.Samples.Count(sample =>
                 !ToolRecipeThresholdCorrectionEvidenceBuilder.IsExpectedMatch(sample));
@@ -716,15 +717,19 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
             AddDevelopmentRows("After", result);
             ValidationSetProgress = 100;
             ValidationSetProgressText =
-                $"{result.Samples.Count} corrected development sample(s) completed";
+                localize($"Tuning 재검증 {result.Samples.Count}개 완료", $"Tuning replay complete · {result.Samples.Count} samples");
             ValidationThresholdCorrectionSummary =
                 IsValidationThresholdDevelopmentValidated
                     ? candidateReplay
-                        ? $"Completeness candidate validated explicitly on development samples: mismatch {beforeMismatchCount}->{afterMismatchCount}. Held-out replay remains separate."
-                        : $"Development correction validated explicitly: before mismatch {beforeMismatchCount}, after mismatch 0. Held-out replay remains separate."
+                        ? localize($"Completeness 후보 · Tuning 불일치 {beforeMismatchCount} → {afterMismatchCount} · Test 별도 실행",
+                            $"Completeness candidate · Tuning mismatches {beforeMismatchCount} → {afterMismatchCount} · Test replay separate")
+                        : localize($"Tuning 보정 후 불일치 {beforeMismatchCount} → 0 · Test 별도 실행",
+                            $"Tuning mismatches after correction {beforeMismatchCount} → 0 · Test replay separate")
                     : candidateReplay
-                        ? $"Completeness candidate development replay has {afterMismatchCount} expected-role mismatch(es). Held-out replay remains locked."
-                        : $"Development correction is not valid: before mismatch {beforeMismatchCount}, after mismatch {afterMismatchCount}. Held-out replay remains locked.";
+                        ? localize($"Completeness 후보 · Tuning 불일치 {afterMismatchCount}개 · Test 실행 불가",
+                            $"Completeness candidate · {afterMismatchCount} Tuning mismatches · Test replay blocked")
+                        : localize($"Tuning 보정 후 불일치 {beforeMismatchCount} → {afterMismatchCount} · Test 실행 불가",
+                            $"Tuning mismatches after correction {beforeMismatchCount} → {afterMismatchCount} · Test replay blocked");
             appendLog(
                 "Validation Set",
                 $"Threshold {(candidateReplay ? "candidate" : "manual correction")} development replay | beforeMismatch={beforeMismatchCount} | afterMismatch={afterMismatchCount} | heldOutRun=false.");
@@ -737,7 +742,7 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
                 return;
             }
 
-            ValidationThresholdCorrectionSummary = localize("Tuning 재검증을 취소했습니다. Test 검증은 시작할 수 없습니다.", "Adjustment sample revalidation canceled. Held-out validation remains locked.");
+            ValidationThresholdCorrectionSummary = localize("Tuning 재검증 취소 · Test 실행 불가", "Tuning replay canceled · Test replay blocked");
             ValidationSetProgressText = localize("사용자 취소", "Canceled");
         }
         catch (ObjectDisposedException) when (IsDisposed)
@@ -759,7 +764,7 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
 
             isValidationThresholdDevelopmentValidated = false;
             ValidationThresholdCorrectionSummary =
-                $"Corrected development replay could not complete: {exception.Message}";
+                localize($"Tuning 재검증 실패 · {exception.Message}", $"Tuning replay failed · {exception.Message}");
             appendLog("Validation Set", exception.Message);
         }
         finally
@@ -789,24 +794,19 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
         {
             return;
         }
-        var heldOut = samples
-            .Where(sample =>
-                sample.IsHeldOut)
-            .Select(sample => new ToolRecipeValidationSampleInput(
-                sample.SourcePath,
-                ToolRecipeValidationSampleRole.HeldOut) { Expectation = sample.EffectiveExpectation, Usage = sample.EffectiveUsage })
-            .ToArray();
+        var heldOutRows = samples.Where(sample => sample.IsHeldOut).ToArray();
+        var heldOut = heldOutRows.Select(sample => sample.ToExecutionInput()).ToArray();
         if (heldOut.Length == 0)
         {
             ValidationThresholdCorrectionSummary =
-                "Held-out replay requires at least one sample with the HeldOut role.";
+                localize("Test 샘플 1개 이상 필요", "At least one Test sample required");
             return;
         }
 
         ValidationSetProgress = 0;
         ValidationSetProgressText = localize(
-            "Held-out 재실행 준비 중",
-            "Preparing Held-out replay");
+            "Test 재검증 준비 중",
+            "Preparing Test replay");
         try
         {
             var projectedDocument =
@@ -825,6 +825,7 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
                 return;
             }
 
+            rememberVerifiedPins(result, heldOutRows);
             var evidence =
                 IsValidationThresholdManualCorrectionCommitted
                     ? ToolRecipeThresholdCorrectionEvidenceBuilder
@@ -839,7 +840,6 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
                         projectedDocument,
                         proposal,
                         result);
-            SetCorrectionEvidence(evidence);
             var recipePath = getRecipePath();
             if (!string.IsNullOrWhiteSpace(recipePath))
             {
@@ -847,15 +847,21 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
                     recipePath,
                     evidence);
             }
+            else
+            {
+                ToolRecipeThresholdCorrectionEvidenceStore.Validate(evidence);
+            }
+
+            SetCorrectionEvidence(evidence);
 
             ValidationSetProgress = 100;
             ValidationSetProgressText = localize(
-                $"Held-out 완료 {result.Samples.Count}개",
-                $"{result.Samples.Count} Held-out completed");
+                $"Test 재검증 {result.Samples.Count}개 완료",
+                $"Test replay complete · {result.Samples.Count} samples");
             ValidationThresholdCorrectionSummary =
                 IsValidationThresholdManualCorrectionCommitted
                     ? FormatManualCorrectionSummary(evidence)
-                    : $"Held-out replay completed against the projected threshold draft only: {result.Message}";
+                    : localize($"Test 재검증 완료 · 임계값 초안 기준 · {result.Message}", $"Test replay complete · Draft thresholds only · {result.Message}");
             appendLog(
                 "Validation Set",
                 $"Threshold Held-out replay | candidate={proposal.CandidateId} | {result.Message}");
@@ -868,7 +874,7 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
             }
 
             ValidationThresholdCorrectionSummary =
-                "Held-out replay canceled. Recipe and PropertyGrid draft were not changed.";
+                localize("Test 재검증 취소 · 레시피와 설정 초안 유지", "Test replay canceled · Recipe and draft unchanged");
             ValidationSetProgressText = localize("사용자 취소", "Canceled");
         }
         catch (ObjectDisposedException) when (IsDisposed)
@@ -889,7 +895,7 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
             }
 
             ValidationThresholdCorrectionSummary =
-                $"Held-out replay could not complete: {exception.Message}";
+                localize($"Test 재검증 실패 · {exception.Message}", $"Test replay failed · {exception.Message}");
             appendLog("Validation Set", exception.Message);
         }
         finally
@@ -964,7 +970,7 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
         if (!IsValidationThresholdManualCorrectionCommitted)
         {
             ValidationThresholdCorrectionSummary =
-                "Candidate values committed by the normal PropertyGrid Apply action. Preview, Publish, Run, and Held-out replay were not invoked.";
+                localize("후보 값 적용 · 미리보기·결과 적용·검사·Test 미실행", "Candidate applied · Preview, Publish, Run and Test replay not started");
             NotifyCorrectionChanged();
             return;
         }
@@ -989,7 +995,7 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
                             StringComparison.Ordinal)).ManualValue));
         }
         ValidationThresholdCorrectionSummary =
-            "Manual values committed through the ordinary PropertyGrid. Explicit development revalidation is required before Held-out replay.";
+                localize("수동 입력값 적용 · Test 전에 Tuning 재검증 필요", "Manual values applied · Revalidate Tuning samples before Test");
         NotifyCorrectionChanged();
         RefreshCommandStates();
     }
@@ -1073,7 +1079,7 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
         SetCorrectionEvidence(evidence);
         ValidationThresholdCorrectionSummary =
             evidence.ManualCorrection is null
-                ? $"Loaded durable Held-out replay evidence for candidate {evidence.Proposal.CandidateId}."
+                ? localize($"Test 재검증 기록 · 후보 {evidence.Proposal.CandidateId}", $"Saved Test evidence · Candidate {evidence.Proposal.CandidateId}")
                 : FormatManualCorrectionSummary(evidence);
     }
 
@@ -1295,8 +1301,10 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
         isValidationThresholdCandidateApplied = true;
         ValidationThresholdCorrectionSummary =
             RequiresValidationThresholdDevelopmentReplay
-                ? "Completeness candidate applied to the PropertyGrid draft only. Explicit development revalidation is required before the separate Held-out replay."
-                : "Candidate applied to the PropertyGrid draft only. Recipe Apply remains a separate explicit action; Held-out replay uses a projected copy.";
+            ? localize("Completeness 후보 · 설정 초안에만 반영 · Test 전에 Tuning 재검증 필요",
+                "Completeness candidate in draft only · Revalidate Tuning samples before Test")
+            : localize("후보 값은 설정 초안에만 반영 · 레시피 적용은 별도 · Test는 초안 사본 사용",
+                "Candidate in draft only · Apply to recipe separately · Test uses a draft copy");
         NotifyCorrectionChanged();
     }
 
@@ -1620,7 +1628,7 @@ internal sealed class ToolWorkbenchValidationThresholdWorkflowOwner :
         var heldOutPassCount = evidence.HeldOutSamples.Count(sample =>
             sample.Status == ResultStatus.Pass);
         return
-            $"Before [{before}] | Suggested [{suggested}] | Manual [{committed}] | Development mismatch {manual.BeforeMismatchCount}->{manual.AfterMismatchCount} | Held-out Pass {heldOutPassCount}/{evidence.HeldOutSamples.Count}.";
+            $"Before [{before}] | Suggested [{suggested}] | Manual [{committed}] | Tuning mismatch {manual.BeforeMismatchCount}->{manual.AfterMismatchCount} | Test Pass {heldOutPassCount}/{evidence.HeldOutSamples.Count}.";
     }
 
     private static ToolRecipeValidationSetResult CreateDevelopmentResult(

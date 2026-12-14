@@ -2,7 +2,12 @@ using System.IO;
 using System.Diagnostics;
 using System.Globalization;
 using OpenVisionLab.ThreeD.Presentation.Models;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
+using OpenVisionLab.ThreeD.Presentation.Controls;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
@@ -181,6 +186,79 @@ internal static class ShellHeightImageDisplayRangeSmoke
                 ]);
         }
 
+        return passed;
+    }
+
+    public static async Task<bool> VerifySliceAsync(string reportPath, ToolWorkbenchViewModel workbench,
+        OpenVisionThreeDViewerControl viewer, Window window)
+    {
+        var root = Path.GetFullPath(reportPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(root)!);
+        var lines = new List<string>();
+        var legend = (HeightLegendRangeBar)viewer.FindName("ViewerHeightLegendRangeBar");
+        Button Control(string id) => ShellSmokeArtifacts.FindVisualDescendants<Button>(legend)
+            .Single(button => AutomationProperties.GetAutomationId(button) == id);
+        var start = Control("HeightLegendSlice");
+        var restore = Control("HeightLegendReset");
+        var colour = viewer.HeightColorRenderStateForSmoke;
+        var originalWidth = legend.ActualWidth;
+        var camera = viewer.CaptureCameraState();
+        var source = workbench.Source;
+        var before = (workbench.IsDirty, workbench.RunLog.Count, workbench.PipelineSteps.Count, workbench.Selections.Count);
+        var output = workbench.CurrentMeasurementOutput;
+        async Task<bool> Frame(string name)
+        {
+            if (!await viewer.CompleteHeightDisplayFrameForSmokeAsync()) return false;
+            window.UpdateLayout();
+            var bounds = legend.TransformToAncestor(window).TransformBounds(new Rect(legend.RenderSize));
+            var chart = viewer.TransformToAncestor(window).TransformBounds(new Rect(viewer.RenderSize));
+            lines.Add(FormattableString.Invariant(
+                $"{name}|active={legend.IsSliceActive}|lower={legend.SliceMinimum:R}|upper={legend.SliceMaximum:R}|legend={bounds}|viewer={chart}|colour={colour}|restore={restore.Content}|camera={viewer.CaptureCameraState()}|cameraUnchanged={camera == viewer.CaptureCameraState()}"));
+            return chart.Contains(bounds) && Math.Abs(bounds.Width - originalWidth) < 0.25
+                && restore.IsVisible && restore.IsEnabled
+                && await ShellSmokeArtifacts.CaptureWindowWithRetryAsync(window, root + "." + name + ".png", root + "." + name + ".txt", name);
+        }
+        static void Drag(Thumb thumb, double verticalChange, bool cancel = false)
+        {
+            thumb.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+            thumb.RaiseEvent(new DragDeltaEventArgs(0, verticalChange) { RoutedEvent = Thumb.DragDeltaEvent });
+            thumb.RaiseEvent(new DragCompletedEventArgs(0, verticalChange, cancel) { RoutedEvent = Thumb.DragCompletedEvent });
+        }
+        bool Preserved() => before == (workbench.IsDirty, workbench.RunLog.Count, workbench.PipelineSteps.Count, workbench.Selections.Count)
+            && ReferenceEquals(output, workbench.CurrentMeasurementOutput) && source == workbench.Source
+            && colour == viewer.HeightColorRenderStateForSmoke && camera == viewer.CaptureCameraState();
+
+        if (!legend.IsVisible || !start.IsVisible || !start.IsEnabled || !legend.CanStartSlice || !await Frame("full"))
+        {
+            File.WriteAllLines(root, [.. lines, $"FAIL|legend={legend.IsVisible}|button={start.IsVisible}|available={legend.CanStartSlice}"]);
+            return false;
+        }
+
+        start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
+        var track = (Canvas)legend.FindName("Track");
+        var lower = (Thumb)legend.FindName("LowerHandle");
+        var upper = (Thumb)legend.FindName("UpperHandle");
+        var body = (Thumb)legend.FindName("RangeBody");
+        var span = track.ActualHeight - lower.ActualHeight;
+        var ready = legend.IsSliceActive && !start.IsVisible && span > 0
+            && legend.SliceMinimum == legend.DataMinimum && legend.SliceMaximum == legend.DataMaximum;
+        Drag(lower, -span * 0.40);
+        Drag(upper, span * 0.08);
+        var selected = (legend.SliceMinimum, legend.SliceMaximum);
+        var clipped = ready && selected.SliceMinimum > legend.DataMinimum && selected.SliceMaximum < legend.DataMaximum
+            && selected.SliceMinimum < selected.SliceMaximum && Preserved() && await Frame("slice");
+        Drag(body, span * 0.1, cancel: true);
+        var cancelled = selected == (legend.SliceMinimum, legend.SliceMaximum);
+        Drag(body, span * 0.3);
+        var shifted = legend.SliceMinimum < selected.SliceMinimum && legend.SliceMaximum < selected.SliceMaximum && Preserved()
+            && await Frame("shift");
+        restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
+        var restored = !legend.IsSliceActive && legend.CanStartSlice && start.IsVisible && Preserved() && await Frame("restored");
+        var passed = clipped && cancelled && shifted && restored;
+        lines.Add($"Summary|pass={passed}|ready={ready}|clipped={clipped}|cancel={cancelled}|shift={shifted}|restored={restored}|preserved={Preserved()}");
+        File.WriteAllLines(root, lines);
         return passed;
     }
 

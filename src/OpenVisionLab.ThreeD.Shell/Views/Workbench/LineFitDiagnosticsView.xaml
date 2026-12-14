@@ -22,19 +22,19 @@
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock Style="{DynamicResource ThreeD.DockPanelTitleTextStyle}"
-                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.LineFitDiagnostics.Title, Korean='피팅 진단 / 직교 잔차', English='Fit Diagnostics / Orthogonal residual'}" />
+                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.LineFitDiagnostics.Title, Korean='피팅 오차 · 수직 거리', English='Fit Diagnostics / Orthogonal residual'}" />
                 <TextBlock Style="{DynamicResource ThreeD.DockPanelCaptionTextStyle}"
-                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.LineFitDiagnostics.Caption, Korean='잔차는 전체 XYZ 입력 데이터 좌표값입니다. 마커나 행을 선택하면 3D 점이 연결됩니다.', English='Residuals are full-XYZ source-coordinate values. Select a marker or row to link the 3D point.'}" />
+                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.LineFitDiagnostics.Caption, Korean='XYZ 입력 좌표계 잔차 · 마커나 행 선택 시 3D 점 표시', English='Residuals in input XYZ coordinates. Select a marker or row to locate the 3D point.'}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                 <Ellipse Width="9" Height="9" Fill="{DynamicResource ThreeD.AccentBrush}" />
                 <TextBlock Margin="4,0,10,0"
                            Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
-                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.LineFitDiagnostics.Inlier, Korean='인라이어', English='Inlier'}" />
+                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.LineFitDiagnostics.Inlier, Korean='Inlier', English='Inlier'}" />
                 <Ellipse Width="9" Height="9" Fill="{DynamicResource ThreeD.WarningBrush}" />
                 <TextBlock Margin="4,0,0,0"
                            Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
-                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.LineFitDiagnostics.Outlier, Korean='아웃라이어', English='Outlier'}" />
+                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.LineFitDiagnostics.Outlier, Korean='Outlier', English='Outlier'}" />
             </StackPanel>
         </Grid>
         <Grid Grid.Row="1" Margin="0,8,0,6">
@@ -86,7 +86,7 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock FontSize="12"
                                Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
-                               Text="{i18n:ThreeDText Key=ThreeD.Workbench.LineFitDiagnostics.Scanline, Korean='스캔라인', English='Scanline'}" />
+                               Text="{i18n:ThreeDText Key=ThreeD.Workbench.LineFitDiagnostics.Scanline, Korean='Scan Line', English='Scanline'}" />
                     <TextBlock Grid.Column="1"
                                FontSize="12"
                                Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"

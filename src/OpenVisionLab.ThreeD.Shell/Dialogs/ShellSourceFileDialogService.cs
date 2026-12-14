@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using Microsoft.Win32;
+using OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
 
 namespace OpenVisionLab.ThreeD.Shell.Dialogs;
 
@@ -98,7 +99,7 @@ internal sealed class ShellSourceFileDialogService
         var dialog = new OpenFileDialog
         {
             Title = DialogText("ThreeD.FileDialog.LoadRepeatability.Title", "두께 반복성 데이터 열기", "Open thickness repeatability data"),
-            Filter = DialogText("ThreeD.FileDialog.LoadRepeatability.Filter", "두께 반복성 데이터 (*.json)|*.json|모든 파일 (*.*)|*.*", "Thickness repeatability data (*.json)|*.json|All files (*.*)|*.*"),
+            Filter = DialogText("ThreeD.FileDialog.LoadRepeatability.Filter", "두께 반복성 데이터|*.json|모든 파일|*.*", "Thickness repeatability data|*.json|All files|*.*"),
             CheckFileExists = true,
             Multiselect = false
         };
@@ -184,6 +185,29 @@ internal sealed class ShellSourceFileDialogService
             error = exception.Message;
             return true;
         }
+    }
+
+    public void SelectInspectionReportPath(InspectionReportPathEventArgs request)
+    {
+        var dialog = CreateInspectionReportDialog(request);
+        if (dialog.ShowDialog(getOwner()) == true) request.Path = dialog.FileName;
+    }
+
+    internal static SaveFileDialog CreateInspectionReportDialog(InspectionReportPathEventArgs request)
+    {
+        var title = request.Grouped
+            ? DialogText("ThreeD.Inspection.ExportGroup", "묶음 최소·최대 내보내기", "Export group min/max")
+            : DialogText("ThreeD.Inspection.ExportHistory", "측정 이력 내보내기", "Export measurement history");
+        var scope = DialogText("ThreeD.Inspection.ReportScope", "목록 전체 저장 기록 {0}건", "All saved queue records ({0})");
+        return new SaveFileDialog
+        {
+            Title = $"{title} · #{request.StepNumber} {request.Metric} · {string.Format(scope, request.Count)}",
+            Filter = "HTML (*.html)|*.html",
+            DefaultExt = ".html",
+            FileName = request.Grouped ? "group-results.html" : "measurement-history.html",
+            AddExtension = true,
+            OverwritePrompt = false
+        };
     }
 
     public bool TrySelectInspectionQueueCsvPath(out string path)

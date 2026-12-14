@@ -98,6 +98,22 @@ internal static class HeightLegendPolicyVerification
             Check("both 3D caches invalidate on colour-style changes without a numeric range change",
                 cacheKey != (cacheKey with { HeightColorOptions = ("bands", 10, false, string.Empty) })
                 && gpuKey != (gpuKey with { HeightColorOptions = ("continuous", 0, true, string.Empty) }));
+            VerifyHeightRangeContract(directory, second, Check);
+            var lazy = new MainWindowViewModel { C3DSampleVisible = true };
+            var loads = 0;
+            lazy.SetC3DHeightDistribution(first.HeightDistribution, first.ContentSha256, default, 100, 10,
+                loadValues: () => { loads++; return first.GetSharedHeightMapValues(); });
+            _ = lazy.C3DHeightLegendInformation;
+            Check("full range and absent ROI do not expand the grid", !lazy.HasHeightDisplayRegion && loads == 0);
+            lazy.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Upper, 700));
+            var bounded = lazy.C3DHeightLegendInformation;
+            Check("bounded legend shares one expansion", loads == 1 && lazy.C3DHeightLegendInformation == bounded);
+            lazy.ClearC3DHeightDistribution();
+            lazy.SetC3DHeightDistribution(second.HeightDistribution, second.ContentSha256, default, 100, 10,
+                loadValues: () => { loads++; return second.GetSharedHeightMapValues(); });
+            Check("replacement does not reuse the previous sorted values",
+                lazy.TryApplyHeightDisplayOptions(defaults with { RangeMode = "robust" })
+                && loads == 2 && lazy.C3DHeightColorMinimumRaw > 1000);
             var threeD = new MainWindowViewModel { C3DSampleVisible = true };
             threeD.SetC3DDisplayCapabilities(true);
             threeD.SetC3DHeightDistribution(first.HeightDistribution, first.ContentSha256, first.ReadHeightMapValues(), 100, 10);
@@ -121,6 +137,7 @@ internal static class HeightLegendPolicyVerification
             threeD.SetHeightMeasurementColor(measurement);
             Check("3D accepts current snapshot and reads cells by row/column", threeD.TryApplyHeightDisplayOptions(measuredOptions)
                 && threeD.CanUseMeasurementColor && threeD.GetC3DHeightDisplayColor(900, 0, 1) == (145 / 255d, 209 / 255d, 168 / 255d));
+            Check("measurement tolerance palette cannot be mistaken for a height scale", !threeD.CanStartHeightSlice);
             var measuredKey = cacheKey with { HeightColorOptions = ("tolerance", 0, false, "execution.first") };
             Check("new executed limits invalidate caches even with unchanged display range", measuredKey != (measuredKey with { HeightColorOptions = ("tolerance", 0, false, "execution.second") })
                 && (gpuKey with { HeightColorOptions = measuredKey.HeightColorOptions }) != (gpuKey with { HeightColorOptions = ("tolerance", 0, false, "execution.second") }));
@@ -141,6 +158,56 @@ internal static class HeightLegendPolicyVerification
                 Check("file replacement cannot reuse a previous measurement colour snapshot", !measuredImage.CanUseMeasurementColor
                     && measuredImage.HeightDisplayOptions.ColorStyle == "continuous" && !measuredImage.TryApplyHeightDisplayOptions(measuredOptions));
             }
+            // Use a separate 3D pane so the colour/linked-image cases below retain their original state.
+            var sliceView = new MainWindowViewModel { C3DSampleVisible = true };
+            sliceView.SetC3DDisplayCapabilities(true);
+            sliceView.SetC3DHeightDistribution(first.HeightDistribution, first.ContentSha256, first.ReadHeightMapValues(), 100, 10);
+            sliceView.TryApplyHeightDisplayOptions(defaults with { RangeMode = "manual" }, 125, 875);
+            var colourRevision = sliceView.C3DHeightColorRangeRevision;
+            var savedOptions = sliceView.HeightDisplayOptions;
+            void Slice(HeightLegendEditKind kind, double value = 0, double pivot = 0, string? text = null) =>
+                sliceView.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(kind, value, pivot, text));
+            Check("3D slice starts off on a variable height map", sliceView.CanStartHeightSlice && !sliceView.IsHeightSliceActive);
+            Slice(HeightLegendEditKind.Slice);
+            Check("slice begins at data endpoints independently of manual colour limits", sliceView.C3DHeightSlice == (1d, 1000d));
+            Slice(HeightLegendEditKind.Begin);
+            Slice(HeightLegendEditKind.Lower, 250);
+            Slice(HeightLegendEditKind.Upper, 750);
+            Check("both slice handles update the 3D display immediately", sliceView.C3DHeightSlice == (250d, 750d)
+                && !sliceView.HeightDisplayOptions.IsRangeDragActive);
+            Slice(HeightLegendEditKind.Commit);
+            Slice(HeightLegendEditKind.Begin);
+            Slice(HeightLegendEditKind.Shift, 500);
+            Check("dragging the middle bar preserves span at the data edge", sliceView.C3DHeightSlice == (500d, 1000d));
+            Slice(HeightLegendEditKind.Cancel);
+            Check("cancelling a slice drag restores the committed interval", sliceView.C3DHeightSlice == (250d, 750d));
+            Slice(HeightLegendEditKind.Scale, 0.5, 500);
+            Slice(HeightLegendEditKind.Lower, 900);
+            Check("wheel scales around the pointer and handles cannot cross", sliceView.C3DHeightSlice == (375d, 625d));
+            Slice(HeightLegendEditKind.Begin);
+            Slice(HeightLegendEditKind.InputUpper, text: "2000");
+            Check("invalid visible height leaves the slice intact", sliceView.C3DHeightLegendError.Length > 0
+                && sliceView.C3DHeightSlice == (375d, 625d));
+            Slice(HeightLegendEditKind.InputUpper, text: "700");
+            Slice(HeightLegendEditKind.Commit);
+            Check("direct input recovers and does not recolour or change saved options", sliceView.C3DHeightSlice == (375d, 700d)
+                && sliceView.HeightDisplayOptions == savedOptions && sliceView.C3DHeightColorRangeRevision == colourRevision);
+            Slice(HeightLegendEditKind.Reset);
+            Check("all heights restores the original manual colour scale", sliceView.CanStartHeightSlice && sliceView.C3DHeightSlice is null
+                && sliceView.HeightColorRenderMinimum == 125 && sliceView.HeightColorRenderMaximum == 875);
+            Slice(HeightLegendEditKind.Slice);
+            Slice(HeightLegendEditKind.Lower, 300);
+            sliceView.SetHeightDisplayContext("teach", "map.2", "Second");
+            Check("switching map with the same source drops the view-only interval", sliceView.C3DHeightSlice is null);
+            Slice(HeightLegendEditKind.Slice);
+            Slice(HeightLegendEditKind.Begin);
+            sliceView.SetC3DHeightDistribution(second.HeightDistribution, second.ContentSha256, second.ReadHeightMapValues(), 100, 10);
+            Slice(HeightLegendEditKind.Cancel);
+            Check("a stale drag cannot clip a new file", sliceView.C3DHeightSlice is null
+                && sliceView.C3DHeightDistributionMinimumRaw == 1001 && sliceView.C3DHeightDistributionMaximumRaw == 2000);
+            sliceView.ClearC3DHeightDistribution();
+            Check("no map has no slice action", !sliceView.CanStartHeightSlice && !sliceView.IsHeightSliceActive);
+
             var renderRange = (threeD.HeightColorRenderMinimum, threeD.HeightColorRenderMaximum);
             threeD.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Begin));
             threeD.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Upper, 800));
@@ -190,6 +257,7 @@ internal static class HeightLegendPolicyVerification
             constantView.SetHeightDisplayContext("inspect", "source", "Constant input");
             constantView.SetC3DHeightDistribution(constantGrid.HeightDistribution, constantGrid.ContentSha256, constantGrid.ReadHeightMapValues(), 100, 10);
             constantView.TryApplyHeightDisplayOptions(defaults with { RangeMode = "manual" }, 0, 20);
+            Check("constant map has no height interval to select", !constantView.CanStartHeightSlice);
             constantView.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Upper, 18));
             Check("pinned range remains editable on a constant-height file", !constantView.C3DHeightColorRangeAuto
                 && constantView.C3DHeightColorMinimumRaw == 0 && constantView.C3DHeightColorMaximumRaw == 18);
@@ -421,6 +489,107 @@ internal static class HeightLegendPolicyVerification
         summary = $"HeightLegendPolicy|pass={passed == total}|checks={passed}/{total}";
         File.WriteAllLines(reportPath, lines.Append(summary));
         return passed == total;
+    }
+
+    private static void VerifyHeightRangeContract(string directory, C3DHeightGrid second, Action<string, bool> Check)
+    {
+        // Two distinct height bands, with a small variation inside each surface.
+        var values = Enumerable.Range(0, 1000).Select(index => (index < 500 ? 1d : 991d) + index % 10).ToArray();
+        var path = Path.Combine(directory, "legend-chuck-surface.C3D");
+        Write(path, values);
+        var first = C3DHeightGrid.Load(path);
+        var defaults = new HeightDisplayOptions();
+        var pane = new MainWindowViewModel { C3DSampleVisible = true };
+        pane.SetC3DDisplayCapabilities(true);
+        pane.SetHeightDisplayContext("inspect", "source", "A|Map");
+        void LoadGrid(C3DHeightGrid grid) =>
+            pane.SetC3DHeightDistribution(grid.HeightDistribution, grid.ContentSha256, grid.ReadHeightMapValues(), 100, 10);
+        LoadGrid(first);
+        var captures = new List<string>();
+        string Capture()
+        {
+            var line = pane.CreateHeightRangeContractLine();
+            captures.Add(line);
+            return line;
+        }
+
+        var reference = new ToolRecipeSelection("ref", "Reference ROI", ToolRecipeSelectionKinds.GridRectangle,
+            "source", "frame", new("C3D", first.ContentSha256, 100, 10), new(2, 3, 2, 4), null, null);
+        var measurementRegion = reference with { Id = "measure", Name = "Measure|ROI", GridRectangle = new(7, 3, 2, 4) };
+        pane.SetAppliedTeachingSelections([reference, measurementRegion]);
+        pane.SetSelectedTeachingSelection(reference.Id);
+        var applied = pane.AppliedTeachingSelections;
+        var initialPreview = pane.PreviewToolResult;
+        var initialResults = pane.ResultEntities;
+        var roi = defaults with { RangeMode = "roi" };
+        var snapshot = new HeightMeasurementColorSnapshot("source", first.ContentSha256, "execution.mixed", 100, 10,
+            values, 995, 996, "raw-height", "Height");
+        pane.SetHeightMeasurementColor(snapshot);
+        var accepted = pane.TryApplyHeightDisplayOptions(roi);
+        var refLine = Capture();
+        Check("U03 reference range records actual map, binding and rectangle with full resolution limits",
+            accepted && refLine.Contains("|workspace=inspect|mapId=source|mapName=A%7CMap|sourceSha256=" + first.ContentSha256)
+            && refLine.Contains("|mode=roi|basis=selection|") && refLine.Contains("|minRaw=4|maxRaw=7|")
+            && refLine.Contains("|roiId=ref|roiName=Reference%20ROI|row=2|column=3|rows=2|columns=4|roiSha256=" + first.ContentSha256)
+            && refLine.Contains("|lockEnabled=True|lockScope=recompute|"));
+        pane.SetSelectedTeachingSelection(measurementRegion.Id);
+        var measureLine = Capture();
+        Check("U03 switching selection updates provenance and limits together without enabling a file lock",
+            measureLine.Contains("|roiId=measure|roiName=Measure%7CROI|row=7|column=3|rows=2|columns=4|")
+            && measureLine.Contains("|minRaw=994|maxRaw=997|") && pane.CaptureHeightDisplayModes()["inspect|source"] == "roi");
+        Check("U03 selecting the other surface leaves measured cells, executed limits and execution identity intact",
+            ReferenceEquals(snapshot, pane.HeightDisplayOptions.Measurement) && snapshot.Values.Span.SequenceEqual(values)
+            && snapshot.LowerLimit == 995 && snapshot.UpperLimit == 996 && snapshot.ExecutionIdentity == "execution.mixed");
+        Check("U03 a linked range cannot borrow the current selection identity",
+            pane.TryApplyLinkedHeightDisplayState(roi, 30, 60)
+            && Capture().Contains("|mode=roi|basis=linked|") && !captures[^1].Contains("|roiId="));
+        pane.TryApplyHeightDisplayOptions(roi);
+        LoadGrid(second);
+        var replaced = Capture();
+        Check("U03 identical grid dimensions on another file cannot authorize the old ROI",
+            !pane.HasHeightDisplayRegion && !pane.TryApplyHeightDisplayOptions(roi)
+            && replaced.Contains("|sourceSha256=" + second.ContentSha256) && replaced.Contains("|mode=auto|basis=region-fallback|")
+            && replaced.Contains("|minRaw=1001|maxRaw=2000|") && !replaced.Contains("|roiId="));
+        var manual = defaults with { RangeMode = "manual" };
+        pane.TryApplyHeightDisplayOptions(manual, 20, 800);
+        LoadGrid(first);
+        var locked = Capture();
+        Check("U03 manual pin crosses files within the same workspace and map only, without persisting bounds",
+            locked.Contains("|mode=manual|") && locked.Contains("|lockEnabled=True|lockScope=workspace-map-session|")
+            && locked.Contains("|minRaw=20|maxRaw=800|") && !pane.CaptureHeightDisplayModes().ContainsKey("inspect|source"));
+        pane.SetHeightDisplayContext("inspect", "other", "Other");
+        Check("U03 a different map has independent automatic bounds", Capture().Contains("|mode=auto|") && captures[^1].Contains("|minRaw=1|maxRaw=1000|"));
+        pane.SetHeightDisplayContext("inspect", "source", "A|Map");
+        Check("U03 disabling the active pin releases its bounds",
+            pane.C3DHeightColorMinimumRaw == 20 && pane.TryApplyHeightDisplayOptions(manual with { KeepInspectionRange = false })
+            && Capture().Contains("|mode=auto|") && captures[^1].Contains("|lockEnabled=False|lockScope=recompute|"));
+        pane.SetHeightDisplayContext("teach", "source", "A|Map");
+        pane.TryApplyHeightDisplayOptions(manual, 20, 800);
+        Check("U03 unpinned manual range belongs to the current source", Capture().Contains("|lockEnabled=False|lockScope=current-source|"));
+        pane.TryApplyHeightDisplayOptions(roi);
+        pane.ResetC3DHeightColorRange();
+        Check("U03 reset removes ROI attribution and restores the full distribution",
+            Capture().Contains("|mode=auto|basis=auto|") && captures[^1].Contains("|minRaw=1|maxRaw=1000|") && !captures[^1].Contains("|roiId="));
+        Check("U03 display changes preserve input, recipe selections, preview and results",
+            ReferenceEquals(applied, pane.AppliedTeachingSelections) && pane.SelectedTeachingSelectionId == measurementRegion.Id
+            && ReferenceEquals(initialPreview, pane.PreviewToolResult) && ReferenceEquals(initialResults, pane.ResultEntities)
+            && first.ReadHeightMapValues().SequenceEqual(values));
+        pane.TryApplyHeightDisplayOptions(roi);
+        pane.SetAppliedTeachingSelections([measurementRegion with { GridRectangle = new(9, 3, 2, 4) }]);
+        Check("U03 out-of-bounds replacement falls back to full source", Capture().Contains("|mode=auto|basis=region-fallback|")
+            && captures[^1].Contains("|minRaw=1|maxRaw=1000|") && !pane.HasHeightDisplayRegion);
+        pane.SetAppliedTeachingSelections([measurementRegion with { SourceBinding = measurementRegion.SourceBinding with { GridWidth = 99 } }]);
+        Check("U03 even matching bytes require a matching selection grid", !pane.HasHeightDisplayRegion && !pane.TryApplyHeightDisplayOptions(roi));
+        var capture = new TeachingCaptureRequest("draft", "New ROI", ToolRecipeSelectionKinds.GridRectangle, 2,
+            "source", "frame", reference.SourceBinding);
+        Check("U03 a pending two-corner capture has its own identity and is never recorded as an applied ROI",
+            pane.BeginTeachingCapture(capture, [new(new("grid-cell", 2, 3), new(3, 4, 2), 4),
+                new(new("grid-cell", 3, 6), new(6, 7, 3), 7)], out _)
+            && pane.TryApplyHeightDisplayOptions(roi) && Capture().Contains("|mode=roi|basis=candidate|")
+            && captures[^1].Contains("|roiId=draft|roiName=New%20ROI|row=2|column=3|rows=2|columns=4|"));
+        pane.ClearC3DHeightDistribution();
+        Check("U03 unloaded state cannot expose a stale selection or bounds", Capture() == "C3DHeightRange|displayOnly=True|available=False");
+        File.WriteAllLines(Path.Combine(directory, "height-range-contract.txt"), captures);
     }
 
     private static void Write(string path, IEnumerable<double> values)

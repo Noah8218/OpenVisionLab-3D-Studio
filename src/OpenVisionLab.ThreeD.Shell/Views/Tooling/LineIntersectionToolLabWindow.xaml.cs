@@ -28,7 +28,7 @@ public partial class LineIntersectionToolLabWindow : ToolLabWindowBase
         ClearLineIntersectionResult();
         if (!HasSourcePath(Workbench.Source.Path))
         {
-            var status = Workbench.Localization.Resolve("ThreeD.ToolLab.SourceFileUnavailable", "입력 파일을 찾을 수 없습니다. 경로를 확인하세요.", "Source file not found. Check the path.");
+            var status = Workbench.Localization.Resolve("ThreeD.ToolLab.SourceFileUnavailable", "입력 파일 없음 · 경로 확인", "Input file not found. Check the path.");
             inputViewer.ClearC3DTeachingSource(status);
             outputViewer.ClearC3DTeachingSource(status);
             return;

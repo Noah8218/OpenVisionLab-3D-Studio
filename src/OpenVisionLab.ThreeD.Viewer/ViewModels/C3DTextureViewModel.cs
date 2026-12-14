@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.IO;
 using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Viewer.Loading;
+using OpenVisionLab.ThreeD.Viewer.Localization;
 
 namespace OpenVisionLab.ThreeD.Viewer.ViewModels;
 
@@ -13,7 +14,7 @@ public sealed class C3DTextureViewModel : INotifyPropertyChanged
     private int sourceWidth;
     private int sourceHeight;
     private bool visible;
-    private string error = string.Empty;
+    private (bool OrientationMismatch, string? Message) error;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -22,7 +23,9 @@ public sealed class C3DTextureViewModel : INotifyPropertyChanged
     public bool HasImage => Image is not null;
     public bool IsVisible => visible && HasImage;
     public string ImageName => Image is { } image ? Path.GetFileName(image.Path) : string.Empty;
-    public string Error => error;
+    public string Error => error.OrientationMismatch
+        ? ViewerLocalization.Shared.Resolve("ThreeD.Texture.OrientationMismatch", "텍스처 방향 불일치 · 회전 또는 반전", "Texture orientation mismatch (rotation or flip).")
+        : error.Message ?? string.Empty;
 
     internal void SetSource(C3DHeightGrid? source)
     {
@@ -33,7 +36,7 @@ public sealed class C3DTextureViewModel : INotifyPropertyChanged
         sourceHeight = source?.Height ?? 0;
         Image = null;
         visible = false;
-        error = string.Empty;
+        error = default;
         RestoreCurrent();
         Notify();
     }
@@ -46,14 +49,14 @@ public sealed class C3DTextureViewModel : INotifyPropertyChanged
             var image = C3DTextureImage.Load(path);
             Image = image;
             visible = true;
-            error = string.Empty;
+            error = default;
             settings[sourceSha256] = new(sourceWidth, sourceHeight, image.Path, image.Sha256, true);
             Notify();
             return true;
         }
         catch (Exception exception) when (IsImageFailure(exception))
         {
-            error = exception.GetBaseException().Message;
+            SetImageError(exception);
             Notify();
             return false;
         }
@@ -73,7 +76,7 @@ public sealed class C3DTextureViewModel : INotifyPropertyChanged
         settings.Remove(sourceSha256);
         Image = null;
         visible = false;
-        error = string.Empty;
+        error = default;
         Notify();
     }
 
@@ -87,7 +90,7 @@ public sealed class C3DTextureViewModel : INotifyPropertyChanged
                 settings[entry.Key] = entry.Value;
         Image = null;
         visible = false;
-        error = string.Empty;
+        error = default;
         RestoreCurrent();
         Notify();
     }
@@ -95,7 +98,7 @@ public sealed class C3DTextureViewModel : INotifyPropertyChanged
     internal void ReportRenderFailure(string message)
     {
         visible = false;
-        error = message;
+        error = (false, message);
         if (settings.TryGetValue(sourceSha256, out var saved)) settings[sourceSha256] = saved with { IsVisible = false };
         Notify();
     }
@@ -118,9 +121,12 @@ public sealed class C3DTextureViewModel : INotifyPropertyChanged
         }
         catch (Exception exception) when (IsImageFailure(exception))
         {
-            error = exception.GetBaseException().Message;
+            SetImageError(exception);
         }
     }
+
+    private void SetImageError(Exception exception) =>
+        error = (exception is TextureImageDecoder.OrientationMismatchException, exception.GetBaseException().Message);
 
     private static bool IsImageFailure(Exception exception) => exception is IOException or InvalidDataException or UnauthorizedAccessException
         or ArgumentException or NotSupportedException or InvalidOperationException or System.Runtime.InteropServices.COMException

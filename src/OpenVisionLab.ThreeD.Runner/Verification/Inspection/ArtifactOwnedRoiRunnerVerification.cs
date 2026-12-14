@@ -367,7 +367,7 @@ internal static class ArtifactOwnedRoiRunnerVerification
     private static ToolRecipeDocument ReplaceBinding(ToolRecipeDocument document, ToolRecipeSelectionSourceBinding binding) =>
         document with { Selections = document.Selections!.Select(selection => selection with { SourceBinding = binding }).ToArray() };
 
-    private static ToolRecipeDocument CreateDocument(
+    internal static ToolRecipeDocument CreateDocument(
         C3DTransformedPointCloud cloud,
         C3DReferenceGridProfile profile,
         IReadOnlyList<ToolRecipeSelection>? selections,

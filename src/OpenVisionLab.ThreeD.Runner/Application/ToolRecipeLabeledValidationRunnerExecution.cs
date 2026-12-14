@@ -31,9 +31,7 @@ internal static class ToolRecipeLabeledValidationRunnerExecution
                 document,
                 definition.Samples
                     .OrderBy(sample => sample.Order)
-                    .Select(sample => new ToolRecipeValidationSampleInput(
-                        sample.SourcePath,
-                        sample.Role))
+                    .Select(ToolRecipeValidationSampleInput.FromDefinition)
                     .ToArray());
             var evidence =
                 ToolRecipeLabeledEvidenceAnalyzer.Analyze(document, execution);
@@ -41,6 +39,7 @@ internal static class ToolRecipeLabeledValidationRunnerExecution
                 ToolRecipeThresholdCandidateAnalyzer.Analyze(
                     document,
                     execution);
+            var (contentSeparation, groupSeparation, sampleOutcomes) = ToolRecipeValidationOutcomeReporting.ForLabeled(execution);
             var report = new
             {
                 schemaVersion = "1.1",
@@ -62,6 +61,9 @@ internal static class ToolRecipeLabeledValidationRunnerExecution
                     sampleCount = definition.Samples.Count
                 },
                 execution,
+                contentSeparation,
+                groupSeparation,
+                sampleOutcomes,
                 evidence,
                 thresholdCandidates,
                 thresholdMappings =

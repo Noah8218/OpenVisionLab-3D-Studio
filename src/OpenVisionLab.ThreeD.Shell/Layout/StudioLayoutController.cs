@@ -316,7 +316,7 @@ internal sealed class StudioLayoutController : IDisposable
         {
             StudioLayoutLoadStatus.Missing => ThreeDLocalization.Shared.Resolve(
                 "ThreeD.Shell.Layout.Missing",
-                "저장된 화면 배치가 없어 기본 화면을 사용합니다.",
+                "저장한 배치 없음 · 기본 배치 적용",
                 "No saved layout was found; the default layout is active."),
             StudioLayoutLoadStatus.Restored => ThreeDLocalization.Shared.Resolve(
                 "ThreeD.Shell.Layout.Restored",

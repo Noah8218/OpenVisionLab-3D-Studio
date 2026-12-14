@@ -156,6 +156,9 @@ def verify(solution: Path, report: Path, json_directory: Path) -> int:
     )
     report.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(lines[0])
+    for finding in all_findings:
+        print(f"{finding['check']} | {Path(finding['project']).name} | "
+              f"{finding['id']} {finding['resolvedVersion']} | {finding['scope']}")
     return 0 if status == "Pass" else 1
 
 

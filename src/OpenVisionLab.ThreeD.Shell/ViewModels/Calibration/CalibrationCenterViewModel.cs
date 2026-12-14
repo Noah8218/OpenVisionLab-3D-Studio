@@ -138,15 +138,15 @@ public sealed class CalibrationCenterViewModel : INotifyPropertyChanged, IDispos
     public string SelectedRepeatabilityMetric => L("두께", "Thickness");
     public string? LoadedRepeatabilityStudyPath => loadedStudy?.Path;
 
-    public string WorkspaceStatus => L("오프라인 교정 작업공간", "Offline calibration workspace");
+    public string WorkspaceStatus => L("오프라인 Calibration", "Offline calibration workspace");
     public string UnitFrameStatus => loadedStudy is null
-        ? L("선언 단위: 미설정 | 좌표계: 미설정", "Declared unit: not set | Frame: not set")
-        : L($"선언 단위: {loadedStudy.Input.Unit} | 좌표계: {loadedStudy.Input.FrameId}", $"Declared unit: {loadedStudy.Input.Unit} | Frame: {loadedStudy.Input.FrameId}");
-    public string CalibrationStatus => L("교정: 활성 프로파일 없음", "Calibration: no active profile");
-    public string ActiveProfileStatus => L("활성 교정 프로파일 없음", "No active calibration profile");
-    public string SelectedProfileStatus => L("선택된 프로파일 없음", "No profile selected");
+        ? L("입력 단위: 미설정 | 좌표계: 미설정", "Input unit: not set | Frame: not set")
+        : L($"입력 단위: {loadedStudy.Input.Unit} | 좌표계: {loadedStudy.Input.FrameId}", $"Input unit: {loadedStudy.Input.Unit} | Frame: {loadedStudy.Input.FrameId}");
+    public string CalibrationStatus => L("활성 Calibration Profile 없음", "Calibration: no active profile");
+    public string ActiveProfileStatus => L("활성 Calibration Profile 없음", "No active calibration profile");
+    public string SelectedProfileStatus => L("선택된 Profile 없음", "No profile selected");
     public string ProfileVersionStatus => L("버전: -", "Version: -");
-    public string ProfileValidityStatus => L("유효 기한: -", "Valid until: -");
+    public string ProfileValidityStatus => L("만료일: -", "Valid until: -");
     public string HeightTargetStatus => L("높이 타깃: 불러오지 않음", "Height target: not loaded");
     public string AlignmentTargetStatus => L("정렬 타깃: 불러오지 않음", "Alignment target: not loaded");
     public string RepeatabilityInputStatus => loadedStudy is null
@@ -171,7 +171,7 @@ public sealed class CalibrationCenterViewModel : INotifyPropertyChanged, IDispos
         ? L("대표값 데이터에는 포인트별 변동 데이터가 없습니다.", "Per-point variation is unavailable in representative-value data")
         : loadedStudy is not null
             ? L("반복성 데이터 불러옴", "Repeatability data loaded")
-            : L("반복 측정값을 불러와 포인트별 변동을 비교하세요.", "Load repeated measurements to compare per-point variation");
+            : L("반복 측정값 미등록 · 포인트별 변동 비교 불가", "Load repeat measurements for point-by-point comparison.");
     public string RepeatabilityChartState => evaluation is not null
         ? L($"{evaluation.RunCount}회 포함 | {LocalizeResultStatus(evaluation.Result.Status)}", $"{evaluation.RunCount} included runs | {evaluation.Result.Status}")
         : loadedStudy is not null
@@ -185,13 +185,13 @@ public sealed class CalibrationCenterViewModel : INotifyPropertyChanged, IDispos
         ? $"{LocalizeResultStatus(evaluation.Result.Status)} | N={evaluation.RunCount}"
         : inputValidation?.IsReady == true
             ? L($"준비됨 | N={inputValidation.RunCount}", $"Ready | N={inputValidation.RunCount}")
-            : L("유효한 스터디 없음", "No valid study");
+            : L("분석할 스터디 없음", "No valid study");
     public string ProfileActivationState => L("차단됨", "Blocked");
     public string HeightTargetEmptyState => L("높이 타깃 없음", "No height target loaded");
     public string AlignmentTargetEmptyState => L("정렬 타깃 없음", "No alignment target loaded");
     public string EmptyRepeatabilityRunsText => L("반복 실행 없음", "No repeatability runs");
     public string EmptyEvidenceText => L("계산 정보 없음", "No calculation evidence");
-    public string EmptyProfilesText => L("교정 프로파일 없음", "No calibration profiles");
+    public string EmptyProfilesText => L("Calibration Profile 없음", "No calibration profiles");
     public string ProfileNameValue => loadedStudy?.Input.StudyId ?? L("미설정", "Not set");
     public string SensorIdentityValue => L("미설정", "Not set");
     public string CalibrationTargetValue => loadedStudy is null
@@ -327,7 +327,7 @@ public sealed class CalibrationCenterViewModel : INotifyPropertyChanged, IDispos
         : loadedStudy is not null
             ? inputValidation?.IsReady == true
                 ? L("입력 확인됨", "Input checked")
-                : L("스터디 입력이 유효하지 않습니다.", "Study inputs are invalid.")
+                : L("스터디 입력 오류", "Study inputs are invalid.")
             : L("반복성 데이터를 불러오지 않았습니다.", "No repeatability data loaded");
 
     private void RefreshLanguage()

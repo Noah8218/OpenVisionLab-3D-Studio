@@ -15,6 +15,7 @@ internal static class ShellVerificationCommandRouter
     [
         ("--verify-source-quality-workspace", SourceQualityWorkspaceVerification.Verify),
         ("--verify-path-input", PathInputVerification.Verify),
+        ("--verify-path-input-focus", PathInputVerification.VerifyFocus),
         ("--verify-recipe-manager-wpg", RecipeManagerWpgVerification.Verify),
         ("--verify-settings-field-presentation", RecipeManagerWpgVerification.VerifyFieldPresentation),
         ("--verify-height-measurement-cancellation", HeightMeasurementCancellationVerification.Verify),

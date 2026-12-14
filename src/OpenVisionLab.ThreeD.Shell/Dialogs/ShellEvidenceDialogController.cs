@@ -44,15 +44,87 @@ internal sealed class ShellEvidenceDialogController
         }
     }
 
+    public void ShowMeasurementReview()
+    {
+        var window = owner.OwnedWindows.OfType<Views.Workbench.MeasurementReviewWindow>().FirstOrDefault();
+        if (window is null)
+        {
+            window = new Views.Workbench.MeasurementReviewWindow { Owner = owner };
+            window.Show();
+        }
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
+    }
+
+    public void ShowProfileReview()
+    {
+        var window = owner.OwnedWindows.OfType<Views.Workbench.ProfileReviewWindow>().FirstOrDefault();
+        if (window is null)
+        {
+            window = new Views.Workbench.ProfileReviewWindow { Owner = owner };
+            window.Show();
+        }
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
+    }
+
+    public void ShowPackageReview()
+    {
+        var window = owner.OwnedWindows.OfType<Views.Workbench.PackageReviewWindow>().FirstOrDefault();
+        if (window is null)
+        {
+            window = new Views.Workbench.PackageReviewWindow { Owner = owner };
+            window.Show();
+        }
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
+    }
+
+    public void ShowTrackingReview()
+    {
+        var window = owner.OwnedWindows.OfType<Views.Workbench.TrackingReviewWindow>().FirstOrDefault();
+        if (window is null)
+        {
+            window = new Views.Workbench.TrackingReviewWindow { Owner = owner };
+            window.Show();
+        }
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
+    }
+
+    public void ShowPadReview()
+    {
+        var window = owner.OwnedWindows.OfType<Views.Workbench.PadReviewWindow>().FirstOrDefault();
+        if (window is null)
+        {
+            window = new Views.Workbench.PadReviewWindow { Owner = owner };
+            window.Show();
+        }
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
+    }
+
+    public void ShowFilterComparison()
+    {
+        var window = owner.OwnedWindows.OfType<Views.Workbench.FilterComparisonWindow>().FirstOrDefault();
+        if (window is null)
+        {
+            window = new Views.Workbench.FilterComparisonWindow { Owner = owner };
+            window.Show();
+        }
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
+    }
+
     public void OpenRunRecord(object? sender, EventArgs args)
     {
         var english = OpenVisionLanguageService.CurrentLanguage == OpenVisionLanguage.English;
         var dialog = new OpenFileDialog
         {
-            Title = english ? "Open Run Record" : "실행 기록 열기",
+            Title = english ? "Open run record" : "검사 기록 열기",
             Filter = english
-                ? "OpenVisionLab Run Record (*.json)|*.json|All files (*.*)|*.*"
-                : "OpenVisionLab 실행 기록 (*.json)|*.json|모든 파일 (*.*)|*.*",
+                ? "Run records|*.json|All files|*.*"
+                : "검사 기록|*.json|모든 파일|*.*",
             CheckFileExists = true,
             Multiselect = false
         };

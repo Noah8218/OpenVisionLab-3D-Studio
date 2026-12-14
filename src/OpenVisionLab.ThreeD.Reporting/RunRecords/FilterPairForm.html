@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';form-action 'none';base-uri 'none'">
+<title>필터 비교 · 라벨 입력</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#e6eff1;background:#13181e;font:14px/1.5 "Malgun Gothic",system-ui,sans-serif;word-break:keep-all;font-variant-numeric:tabular-nums}
+main{max-width:1180px;margin:auto;padding:28px clamp(12px,3vw,36px)}
+header,.bar,.actions,.file,.toggle{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{position:sticky;top:0;z-index:1;background:#13181e;padding:10px 0}
+input,select{scroll-margin-block:125px}
+header,.bar{justify-content:space-between}h1{font-size:22px;margin:0}small,output,summary{font-size:13px;color:#aec1cb}
+button,select,input{font:inherit;color:inherit;background:#141b22;border:1px solid #46545f;border-radius:5px;padding:7px 9px;min-width:0}
+button,select,summary,input[type=checkbox]{cursor:pointer}
+button:hover,select:hover,input:hover{border-color:#63cfc5}button{background:#27323d}
+.primary{background:#79dfcd;color:#102621;font-weight:bold;border-color:#79dfcd}
+:focus-visible{outline:2px solid #72e6d2;outline-offset:2px}
+.bar{margin:22px 0 12px}.toggle{gap:6px;min-height:36px}input[type=checkbox]{accent-color:#68d2bf;width:17px;height:17px;margin:0}
+section,article{background:#1d252e;border:1px solid #33404c;border-radius:8px;margin:10px 0;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));align-items:end;gap:12px}
+.grid label{display:grid;gap:5px;color:#b9cbd3;font-size:13px;min-width:0}
+.grid input,.grid select{width:100%;color:#f1f6f9;font-size:14px}
+.fields{display:grid;grid-template-columns:minmax(140px,1.5fr) minmax(120px,1fr) minmax(100px,.7fr) auto auto;align-items:end;gap:14px}
+.fields>label:not(.toggle){display:grid;gap:5px;color:#bfced6;font-size:13px;min-width:0}
+.fields input,.fields select{color:#eef4f7;font-size:14px}
+.file{margin-bottom:13px}.file b{overflow-wrap:anywhere;min-width:0;flex:1}.index{color:#7fe1d1;font:14px Consolas,monospace}
+.badge{color:#f4c578;border:1px solid #9d763e;border-radius:4px;padding:1px 6px;font-size:12px}
+.size{grid-template-columns:repeat(8,minmax(0,1fr));margin-top:15px;padding-top:14px;border-top:1px solid #394753}
+#study{border-left:3px solid #6acbbb}#study .toggle{margin-top:10px}
+[hidden]{display:none!important}.message{color:#f6c383;margin-top:10px}.ok{color:#8cddc9}
+article:has([name=verified]:checked){border-color:#4f978d}
+details{margin-top:14px}summary{cursor:pointer}code{overflow-wrap:anywhere}
+@media(min-width:1050px){.size:has(label[hidden]){grid-template-columns:repeat(7,minmax(0,1fr))}}
+@media(min-width:501px) and (max-width:1049px){.size{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:850px){.fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.file{align-items:start}.file b{flex-basis:78%}}
+@media(max-width:500px){main{padding-top:18px}h1{font-size:19px}article,section{padding:12px}.actions{width:100%}.primary{margin-left:auto}.bar{margin-top:14px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+header{row-gap:7px;border-bottom:1px solid #33404c}
+.bar{margin-top:13px}
+#nextPending{color:#91e4d7;border-color:transparent;background:transparent;padding-inline:4px}
+#nextPending:hover:not(:disabled){text-decoration:underline}
+#nextPending:disabled{color:#8a9aa9;cursor:default}
+#notice{width:100%;margin:0}#notice:empty{display:none}
+dialog{max-width:min(92vw,400px);color:inherit;background:#1d252e;border:1px solid #526675;border-radius:10px;padding:20px}
+dialog::backdrop{background:#050a10b8}
+dialog h2{font-size:17px;margin:0 0 18px}
+dialog form{display:flex;gap:10px;justify-content:flex-end}
+@media(max-width:850px){header h1{font-size:18px}.actions{width:100%;gap:6px}.actions button{padding:6px 8px}.primary{margin-left:auto}}
+@media(max-width:500px){.actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.actions output{grid-column:1/3}#nextPending{grid-column:3}.primary{width:100%}.actions button{font-size:13px;padding-inline:3px}input,select{scroll-margin-block:160px}}
+</style>
+<main>
+<form id="entry" autocomplete="off">
+<header><h1>필터 비교 · 라벨 입력</h1>
+<div class="actions">
+<output id="progress" aria-live="polite"></output>
+<button type="button" id="nextPending">미확인 찾기</button>
+<button type="button" id="openDraft">이어 열기</button>
+<button type="button" id="saveDraft">임시 저장</button>
+<button type="submit" class="primary">라벨 저장</button>
+</div>
+<div id="notice" class="message" role="status"></div>
+</header>
+<div class="bar">
+<label>정답 출처 <select id="origin" required><option value="">선택</option><option value="reference">독립 기준</option><option value="synthetic">합성 시편</option></select></label>
+<label class="toggle"><input type="checkbox" id="advanced">크기별 검출 시험</label>
+<small id="meta"></small>
+</div>
+<section id="study" hidden>
+<div class="grid">
+<label>최소 시편 수<input type="number" id="minimumSpecimens" min="2" max="2147483647" required></label>
+<label>최소 로트 수<input type="number" id="minimumLots" min="2" max="2147483647" required></label>
+<label>미검률 상한 (0~1)<input type="number" id="maximumEscapeRate" min="0" max="1" step="any" required></label>
+<label>과검률 상한 (0~1)<input type="number" id="maximumFalseRejectRate" min="0" max="1" step="any" required></label>
+<label>편향 구간 배수<input type="number" id="criticalMultiplier" min="0" step="any" required></label>
+</div>
+<label class="toggle"><input type="checkbox" id="independentTrials">시편 독립성 확인</label>
+<small id="teachingNotice" hidden>티칭 원본 포함 · 독립 시험 불가</small>
+</section>
+<div id="cards"></div>
+</form>
+<input type="file" id="draftFile" accept=".ovlabel" hidden>
+<dialog id="replace" aria-labelledby="confirmTitle">
+<h2 id="confirmTitle">현재 입력을 임시 파일로 바꿀까요?</h2>
+<form method="dialog"><button id="cancelDraft" value="cancel" autofocus>취소</button><button id="replaceDraft" value="replace" class="primary">바꾸기</button></form>
+</dialog>
+<template id="row">
+<article>
+<div class="file"><span class="index"></span><b></b><span class="badge" hidden>티칭 원본</span></div>
+<div class="fields">
+<label>시편 ID<input name="specimen" required></label>
+<label>로트<input name="lot" required></label>
+<label>정답<select name="expected" required><option value="">선택</option><option>OK</option><option>NG</option></select></label>
+<label class="toggle"><input type="checkbox" name="geometry">크기 입력</label>
+<label class="toggle"><input type="checkbox" name="verified" required>라벨 확인</label>
+</div>
+<div class="size grid" hidden>
+<label>종류<select name="type" required><option value="">선택</option><option value="bump">돌기</option><option value="pit">함몰</option><option value="noise">잡음</option></select></label>
+<label>높이<input name="height" type="number" min="0" step="any" required></label>
+<label>폭 (셀)<input name="widthCells" type="number" min="1" required></label>
+<label>방향 (°)<input name="angleDegrees" type="number" min="0" max="180" step="any" required></label>
+<label>X (열)<input name="column" type="number" min="0" required></label>
+<label>Y (행)<input name="row" type="number" min="0" required></label>
+<label>높이 누락<select name="missing" required><option value="">선택</option><option value="no">없음</option><option value="yes">있음</option></select></label>
+<label hidden><span class="metric"></span><input name="referenceValue" type="number" step="any" required></label>
+</div>
+</article>
+</template>
+</main>
+<script type="application/json" id="payload"><!--LABEL_DATA--></script>
+<script>
+"use strict";
+const byId=id=>document.getElementById(id);
+const data=JSON.parse(byId("payload").textContent);
+const form=byId("entry"),advanced=byId("advanced"),independent=byId("independentTrials");
+const field=(card,name)=>card.querySelector('[name="'+name+'"]');
+const samples=data.manifest.samples;
+const metric=data.metric==="Mean"?"평균 두께":"PV";
+const unit=data.unit==="raw-height"?"원본 단위":data.unit;
+byId("meta").textContent=data.width+" × "+data.height+" · "+metric+" · "+unit;
+const names=new Set(),duplicates=new Set();
+for(const name of data.files){
+ const key=(name||"").toUpperCase();
+ if(names.has(key))duplicates.add(key);
+ names.add(key);
+}
+const cards=samples.map((sample,i)=>{
+ const card=byId("row").content.firstElementChild.cloneNode(true);
+ card.querySelector(".index").textContent=String(i+1).padStart(2,"0");
+ const filename=data.files[i]||"";
+ card.querySelector("b").textContent=filename+(!filename||duplicates.has(filename.toUpperCase())?" · "+sample.sourceSha256.slice(0,12):"");
+ card.querySelector(".badge").hidden=sample.sourceSha256.toUpperCase()!==(data.teachingSha256||"").toUpperCase();
+ card.querySelector(".metric").textContent=metric+" 기준값";
+ field(card,"column").max=data.width-1;
+ field(card,"row").max=data.height-1;
+ field(card,"widthCells").max=data.width;
+ byId("cards").append(card);
+ return card;
+});
+const containsTeaching=cards.some(c=>!c.querySelector(".badge").hidden);
+independent.disabled=containsTeaching;
+byId("teachingNotice").hidden=!containsTeaching;
+function updateCount(){
+ const done=cards.filter(c=>field(c,"verified").checked).length;
+ byId("progress").textContent="확인 "+done+" / "+cards.length;
+ byId("nextPending").disabled=done===cards.length;
+}
+function update(){
+ const study=advanced.checked;
+ byId("study").hidden=!study;
+ for(const input of byId("study").querySelectorAll("input")) input.disabled=!study||(input===independent&&containsTeaching);
+ for(const card of cards){
+  const geometry=field(card,"geometry");
+  geometry.disabled=study;
+  geometry.parentElement.hidden=study;
+  const size=card.querySelector(".size");
+  size.hidden=!(study||geometry.checked);
+  field(card,"referenceValue").parentElement.hidden=!study;
+  for(const input of size.querySelectorAll("input,select"))
+   input.disabled=size.hidden||(input.name==="referenceValue"&&!study);
+ }
+ updateCount();
+}
+function message(text,ok=false){
+ byId("notice").textContent=text;
+ byId("notice").classList.toggle("ok",ok);
+}
+form.addEventListener("input",e=>{
+ message("");
+ const card=e.target.closest("article");
+ if(card&&e.target.name!=="verified")field(card,"verified").checked=false;
+ if(card&&e.target.name==="verified"&&e.target.checked){
+  const missing=firstMissing(card);
+  if(missing){
+   e.target.checked=false;
+   missing.focus();
+   missing.reportValidity();
+  }
+ }
+ if(!card)for(const c of cards)field(c,"verified").checked=false;
+ if(e.target.id==="advanced"||e.target.name==="geometry"||e.target.type==="checkbox"||!card)update();
+ else updateCount();
+});
+// Drafts are local files. Never use browser storage shared across inspections.
+const globals=[byId("origin"),advanced,...byId("study").querySelectorAll("input")];
+const inputs=card=>[...card.querySelectorAll("input,select")];
+const keyOf=input=>input.name||input.id;
+const valueOf=input=>input.type==="checkbox"?input.checked:input.value;
+const capture=controls=>Object.fromEntries(controls.map(input=>[keyOf(input),valueOf(input)]));
+const draftInput=byId("draftFile"),replace=byId("replace");
+let pending=null;
+function download(name,content){
+ const link=document.createElement("a");
+ link.download=name;
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(content,null,2)],{type:"application/json"}));
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+}
+byId("saveDraft").onclick=()=>{
+ const bad=form.querySelectorAll('input[type="number"]');
+ for(const input of bad)if(!input.disabled&&input.validity.badInput){input.reportValidity();return;}
+ download("filter-progress.ovlabel",{
+  version:1,step:data.manifest.stepId,recipes:data.manifest.recipeSha256,settings:capture(globals),
+  rows:cards.map((card,i)=>({source:samples[i].sourceSha256,records:samples[i].recordSha256,fields:capture(inputs(card))}))
+ });
+ message("임시 파일 다운로드 요청",true);
+};
+byId("openDraft").onclick=()=>draftInput.click();
+function validateFields(controls,values){
+ if(!values||Object.keys(values).length!==controls.length)throw new Error();
+ for(const input of controls){
+  const value=values[keyOf(input)];
+  if(input.type==="checkbox"){
+   if(typeof value!=="boolean")throw new Error();
+  }else{
+   // Reject values the control would silently coerce or discard.
+   const copy=input.cloneNode(true);
+   copy.value=value;
+   if(copy.value!==value)throw new Error();
+  }
+ }
+}
+function restore(draft){
+ function apply(controls,values){
+  for(const input of controls){
+   if(input.type==="checkbox")input.checked=values[keyOf(input)];
+   else input.value=values[keyOf(input)];
+  }
+ }
+ apply(globals,draft.settings);
+ draft.rows.forEach((row,i)=>apply(inputs(cards[i]),row.fields));
+ update();
+ for(const card of cards)if(firstMissing(card))field(card,"verified").checked=false;
+ updateCount();
+ message("임시 파일 불러옴",true);
+ goToPending();
+}
+draftInput.onchange=async()=>{
+ const file=draftInput.files[0];
+ if(!file)return;
+ draftInput.value="";
+ let draft;
+ try{
+  draft=JSON.parse(await file.text());
+  if(draft?.version!==1||!Array.isArray(draft.rows))throw new Error();
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  if(draft.step!==data.manifest.stepId||!same(draft.recipes,data.manifest.recipeSha256)
+     ||draft.rows.length!==cards.length||draft.rows.some((r,i)=>r?.source!==samples[i].sourceSha256
+     ||!same(r.records,samples[i].recordSha256))){
+   message("레시피 또는 검사 기록 불일치");return;
+  }
+  validateFields(globals,draft.settings);
+  if(containsTeaching&&draft.settings.independentTrials)throw new Error();
+  draft.rows.forEach((row,i)=>validateFields(inputs(cards[i]),row.fields));
+ }catch{message("임시 파일 형식 오류");return;}
+ if(globals.some(valueOf)||cards.some(card=>inputs(card).some(valueOf))){
+  pending=draft;
+  replace.showModal();
+ }else restore(draft);
+};
+replace.onclose=()=>{
+ if(replace.returnValue==="replace")restore(pending);
+ pending=null;
+ replace.returnValue="";
+};
+function firstMissing(card){
+ return inputs(card).find(input=>!input.disabled&&input.name!=="verified"&&
+  (!input.validity.valid||(input.type==="text"&&!input.value.trim())));
+}
+function goToPending(){
+ const card=cards.find(c=>!field(c,"verified").checked);
+ if(!card)return;
+ const target=firstMissing(card)||field(card,"verified");
+ target.focus({preventScroll:true});
+ target.scrollIntoView({block:"center"});
+}
+byId("nextPending").onclick=goToPending;
+function reject(input,reason){
+ input.setCustomValidity(reason);
+ input.reportValidity();
+ input.setCustomValidity("");
+}
+form.addEventListener("submit",e=>{
+ e.preventDefault();
+ const result=structuredClone(data.manifest);
+ if(advanced.checked){
+  if(byId("criticalMultiplier").valueAsNumber<=0)return reject(byId("criticalMultiplier"),"0보다 큰 값 필요");
+  if(independent.checked&&containsTeaching)
+   return reject(independent,"티칭 원본 포함 · 독립 시험 불가");
+  result.schemaVersion=2;
+  result.detectionStudy={metric:data.metric,unit:data.unit,independentTrials:independent.checked};
+  for(const input of byId("study").querySelectorAll('input[type="number"]'))
+   result.detectionStudy[input.id]=input.valueAsNumber;
+ }
+ const ids=new Set();
+ for(const [i,card] of cards.entries()){
+  const get=name=>field(card,name);
+  const label=result.samples[i];
+  for(const name of ["specimen","lot"]){
+   label[name]=get(name).value.trim();
+   if(!label[name])return reject(get(name),"공백 입력 불가");
+  }
+  const key=label.specimen.toUpperCase();
+  if(ids.has(key))return reject(get("specimen"),"시편 ID 중복");
+  ids.add(key);
+  label.expected=get("expected").value;
+  label.labelOrigin=byId("origin").value;
+  label.verified=get("verified").checked;
+  if(advanced.checked||get("geometry").checked){
+   if((get("type").value==="noise")!==(label.expected==="OK"))return reject(get("type"),"종류와 정답 불일치");
+   if(get("height").valueAsNumber<=0)return reject(get("height"),"0보다 큰 높이 필요");
+   if(get("angleDegrees").valueAsNumber>=180)return reject(get("angleDegrees"),"방향 범위 0° 이상 180° 미만");
+   label.size={type:get("type").value,missing:get("missing").value==="yes"};
+   for(const name of ["height","widthCells","angleDegrees","column","row"])label.size[name]=get(name).valueAsNumber;
+  }
+  if(advanced.checked)label.referenceValue=get("referenceValue").valueAsNumber;
+ }
+ download("filter-labels.json",result);
+ message("라벨 "+cards.length+"건 · 다운로드 요청",true);
+});
+update();
+</script>
+</html>

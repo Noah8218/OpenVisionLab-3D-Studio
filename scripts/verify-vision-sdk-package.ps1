@@ -9,11 +9,11 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 if ([string]::IsNullOrWhiteSpace($PackagePath)) {
-    $PackagePath = Join-Path $PSScriptRoot "..\third_party\OpenVisionLabVisionSdk\OpenVisionLab.Vision3D.3.3.0-rc.1.integration.20261102.138.nupkg"
+    $PackagePath = Join-Path $PSScriptRoot "..\third_party\OpenVisionLabVisionSdk\OpenVisionLab.Vision3D.3.6.0.nupkg"
 }
 
 if ([string]::IsNullOrWhiteSpace($ChecksumPath)) {
-    $ChecksumPath = Join-Path $PSScriptRoot "..\third_party\OpenVisionLabVisionSdk\OpenVisionLab.Vision3D.3.3.0-rc.1.integration.20261102.138.nupkg.sha256"
+    $ChecksumPath = Join-Path $PSScriptRoot "..\third_party\OpenVisionLabVisionSdk\OpenVisionLab.Vision3D.3.6.0.nupkg.sha256"
 }
 
 function Write-VerificationReport {
@@ -58,8 +58,7 @@ try {
         "README.md",
         "docs/three-d-inspection.md",
         "lib/netstandard2.0/OpenVisionLab.Vision3D.dll",
-        "lib/netstandard2.0/OpenVisionLab.Vision3D.xml",
-        "lib/netstandard2.0/OpenVisionLab.Vision3D.pdb")) {
+        "lib/netstandard2.0/OpenVisionLab.Vision3D.xml")) {
         if ($entries -notcontains $requiredEntry) {
             throw "OpenVisionLab Vision SDK package is missing required entry: $requiredEntry"
         }
@@ -86,14 +85,14 @@ try {
     $id = [string]$metadata.id
     $version = [string]$metadata.version
     $sourceCommit = [string]$repository.commit
-    if ($id -ne "OpenVisionLab.Vision3D" -or $version -ne "3.3.0-rc.1.integration.20261102.138" -or $sourceCommit -ne "a550fadeec5b35103d1288743aa6746e4e4a60a2") {
+    if ($id -ne "OpenVisionLab.Vision3D" -or $version -ne "3.6.0" -or $repository.url -ne 'https://github.com/Noah8218/OpenVisionLab-Vision-SDK' -or $sourceCommit -ne "aaff82a0564cbf6de49e78daac99866edc280466") {
         throw "OpenVisionLab Vision SDK package metadata mismatch. id=$id version=$version sourceCommit=$sourceCommit"
     }
 
-    $computeVersion = "3.3.0-rc.1.integration.20261102.138"
+    $computeVersion = "3.6.0"
     $computeDependency = $metadata.SelectSingleNode("n:dependencies/n:group/n:dependency[@id='OpenVisionLab.Compute']", $namespaceManager)
-    if ($null -eq $computeDependency -or [string]$computeDependency.version -ne ("[" + $computeVersion + "]")) {
-        throw "Vision3D must declare the pinned OpenVisionLab.Compute dependency."
+    if ($null -eq $computeDependency -or [string]$computeDependency.version -ne $computeVersion) {
+        throw "Vision3D must declare the expected minimum OpenVisionLab.Compute dependency."
     }
     $computeName = "OpenVisionLab.Compute.$computeVersion.nupkg"
     $computePath = Join-Path (Split-Path -Parent $resolvedPackagePath) $computeName
@@ -105,7 +104,7 @@ try {
     }
     $computeArchive = [System.IO.Compression.ZipFile]::OpenRead($computePath)
     try {
-        foreach ($requiredEntry in @("OpenVisionLab.Compute.nuspec", "LICENSE", "NOTICE", "README.md", "lib/netstandard2.0/OpenVisionLab.Compute.dll", "lib/netstandard2.0/OpenVisionLab.Compute.xml", "lib/netstandard2.0/OpenVisionLab.Compute.pdb")) {
+        foreach ($requiredEntry in @("OpenVisionLab.Compute.nuspec", "LICENSE", "NOTICE", "README.md", "lib/netstandard2.0/OpenVisionLab.Compute.dll", "lib/netstandard2.0/OpenVisionLab.Compute.xml")) {
             if (@($computeArchive.Entries.FullName) -notcontains $requiredEntry) {
                 throw "OpenVisionLab.Compute package is missing required entry: $requiredEntry"
             }
@@ -118,7 +117,7 @@ try {
         $computeNamespace.AddNamespace("n", $computeSpec.DocumentElement.NamespaceURI)
         $computeMetadata = $computeSpec.SelectSingleNode("/n:package/n:metadata", $computeNamespace)
         $computeRepository = $computeMetadata.SelectSingleNode("n:repository", $computeNamespace)
-        if ([string]$computeMetadata.id -ne "OpenVisionLab.Compute" -or [string]$computeMetadata.version -ne $computeVersion -or [string]$computeRepository.commit -ne $sourceCommit) {
+        if ([string]$computeMetadata.id -ne "OpenVisionLab.Compute" -or [string]$computeMetadata.version -ne $computeVersion -or [string]$computeRepository.url -ne $repository.url -or $computeRepository.commit -ne $sourceCommit) {
             throw "OpenVisionLab.Compute package identity or committed source mismatch."
         }
     }

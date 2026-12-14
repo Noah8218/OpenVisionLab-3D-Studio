@@ -173,7 +173,7 @@ internal static class ViewerLocalizationScopeVerification
             foreach (var language in new[] { OpenVisionLab.OpenVisionLanguage.Korean, OpenVisionLab.OpenVisionLanguage.English })
             {
                 OpenVisionLab.OpenVisionLanguageService.SetLanguage(language, save: false);
-                var expected = "X 124 · Y 56 · H -123456.789 " + (language == OpenVisionLab.OpenVisionLanguage.Korean ? "원시 높이" : "raw height");
+                var expected = "X 124 · Y 56 · H -123456.789 " + (language == OpenVisionLab.OpenVisionLanguage.Korean ? "원본 높이" : "raw height");
                 Check("profile cursor preserves signed values and coordinates through language change",
                     ViewerLocalization.Shared.LocalizeRuntimeText(cursor, "ProfileCursor") == expected, expected);
                 Check("empty profile cursor does not fabricate a measurement",
@@ -185,7 +185,7 @@ internal static class ViewerLocalizationScopeVerification
                 Check("profile cursor formatting is isolated from other runtime modes",
                     ViewerLocalization.Shared.LocalizeRuntimeText(cursor, "OtherMode") == cursor, cursor);
                 Check("height graph name follows operator terminology",
-                    ViewerLocalization.Shared.LocalizeRuntimeText("Profile") == (language == OpenVisionLab.OpenVisionLanguage.Korean ? "높이 단면" : "Profile"), language.ToString());
+                    ViewerLocalization.Shared.LocalizeRuntimeText("Profile") == (language == OpenVisionLab.OpenVisionLanguage.Korean ? "높이 프로파일" : "Profile"), language.ToString());
                 Check("redundant Tool Lab ready prose is hidden in both languages",
                     ViewerLocalization.Shared.LocalizeRuntimeText("Ready for explicit Preview. Filter will not run implicitly.", "ToolLabSummary") == string.Empty
                     && ViewerLocalization.Shared.LocalizeRuntimeText("Ready for explicit Preview. Pick capture and source resolution never run implicitly.", "ToolLabSummary") == string.Empty, language.ToString());
@@ -194,7 +194,7 @@ internal static class ViewerLocalizationScopeVerification
                     && ViewerLocalization.Shared.LocalizeRuntimeText("Unsupported sample: diagnostic-17", "ToolLabSummary") == "Unsupported sample: diagnostic-17", language.ToString());
                 var missingPoints = ViewerLocalization.Shared.LocalizeRuntimeText("Step 10 selection role 'line-points' requires 1 point-set selection(s); found 0.", "ToolLabSummary");
                 Check("missing-points message identifies the required input without schema prose", missingPoints == (language == OpenVisionLab.OpenVisionLanguage.Korean
-                    ? "입력점이 연결되지 않았습니다." : "No input point set is connected."), missingPoints);
+                    ? "입력점 미연결" : "Input point set not connected"), missingPoints);
                 var filterCounts = ViewerLocalization.Shared.LocalizeRuntimeText("Preview ready | valid 1,234 | missing 56 | preprocessing only, no OK/NG", "ToolLabSummary");
                 Check("Filter summary retains counts and its non-judgment boundary", filterCounts.Contains("1,234", StringComparison.Ordinal)
                     && filterCounts.Contains("56", StringComparison.Ordinal)
@@ -208,18 +208,18 @@ internal static class ViewerLocalizationScopeVerification
                 var parameterText = OpenVisionLab.ThreeD.Shell.ThreeDLocalization.Shared;
                 const string minimumSamples = "Minimum valid samples must be at least one.";
                 Check("minimum-sample input failure follows the selected UI language",
-                    parameterText.LocalizeStepParameterStatus(minimumSamples) == (korean ? "최소 유효 샘플 수는 1 이상으로 입력하세요." : minimumSamples), language.ToString());
+                    parameterText.LocalizeStepParameterStatus(minimumSamples) == (korean ? "최소 샘플 수: 1 이상" : minimumSamples), language.ToString());
                 const string discarded = "Unapplied changes discarded. Recipe parameters were not changed.";
                 Check("discard recovery follows the selected UI language without changing unknown diagnostics",
-                    parameterText.LocalizeStepParameterStatus(discarded) == (korean ? "미적용 변경을 취소했습니다." : discarded)
+                    parameterText.LocalizeStepParameterStatus(discarded) == (korean ? "미적용 변경 취소" : discarded)
                     && parameterText.LocalizeStepParameterStatus("Unsupported sample: diagnostic-17") == "Unsupported sample: diagnostic-17", language.ToString());
                 const string readiness = "Step 10 '높이차 에지' requires 1 input entity ID(s). Step 10 selection role 'search-domain' requires 1 grid-rectangle selection(s); found 0. Diagnostic-17.";
                 Check("recipe readiness keeps the affected step, role and counts in the selected language",
                     parameterText.LocalizeRecipeReadiness(readiness) == (korean
-                        ? "높이차 에지(10단계): 입력 1개를 연결하세요. 10단계 search-domain: 사각형 ROI 1개가 필요합니다(현재 0개). Diagnostic-17." : readiness), language.ToString());
+                        ? "높이차 에지(10단계): 입력 1개 연결. 10단계 search-domain: 사각형 ROI 1개 필요(현재 0개). Diagnostic-17." : readiness), language.ToString());
                 const string missingCorner = "No corner evidence until Preview completes.";
                 Check("an empty evidence panel keeps its instruction while the lab stays quiet",
-                    evidenceText.LocalizeRuntimeText(missingCorner, "GeometryEvidenceSummary") == (korean ? "미리보기를 완료하면 교점을 확인할 수 있습니다." : missingCorner)
+                    evidenceText.LocalizeRuntimeText(missingCorner, "GeometryEvidenceSummary") == (korean ? "미리보기 후 교점 표시" : missingCorner)
                     && evidenceText.LocalizeRuntimeText(missingCorner, "ToolLabSummary") == string.Empty, language.ToString());
                 const string selectedPoint = "scanline 5 | residual 0.35 source-coordinate | outlier | XYZ (12, 7, -1.25)";
                 Check("diagnostic text keeps the scanline, residual and signed XYZ coordinates",
@@ -227,20 +227,20 @@ internal static class ViewerLocalizationScopeVerification
                 const string anchorRows = "2/4 authored rows | corner.alpha: Published | corner.beta: missing/stale";
                 Check("evidence retains the identities and statuses of individual anchor inputs",
                     evidenceText.LocalizeRuntimeText(anchorRows, "LandmarkEvidenceSummary") == (korean
-                        ? "대응 쌍 2/4 · corner.alpha: 적용됨 | corner.beta: 결과 없음·갱신 필요"
+                        ? "대응점 2/4쌍 · corner.alpha: 적용됨 | corner.beta: 결과 없음 또는 갱신 필요"
                         : "2/4 pairs · corner.alpha: applied | corner.beta: missing or stale"), language.ToString());
                 const string edgeCounts = "Preview ready | points 4/4 | eligible pairs 12 | missing skips 0 | no OK/NG";
                 Check("edge preview retains all independent fixture counts and not-applied state",
                     ViewerLocalization.Shared.LocalizeRuntimeText(edgeCounts, "HeightDifferenceEdgeSummary") == (korean
-                        ? "미적용 · 검출 스캔라인 4/4 · 비교 쌍 12 · 결측 제외 0쌍 · 판정 없음"
+                        ? "미적용 · Edge 검출 4/4 스캔라인 · 비교 12쌍 · 높이 누락 0쌍 제외 · 판정 없음"
                         : "Not applied · edges on 4/4 scanlines · eligible pairs 12 · missing pairs skipped 0 · no judgment"), language.ToString());
                 const string edgeId = "derived.filter-preserve-this-ID";
                 Check("applied edge input retains its full identity and current-state distinction",
                     ViewerLocalization.Shared.LocalizeRuntimeText(edgeId + " | Published | current", "HeightDifferenceEdgeSummary") == edgeId + (korean ? " | 적용됨 · 현재 입력과 일치" : " | Applied · current"), language.ToString());
                 Check("unapplied edge input names the required action",
-                    ViewerLocalization.Shared.LocalizeRuntimeText(edgeId + " | Preview only | publish required", "HeightDifferenceEdgeSummary") == edgeId + (korean ? " | 미적용 · 필터 결과 적용 필요" : " | Not applied · apply the filter result"), language.ToString());
+                    ViewerLocalization.Shared.LocalizeRuntimeText(edgeId + " | Preview only | publish required", "HeightDifferenceEdgeSummary") == edgeId + (korean ? " | 필터 결과 적용 필요" : " | Not applied · apply the filter result"), language.ToString());
                 Check("missing edge input remains a blocking condition",
-                    ViewerLocalization.Shared.LocalizeRuntimeText(edgeId + " | no current Filter Preview", "HeightDifferenceEdgeSummary") == edgeId + (korean ? " | 현재 필터 결과 없음 · 미리보기와 적용 필요" : " | No current filter result · preview and apply required"), language.ToString());
+                    ViewerLocalization.Shared.LocalizeRuntimeText(edgeId + " | no current Filter Preview", "HeightDifferenceEdgeSummary") == edgeId + (korean ? " | 현재 필터 결과 없음 · 미리보기 후 적용" : " | No current filter result · preview and apply required"), language.ToString());
                 var fullHash = new string('A', 64);
                 var edgeApplied = $"Published exact Preview as derived.edge.01 | SHA-256 {fullHash} | feature extraction only, no OK/NG";
                 Check("applied edge status separates concise copy from raw diagnostic identity",
@@ -249,26 +249,26 @@ internal static class ViewerLocalizationScopeVerification
                     && ViewerLocalization.Shared.LocalizeRuntimeText("Output SHA-256 " + fullHash, "HeightDifferenceEdgeSummary").Contains(fullHash, StringComparison.Ordinal), language.ToString());
                 const string rows = "4/4 authored rows | derived.anchor.01: Published | derived.anchor.02: missing/stale | derived.anchor.03: Published | derived.anchor.04: missing/stale";
                 Check("landmark input summary preserves mixed applied and missing row states",
-                    ViewerLocalization.Shared.LocalizeRuntimeText(rows, "LandmarkCorrespondenceSummary") == (korean ? "4/4쌍 · 적용 2쌍 · 결과 없음·갱신 필요: 2, 4행" : "4/4 pairs · 2 applied · missing or stale: rows 2, 4")
+                    ViewerLocalization.Shared.LocalizeRuntimeText(rows, "LandmarkCorrespondenceSummary") == (korean ? "4/4쌍 · 적용 2쌍 · 결과 없음 또는 갱신 필요: 2, 4행" : "4/4 pairs · 2 applied · missing or stale: rows 2, 4")
                     && ViewerLocalization.Shared.LocalizeRuntimeText(rows, "OtherMode") == rows, language.ToString());
                 const string unknownRows = "4/4 authored rows | derived.anchor.01: diagnostic-17";
                 Check("unknown landmark diagnostics are not compressed into a success state",
                     ViewerLocalization.Shared.LocalizeRuntimeText(unknownRows, "LandmarkCorrespondenceSummary") == unknownRows, language.ToString());
                 Check("landmark missing and excess pair counts keep corrective actions",
-                    ViewerLocalization.Shared.LocalizeRuntimeText("3/4 rows taught. Correspondence Preview remains blocked.", "LandmarkCorrespondenceSummary") == (korean ? "3/4쌍 · 미리보기에는 4쌍이 필요합니다." : "3/4 pairs · preview requires four pairs.")
-                    && ViewerLocalization.Shared.LocalizeRuntimeText("5/4 rows taught. v1 accepts exactly four; remove the extra rows.", "LandmarkCorrespondenceSummary") == (korean ? "5/4쌍 · 초과한 대응 쌍을 삭제하세요." : "5/4 pairs · remove the extra pairs."), language.ToString());
+                    ViewerLocalization.Shared.LocalizeRuntimeText("3/4 rows taught. Correspondence Preview remains blocked.", "LandmarkCorrespondenceSummary") == (korean ? "3/4쌍 · 미리보기에 4쌍 필요" : "3/4 pairs · preview requires four pairs.")
+                    && ViewerLocalization.Shared.LocalizeRuntimeText("5/4 rows taught. v1 accepts exactly four; remove the extra rows.", "LandmarkCorrespondenceSummary") == (korean ? "5/4쌍 · 초과한 대응점 쌍 삭제" : "5/4 pairs · Remove extra pairs"), language.ToString());
                 var descriptor = ViewerLocalization.Shared.LocalizeRuntimeText("Four rows exist, but reference unit/provenance/revision and a normalized tetrahedron-volume threshold are required.", "LandmarkCorrespondenceSummary");
                 Check("landmark incomplete metadata retains every required field",
                     new[] { korean ? "단위" : "unit", korean ? "출처" : "provenance", korean ? "리비전" : "revision", korean ? "체적" : "volume" }.All(field => descriptor.Contains(field, StringComparison.Ordinal)), descriptor);
                 const string evidence = "Preview ready | 4 pairs | source rank 4/4 | reference rank 4/4 | normalized volume 0.12 / 0.34 | no affine matrix or OK/NG";
                 Check("landmark preview preserves rank, volume and absence of a transform or judgment",
                     ViewerLocalization.Shared.LocalizeRuntimeText(evidence, "LandmarkCorrespondenceSummary") == (korean
-                        ? "미적용 · 4쌍 · 입력 랭크 4/4 · 기준 랭크 4/4 · 정규화 체적 0.12 / 0.34 · 변환 행렬 계산·판정 없음"
+                        ? "미적용 · 4쌍 · 입력 랭크 4/4 · 기준 랭크 4/4 · 정규화 체적 0.12 / 0.34 · 변환 행렬 미계산 · 판정 없음"
                         : "Not applied · 4 pairs · source rank 4/4 · reference rank 4/4 · normalized volume 0.12 / 0.34 · no transform matrix or judgment"), language.ToString());
                 Check("changed landmark inputs require a new explicit preview",
                     ViewerLocalization.Shared.LocalizeRuntimeText("Recipe, correspondence row, descriptor, or published CornerAnchor changed. Preview again before Publish.", "LandmarkCorrespondenceSummary") == (korean
-                        ? "레시피·대응 쌍·기준 정보·적용된 교점이 바뀌었습니다. 적용 전에 다시 미리보기를 실행하세요."
-                        : "Recipe, pairs, reference information or applied anchors changed. Preview again before applying."), language.ToString());
+                        ? "레시피·대응점·기준 정보 또는 교점 결과 변경 · 적용 전 미리보기 재실행"
+                        : "Recipe, pairs, reference information or applied anchors changed · Preview again before applying"), language.ToString());
                 Check("new copy stays isolated from other Tool Labs sharing the feature-extraction diagnostic",
                     ViewerLocalization.Shared.LocalizeRuntimeText(edgeApplied, "ToolLabSummary") == edgeApplied, language.ToString());
                 var optionConverter = new OpenVisionLab.ThreeD.Shell.PropertyGrid.PropertyGridOptionTextConverter();

@@ -657,7 +657,7 @@ internal static class SurfaceMatchingFoundationVerification
         return passed == cases.Count ? 0 : 1;
     }
 
-    private static ImportedMesh CreateNominalMesh()
+    internal static ImportedMesh CreateNominalMesh()
     {
         var centers = new[]
         {

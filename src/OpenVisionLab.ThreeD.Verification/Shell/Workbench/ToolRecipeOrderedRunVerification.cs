@@ -424,6 +424,104 @@ internal static class ToolRecipeOrderedRunVerification
             ? $"{metric.Name}={metric.Value:G6}"
             : $"{metric.Name}={metric.Value:G6} {metric.Unit}";
 
+    internal static void VerifyValidationStepErrorRecord(ToolRecipeValidationSampleResult failed, string artifactRoot, Action<string, bool, string> check)
+    {
+        var failedArtifact = ShellOrderedRunRecordWriter.WriteValidationSample(failed, Path.Combine(artifactRoot, "step-error-runs"));
+        var errorRecord = InspectionRunRecordJson.Read(failedArtifact.JsonPath);
+        check("T-W10 a verified measurement error retains its actual input and failed step in the validation record",
+            errorRecord.Status == ResultStatus.Error && errorRecord.Steps?.Single().Status == ResultStatus.Error
+            && errorRecord.WorkflowKind == RunRecordWorkflowKind.Validation && errorRecord.Source.Sha256 == failed.SourceContentSha256
+            && ToolRecipeDocumentStore.Load(errorRecord.Recipe.Path).Source.ContentSha256 == failed.SourceContentSha256,
+            failedArtifact.JsonPath);
+    }
+
+    internal static void VerifyCalibratedRunRecords(
+        string artifactRoot, string recipePath, string passPath, ToolRecipeSource source, ToolRecipeDocument pinned,
+        ToolRecipeSelectionSourceBinding passBinding, HeightMeasurementEvidence calibration, ToolRecipeValidationSetResult labeled,
+        ToolRecipeOrderedGraphExecutionResult refused, ToolRecipeOrderedGraphExecutionResult recovered, Action<string, bool, string> check)
+    {
+        var rejected = labeled.Samples[1];
+        var recordIdentity = OrderedRunRecordIdentity.Create(recipePath, passPath);
+        var artifacts = new InspectionRunArtifacts("", null, null, null, null, null);
+        var staleIdentity = recordIdentity with { SourceSha256 = source.ContentSha256! };
+        var mismatchRejected = false;
+        try { _ = OrderedRunRecordFactory.Create(staleIdentity, pinned, refused, "NotCompared", artifacts); }
+        catch (InvalidDataException) { mismatchRejected = true; }
+        check("T-W10 captured input cannot contradict an execution hash even without Source Quality",
+            mismatchRejected && refused.SourceContentSha256 != staleIdentity.SourceSha256 && refused.SourceQuality is null,
+            $"captured={staleIdentity.SourceSha256};executed={refused.SourceContentSha256};rejected={mismatchRejected}");
+        var lowerCase = recordIdentity with { SourceSha256 = recordIdentity.SourceSha256.ToLowerInvariant() };
+        var matched = OrderedRunRecordFactory.Create(lowerCase, pinned, recovered, "NotCompared", artifacts);
+        var missing = ToolRecipeOrderedGraphExecution.Execute(pinned, Path.Combine(artifactRoot, "missing-before-read.C3D"));
+        var readError = OrderedRunRecordFactory.Create(recordIdentity, pinned, missing, "NotCompared", artifacts);
+        check("T-W10 hash comparison ignores case and leaves unverified read errors distinguishable",
+            matched.Status == ResultStatus.Pass && matched.Source.Sha256 == lowerCase.SourceSha256
+            && missing.SourceContentSha256.Length == 0 && readError.Status == ResultStatus.Error
+            && readError.Steps?.Count == 0 && readError.SourceQualityEvidence?.Report is null, readError.Message);
+        var accepted = labeled.Samples[0];
+        var acceptedExecution = accepted.Execution!;
+        var changed = ToolRecipeValidationSetExecution.Execute(pinned,
+            [new ToolRecipeValidationSampleInput(passPath, ToolRecipeValidationSampleRole.Good) { ExpectedSourceSha256 = source.ContentSha256 }]);
+        foreach (var (reason, sample) in new[]
+        {
+            ("calibration", rejected),
+            ("pin", changed.Samples.Single()),
+            ("sample-sha", accepted with { SourceContentSha256 = refused.SourceContentSha256 }),
+            ("execution-sha", accepted with { Execution = acceptedExecution with { SourceContentSha256 = refused.SourceContentSha256 } }),
+            ("document-sha", accepted with { Execution = acceptedExecution with { ReboundDocument = pinned with
+                { Source = pinned.Source with { ContentSha256 = refused.SourceContentSha256 } } } }),
+            ("path", accepted with { SourcePath = passPath })
+        })
+        {
+            var destination = Path.Combine(artifactRoot, $"rejected-validation-{reason}");
+            var refusedSnapshot = false;
+            try { ShellOrderedRunRecordWriter.WriteValidationSample(sample, destination); }
+            catch (InvalidDataException) { refusedSnapshot = true; }
+            check($"T-W10 validation {reason} mismatch cannot publish an unrelated recipe snapshot",
+                refusedSnapshot && !Directory.Exists(destination), $"rejected={refusedSnapshot};directory={Directory.Exists(destination)}");
+        }
+        var rejectedRecord = SaveAndReadRecord(refused, "calibrated-refused.json");
+        var acceptedRecord = SaveAndReadRecord(recovered, "calibrated-accepted.json");
+        check("T-Q02 persisted Run Records carry calibration and sensor only with verified source evidence",
+            rejectedRecord.Status == ResultStatus.Error && rejectedRecord.Source.Sha256 == passBinding.ContentSha256
+            && rejectedRecord.Source.EffectiveMeasurementEvidence.State == HeightMeasurementEvidenceState.Unavailable
+            && rejectedRecord.Source.SensorId is null && rejectedRecord.Steps is { Count: 0 }
+            && rejectedRecord.SourceQualityEvidence?.Report is null
+            && acceptedRecord.Status == ResultStatus.Pass && acceptedRecord.Source.Sha256 == passBinding.ContentSha256
+            && acceptedRecord.Source.EffectiveMeasurementEvidence == calibration
+            && acceptedRecord.Source.SensorId == calibration.SensorId
+            && acceptedRecord.SourceQualityEvidence?.Report?.EffectiveMeasurementEvidence == calibration,
+            $"refused={rejectedRecord.Source.EffectiveMeasurementEvidence.State} | accepted={acceptedRecord.Source.EffectiveMeasurementEvidence.State}");
+
+        InspectionRunRecord SaveAndReadRecord(ToolRecipeOrderedGraphExecutionResult execution, string fileName)
+        {
+            var outputPath = Path.Combine(artifactRoot, fileName);
+            var artifacts = new InspectionRunArtifacts(Path.Combine(artifactRoot, "calibrated-run.txt"), null, null, outputPath, null, null);
+            var record = OrderedRunRecordFactory.Create(recordIdentity, pinned, execution, "NotCompared", artifacts);
+            InspectionRunRecordJson.Write(outputPath, record);
+            return InspectionRunRecordJson.Read(outputPath);
+        }
+    }
+
+    internal static void VerifyPointPairErrorRecord(
+        string artifactRoot, string recipePath, string path, ToolRecipeDocument recipe, ToolRecipeOrderedGraphExecutionResult failed,
+        string sampleSha256, int attemptedCount, Action<string, bool, string> check)
+    {
+        var recordPath = Path.Combine(artifactRoot, "point-pair-missing-record.json");
+        var record = OrderedRunRecordFactory.Create(OrderedRunRecordIdentity.Create(recipePath, path), recipe, failed, "NotCompared",
+            new InspectionRunArtifacts(Path.Combine(artifactRoot, "point-pair-missing-report.txt"), null, null, recordPath, null, null));
+        InspectionRunRecordJson.Write(recordPath, record);
+        var loaded = InspectionRunRecordJson.Read(recordPath);
+        check("T-Q05 saved Error record preserves source, completed steps and failed location without fabricated results",
+            loaded.Status == ResultStatus.Error && loaded.Source.Sha256 == sampleSha256
+            && loaded.SourceQualityEvidence?.Report?.Source.ContentSha256 == sampleSha256
+            && loaded.Message == failed.Message && loaded.Steps is { } recordedSteps && recordedSteps.Count == attemptedCount
+            && recordedSteps[^1] is { Status: ResultStatus.Error, Metrics.Count: 0, Overlays.Count: 0, OutputContentSha256: null }
+            && recordedSteps.Select(item => (item.Id, item.Status, item.Message, item.OutputContentSha256)).SequenceEqual(
+                failed.Steps.Select(item => (item.StepId, item.Result.Status, item.Result.Message, item.OutputContentSha256))),
+            recordPath);
+    }
+
     internal static void VerifyAtomicRecordReplacement(string root, InspectionRunRecord? record, Action<string, bool, string> Check)
     {
         var atomicReplacementPassed = false;

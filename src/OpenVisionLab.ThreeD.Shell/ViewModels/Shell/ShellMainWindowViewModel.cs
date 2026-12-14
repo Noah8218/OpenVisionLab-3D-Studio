@@ -98,6 +98,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
     private RunRecordComparisonState runRecordComparisonState;
     private string runRecordComparisonSummary = string.Empty;
     private string runRecordComparisonDetails = string.Empty;
+    private string runRecordComparisonDisplayDetails = string.Empty;
     private int selectedEvidenceTabIndex;
     private ShellWorkspaceMode selectedWorkspaceMode = ShellWorkspaceMode.Workbench;
     private ShellInspectionTask selectedInspectionTask = ShellInspectionTask.Thickness;
@@ -163,6 +164,8 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
             ?? languageOptions[0];
         ResultsWorkspace = new ResultsWorkspaceViewModel();
         Workbench = new ToolWorkbenchViewModel(recentRecipesPath);
+        Workbench.InspectionQueue.Checkpoints = new InspectionQueueCheckpointStore(
+            resolvedRecentRunRecordsPath, orderedRunRecordRoot, runRecordPersistence);
         IntegrationExchange = new ThreeDIntegrationViewModel(
             () => currentRunRecordPath,
             integrationSettingsPath);
@@ -185,7 +188,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         OpenUiContractCommand = new RelayCommand(_ => RequestEvidenceArtifact("UI contract", currentContractPath), _ => !string.IsNullOrWhiteSpace(currentContractPath));
         OpenRunnerReportCommand = new RelayCommand(_ => RequestEvidenceArtifact("Runner report", currentReportPath), _ => !string.IsNullOrWhiteSpace(currentReportPath));
         OpenShellScreenshotCommand = new RelayCommand(_ => RequestEvidenceArtifact("Shell screenshot", currentShellScreenshotPath), _ => !string.IsNullOrWhiteSpace(currentShellScreenshotPath));
-        OpenRunRecordCommand = new RelayCommand(_ => RequestEvidenceArtifact("Run JSON", currentRunRecordPath), _ => !string.IsNullOrWhiteSpace(currentRunRecordPath));
+        OpenRunRecordCommand = new RelayCommand(_ => RequestEvidenceArtifact(L("검사 기록", "run record"), currentRunRecordPath), _ => !string.IsNullOrWhiteSpace(currentRunRecordPath));
         OpenHtmlReportCommand = new RelayCommand(_ => RequestEvidenceArtifact("HTML report", currentHtmlReportPath), _ => !string.IsNullOrWhiteSpace(currentHtmlReportPath));
         OpenCsvReportCommand = new RelayCommand(_ => RequestEvidenceArtifact("CSV report", currentCsvReportPath), _ => !string.IsNullOrWhiteSpace(currentCsvReportPath));
         OpenRunRecordFolderCommand = new RelayCommand(
@@ -420,6 +423,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
             nameof(RecipeComparisonDetails),
             nameof(RunSnapshotSummary),
             nameof(RunSnapshotEvidence),
+            nameof(InspectionEvidenceDisplay),
             nameof(RunRecordComparisonStateText),
             nameof(RunRecordComparisonSummary),
             nameof(RunRecordComparisonDetails),
@@ -672,7 +676,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         ShellWorkspaceMode.Validate => L("샘플 검증", "Sample validation"),
         ShellWorkspaceMode.Inspect => L("검사", "Inspect"),
         ShellWorkspaceMode.Review => L("검사 기록", "Inspection records"),
-        ShellWorkspaceMode.Calibrate => L("교정 작업공간 | 오프라인 데이터셋", "Calibration workspace | Offline datasets"),
+        ShellWorkspaceMode.Calibrate => L("Calibration | 오프라인 데이터셋", "Calibration workspace | Offline datasets"),
         ShellWorkspaceMode.Expert => L("고급 작업공간 | 전체 검사 레이아웃", "Expert workspace | Full inspection layout"),
         ShellWorkspaceMode.Exchange => L("Machine Studio 연동 | 검사 요청 검토와 결과 전송 준비", "Machine Studio exchange | Explicit handoff review and result publishing"),
         _ => L("검사 작업공간", "Inspection workspace")
@@ -680,15 +684,15 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
 
     public string InspectionStageNavigationStatus =>
         Workbench.IsSelectionCandidateActive
-            ? L("ROI 검토를 적용하거나 취소한 후 화면을 이동하세요.", "Apply or cancel the ROI review before changing stages.")
+            ? L("화면 이동 전 ROI 적용 또는 취소 필요", "Apply or cancel the ROI before switching views.")
             : Workbench.HasPendingStepParameterChanges
-                ? L("편집한 설정값을 적용하거나 변경을 취소한 후 화면을 이동하세요.", "Apply or discard the parameter draft before changing stages.")
+                ? L("화면 이동 전 설정 적용 또는 취소 필요", "Apply or discard edits before switching views.")
                 : Workbench.IsOrderedRunRunning
-                    ? L("현재 레시피 실행이 끝난 후 화면을 이동하세요.", "Wait for the current recipe Run to finish before changing stages.")
+                    ? L("레시피 실행 중 · 완료 후 화면 이동 가능", "View locked during recipe execution")
                 : Workbench.IsSelectedStepPreviewRunning
-                    ? L("미리보기가 끝나거나 취소된 후 화면을 이동하세요.", "Wait for Preview to finish or cancel it before changing stages.")
+                    ? L("미리보기 중 · 완료 또는 취소 후 화면 이동 가능", "Finish or cancel the preview before switching views.")
                     : Workbench.IsValidationSetRunning
-                        ? L("검증 실행이 끝나거나 취소된 후 화면을 이동하세요.", "Wait for validation to finish or cancel it before changing stages.")
+                        ? L("검증 중 · 완료 또는 취소 후 화면 이동 가능", "Finish or cancel validation before switching views.")
                         : WorkspaceSummary;
 
     public string StatusText
@@ -715,6 +719,21 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
     {
         get => recipeComparisonHistory;
         private set => SetField(ref recipeComparisonHistory, value);
+    }
+
+    public string InspectionEvidenceDisplay
+    {
+        get
+        {
+            if (currentResultsRecord is not { } record)
+            {
+                return L("검사 기록 없음", "No run record");
+            }
+
+            var recipe = OperatorFileDisplayName.FromPath(record.Recipe.Path);
+            var source = OperatorFileDisplayName.FromPath(record.Source.Path);
+            return L($"레시피 {recipe} · 입력 {source}", $"Recipe {recipe} · Input {source}");
+        }
     }
 
     public string RecipeComparisonDetails
@@ -811,6 +830,12 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
     {
         get => runRecordComparisonDetails;
         private set => SetField(ref runRecordComparisonDetails, value);
+    }
+
+    public string RunRecordComparisonDisplayDetails
+    {
+        get => runRecordComparisonDisplayDetails;
+        private set => SetField(ref runRecordComparisonDisplayDetails, value);
     }
 
     public string ResultsValueValiditySummary
@@ -1023,7 +1048,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
 
         TrySelectWorkspace(ShellWorkspaceMode.Teach);
         StatusText = L(
-            $"\uD2F0\uCE6D\uC5D0\uC11C '{selected.StepId}' \uB3C4\uAD6C\uB97C \uC5F4\uC5C8\uC2B5\uB2C8\uB2E4.",
+            $"\uD2F0\uCE6D\uC5D0\uC11C '{selected.StepId}' Tool\uC744 \uC5F4\uC5C8\uC2B5\uB2C8\uB2E4.",
             $"Opened tool '{selected.StepId}' in Teach.");
     }
 
@@ -1091,6 +1116,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
                 pendingOrderedRunExecution = args.Execution;
             }
             artifact = pendingOrderedRunArtifact!;
+            Workbench.InspectionQueue.PrepareRecordSave(artifact.Record);
             ShellOrderedRunRecordWriter.Save(artifact, args.Execution);
         }
         catch (Exception exception) when (exception is IOException
@@ -1101,8 +1127,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
             or JsonException)
         {
             Workbench.ReportOrderedRunRecordFailure(exception.Message, pendingOrderedRunArtifact?.Record);
-            currentResultsRecord = null;
-            ResultsWorkspace.SetOpenedRecord(null);
+            SetCurrentResultsRecord(null);
             StatusText = L(
                 $"현재 레시피 실행은 완료되었지만 검사 기록 저장에 실패했습니다: {exception.Message}",
                 $"The current recipe Run completed, but its Run Record could not be saved: {exception.Message}");
@@ -1110,8 +1135,8 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
                 $"실행 완료 · 상태를 확정할 검사 기록 저장 실패: {exception.Message}",
                 $"Run completed · Run Record save failed before the result could be confirmed: {exception.Message}");
             RunSnapshotEvidence = L(
-                "검사 기록이 생성되지 않았습니다. 정상으로 판정하지 마세요.",
-                "No Run Record was created. Do not interpret the result as Pass.");
+                "검사 기록 없음 · OK 판정 불가",
+                "No Run Record. Cannot confirm a pass.");
             InspectionStepSummary = L(
                 "실행은 완료되었지만 검사 기록을 저장하지 못해 판정을 기록하지 못했습니다.",
                 "Execution completed, but Run Record save failure prevents confirming the decision evidence.");
@@ -1197,8 +1222,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         currentRunRecordPath = ShellEvidencePathResolver.ResolveOptionalPath(root, runRecordPath);
         currentHtmlReportPath = ShellEvidencePathResolver.ResolveOptionalPath(root, htmlReportPath);
         currentCsvReportPath = ShellEvidencePathResolver.ResolveOptionalPath(root, csvReportPath);
-        currentResultsRecord = null;
-        ResultsWorkspace.SetOpenedRecord(null);
+        SetCurrentResultsRecord(null);
         RefreshCommandCanExecute();
 
         StatusText = "Viewer hosted | viewer smoke failed";
@@ -1258,8 +1282,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         currentRunRecordPath = null;
         currentHtmlReportPath = null;
         currentCsvReportPath = null;
-        currentResultsRecord = null;
-        ResultsWorkspace.SetOpenedRecord(null);
+        SetCurrentResultsRecord(null);
         SelectedRecentRunRecord = null;
         ResetRunRecordComparison();
         RefreshCommandCanExecute();
@@ -1268,8 +1291,8 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
             "현재 레시피의 실행 결과가 없습니다.",
             "No run result is available for the current recipe and source.");
         RecipeComparisonHistory = L(
-            "현재 레시피를 실행하거나 호환되는 최근 실행 결과를 직접 여세요.",
-            "Run the current recipe or explicitly open a compatible recent result.");
+            "현재 레시피 실행 또는 호환되는 최근 결과 열기",
+            "Run this recipe or open a compatible result");
         RecipeComparisonDetails = L("실행 보고서 없음", "No run report");
         RunSnapshotSummary = L(
             "현재 레시피의 실행 기록이 없습니다.",
@@ -1289,6 +1312,13 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         StatusText = L(
             "현재 레시피 결과 없음",
             "Current recipe result unavailable");
+    }
+
+    private void SetCurrentResultsRecord(InspectionRunRecord? record)
+    {
+        currentResultsRecord = record;
+        ResultsWorkspace.SetOpenedRecord(record);
+        RaisePropertyChanged(nameof(InspectionEvidenceDisplay));
     }
 
     private void RefreshRecipeComparison(
@@ -1332,8 +1362,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
 
         currentRunRecordPath = resolvedRunRecordPath;
         ResetRunRecordComparison();
-        currentResultsRecord = runRecord;
-        ResultsWorkspace.SetOpenedRecord(runRecord);
+        SetCurrentResultsRecord(runRecord);
         currentContractPath = contractPath;
         currentReportPath = reportPath;
         currentShellScreenshotPath = resolvedShellScreenshotPath;
@@ -1372,7 +1401,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         var steps = record.Steps ?? [];
         var metric = steps.SelectMany(step => step.Metrics).FirstOrDefault();
         var metricSummary = metric is null
-            ? L("유한 측정값 없음", "No finite metric")
+            ? L("표시할 측정값 없음", "No finite metric")
             : $"{metric.Name} {metric.Value:0.##} {metric.Unit}".TrimEnd();
         RecipeComparisonSummary = L(
             $"레시피 순차 검사 · {ThreeDLocalization.Shared.ResultStatusLabel(record.Status)} · {steps.Count}개 단계",
@@ -1402,7 +1431,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
             RecordRecentRunRecord(currentRunRecordPath, record);
         }
         StatusText = L(
-            $"3D 뷰어 | 현재 레시피 실행 {ThreeDLocalization.Shared.ResultStatusLabel(record.Status)}",
+            $"3D Viewer | 현재 레시피 실행 {ThreeDLocalization.Shared.ResultStatusLabel(record.Status)}",
             $"Viewer hosted | current recipe Run {record.Status}");
     }
 
@@ -1523,7 +1552,6 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         InspectionStepSummary = string.Format(
             CultureInfo.CurrentCulture,
             Localization.RunRecordSummaryFormat,
-            record.SchemaVersion,
             orderedRunSteps.Count,
             record.Status);
         ResultsOperatorDecisionSummary = FormatResultsOperatorDecisionSummary(record);
@@ -1653,7 +1681,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         return string.Join(
             Environment.NewLine,
             [
-                $"{L("검사 도구", "Tool")}: {toolName}",
+                $"{L("검사 Tool", "Tool")}: {toolName}",
                 $"{L("기록 단계", "Recorded step")}: {step?.Id ?? L("기록되지 않음", "Not recorded")}",
                 $"{L("대표 측정값", "Primary measurement")}: {primarySummary}",
                 $"{L("허용범위", "Limits")}: {limitsSummary}",
@@ -1694,7 +1722,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         return string.Join(
             Environment.NewLine,
             [
-                $"{L("검사 도구", "Tool")}: {step.ToolName}",
+                $"{L("검사 Tool", "Tool")}: {step.ToolName}",
                 $"{L("대표 측정값", "Primary measurement")}: {FormatSignedDeltaCounts(artifact)}",
                 $"{L("허용범위", "Limits")}: {L("이 signed delta 결과에는 기록되지 않음", "Not recorded for this signed-delta field")}",
                 $"{L("기준면 Fit RMS", "Reference-fit RMS")}: {L("해당 없음", "Not applicable")}",
@@ -1738,10 +1766,10 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
                     $"{L("정의", "Definition")}: {unknown}",
                     $"{L("단위", "Unit")}: {unknown}",
                     $"{L("소스 / ROI", "Source / ROI")}: {unknown}",
-                    $"{L("유효 샘플 수", "Valid samples")}: {unknown}",
+                    $"{L("사용 샘플 수", "Valid samples")}: {unknown}",
                     $"{L("Fit residual", "Fit residual")}: {unknown}",
                     $"{L("상태 / 판정", "Status / decision")}: {FormatResultStatus(statusOverride ?? ResultStatus.NotRun)}",
-                    $"{L("무효 사유", "Invalid reason")}: {reason}"
+                    $"{L("제외 사유", "Invalid reason")}: {reason}"
                 ]);
         }
 
@@ -1785,7 +1813,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
                     _ => L("단면의 U축 너비와 H축 최대·최소 높이차입니다. 경사진 표면을 따라 잰 길이가 아닙니다.",
                         "U-axis section width and H-axis maximum-minus-minimum height range; not length along the sloped surface.")
                 }
-                : L("측정 방식 확인 불가: 정의 버전이 없거나 지원되지 않습니다.",
+                : L("측정 방식 확인 불가 · 버전 누락 또는 미지원",
                     "Measurement definition unavailable: the recorded definition version is missing or unsupported.");
             definition += $" — {meaning}";
         }
@@ -1855,10 +1883,10 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
                 $"{L("단위 근거", "Unit basis")}: {unitBasis}",
                 $"{L("기록 단계", "Recorded step")}: {step?.Id ?? unknown}",
                 $"{L("소스 / ROI", "Source / ROI")}: {source} · input={inputIds} · ROI={roi}",
-                $"{L("유효 샘플 수", "Valid samples")}: {validCount}",
+                $"{L("사용 샘플 수", "Valid samples")}: {validCount}",
                 $"{L("Fit residual", "Fit residual")}: {residualSummary}",
                 $"{L("상태 / 판정", "Status / decision")}: {FormatResultStatus(status)}",
-                $"{L("무효 사유", "Invalid reason")}: {invalidReason}"
+                $"{L("제외 사유", "Invalid reason")}: {invalidReason}"
             ]);
     }
 
@@ -1873,10 +1901,10 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         var evidence = source.EffectiveMeasurementEvidence;
         var basis = evidence.State switch
         {
-            HeightMeasurementEvidenceState.RawHeight => L("원시 높이 입력. 물리 교정 기록 없음.", "Raw-height input; no physical calibration recorded."),
-            HeightMeasurementEvidenceState.DeclaredUnit => L("입력 단위만 선언됨. 물리 교정 기록 없음.", "Declared input unit only; no physical calibration recorded."),
-            HeightMeasurementEvidenceState.CalibratedPhysical => L($"기록된 입력 교정: {evidence.CalibrationId}. 측정값별 교정 확인과는 별개입니다.", $"Recorded input calibration: {evidence.CalibrationId}; this does not establish calibration of each metric."),
-            _ => L("입력 단위 근거 없음. 물리 교정 여부 확인 불가.", "Input unit evidence unavailable; physical calibration is unknown.")
+            HeightMeasurementEvidenceState.RawHeight => L("원본 높이 · Calibration 기록 없음", "Raw-height input; no physical calibration recorded."),
+            HeightMeasurementEvidenceState.DeclaredUnit => L("입력 단위만 지정 · Calibration 기록 없음", "Declared input unit only; no physical calibration recorded."),
+            HeightMeasurementEvidenceState.CalibratedPhysical => L($"입력 Calibration: {evidence.CalibrationId} · 측정값별 적용 여부 별도 확인", $"Recorded input calibration: {evidence.CalibrationId}; this does not establish calibration of each metric."),
+            _ => L("입력 단위 및 Calibration 기록 미확인", "Input unit evidence unavailable; physical calibration is unknown.")
         };
         return L($"측정 단위: {measurementUnits}; 입력 단위: {sourceUnit}. {basis}",
             $"Measurement units: {measurementUnits}; input unit: {sourceUnit}. {basis}");
@@ -1929,12 +1957,12 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
             Environment.NewLine,
             [
                 $"{L("정의", "Definition")}: SignedDeltaHeightField · {artifact.SubtractionPolicy} · {artifact.MissingValuePolicy}",
-                $"{L("단위 근거", "Unit basis")}: {L($"signed delta scalar · {artifact.Unit}; finite zero는 유효하며 C3D 누락으로 변환하지 않습니다.", $"Signed-delta scalar · {artifact.Unit}; finite zero is valid and is not converted to C3D missing.")}",
+                $"{L("단위 근거", "Unit basis")}: {L($"부호 있는 높이 차이 · {artifact.Unit} · 0을 측정값으로 유지", $"Signed-delta scalar · {artifact.Unit}; finite zero is valid and is not converted to C3D missing.")}",
                 $"{L("소스 / ROI", "Source / ROI")}: {source} · {provenance}",
-                $"{L("유효 샘플 수", "Valid samples")}: {FormatSignedDeltaCounts(artifact)}",
+                $"{L("사용 샘플 수", "Valid samples")}: {FormatSignedDeltaCounts(artifact)}",
                 $"{L("Fit residual", "Fit residual")}: {L("해당 없음 — signed delta 셀 분포를 기록합니다.", "Not applicable — the signed-delta cell distribution is recorded.")}",
                 $"{L("상태 / 판정", "Status / decision")}: {FormatResultStatus(status)}",
-                $"{L("무효 사유", "Invalid reason")}: {invalidReason}"
+                $"{L("제외 사유", "Invalid reason")}: {invalidReason}"
             ]);
     }
 
@@ -2013,7 +2041,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
             SourceQualityState = "Unavailable";
             SourceQualitySummary = runRecord is null
                 ? L(
-                    "실행 기록이 로드되지 않았습니다.",
+                    "실행 기록 없음",
                     "No Run Record is loaded.")
                 : L(
                     "이전 실행 기록에는 입력 상태 확인 결과가 없습니다.",
@@ -2057,7 +2085,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         SourceQualitySummary = string.Format(
             CultureInfo.CurrentCulture,
             L(
-                "{0} × {1} · 유효 {2:P1} · 누락 {3:P1}{4}",
+                "{0} × {1} · 값 있음 {2:P1} · 누락 {3:P1}{4}",
                 "{0} × {1} · valid {2:P1} · missing {3:P1}{4}"),
             report.Grid.Width,
             report.Grid.Height,
@@ -2069,8 +2097,8 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         var detailLines = new List<string>
         {
             $"SHA-256 {evidence.SourceQualitySha256}",
-            $"{L("유효", "Valid")} {report.Coverage.ValidSampleCount:N0} · {L("누락", "Missing")} {report.Coverage.MissingSampleCount:N0}",
-            $"{L("누락 셀 맵", "Invalid-cell mask")} SHA-256 {report.Coverage.InvalidCellMask.Sha256}",
+            $"{L("값 있음", "Valid")} {report.Coverage.ValidSampleCount:N0} · {L("값 없음", "Missing")} {report.Coverage.MissingSampleCount:N0}",
+            $"{L("빈 셀 Map", "Invalid-cell mask")} SHA-256 {report.Coverage.InvalidCellMask.Sha256}",
             $"{L("좌표", "Coordinates")} {report.Coordinates.FrameId} · {report.Coordinates.Unit} · {report.Coordinates.CoordinateConvention}",
             $"{L("출처", "Provenance")} {report.Provenance}",
             $"{L("채널", "Channels")} {string.Join("; ", report.Channels.Select(channel => $"{channel.Channel}={channel.State}: {channel.Evidence}"))}"
@@ -2080,7 +2108,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
             detailLines.Add(
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{L("그리드 진단", "Grid diagnostics")} {diagnostics.State} · schema={diagnostics.SchemaVersion} · declared={diagnostics.DeclaredCellCount} · observed={diagnostics.ObservedSampleCount} · unique={diagnostics.UniqueLocatorCount}"));
+                    $"{L("Grid", "Grid diagnostics")} {diagnostics.State} · schema={diagnostics.SchemaVersion} · declared={diagnostics.DeclaredCellCount} · observed={diagnostics.ObservedSampleCount} · unique={diagnostics.UniqueLocatorCount}"));
             detailLines.AddRange(diagnostics.Checks.Select(
                 FormatSourceQualityDiagnostic));
         }
@@ -2125,13 +2153,13 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         code switch
         {
             SourceQualityGridDiagnosticCode.Topology =>
-                L("격자 구조", "Grid topology"),
+                L("Grid 크기", "Grid topology"),
             SourceQualityGridDiagnosticCode.LocatorMonotonicity =>
-                L("위치 순서", "Locator order"),
+                L("셀 순서", "Locator order"),
             SourceQualityGridDiagnosticCode.DuplicateLocator =>
-                L("중복 위치", "Duplicate locators"),
+                L("중복 좌표", "Duplicate locators"),
             SourceQualityGridDiagnosticCode.CoordinateFiniteness =>
-                L("좌표 유한성", "Coordinate finiteness"),
+                L("좌표 검사", "Coordinate finiteness"),
             _ => code.ToString()
         };
 
@@ -2145,10 +2173,10 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
             ThresholdCorrectionSummary =
                 runRecord is null
                     ? L(
-                        "실행 기록이 로드되지 않았습니다.",
+                        "실행 기록 없음",
                         "No Run Record is loaded.")
                     : L(
-                        "이전 실행 기록에는 임계값 보정 정보가 없습니다.",
+                        "이전 기록 · Threshold 수정 이력 없음",
                         "This legacy Run Record did not record threshold-correction evidence.");
             return;
         }
@@ -2188,7 +2216,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
                     manual.ParameterChanges.Select(change =>
                         (change.ParameterName, change.ManualValue)))));
             ThresholdCorrectionItems.Add(new InspectionThresholdCorrectionItem(
-                "Development",
+                "Tuning",
                 $"Mismatch {manual.BeforeMismatchCount}->{manual.AfterMismatchCount} | "
                 + $"before [{FormatDevelopmentSampleIdentities(manual.BeforeDevelopmentSamples)}] | "
                 + $"corrected [{FormatDevelopmentSampleIdentities(manual.AfterDevelopmentSamples)}]"));
@@ -2201,7 +2229,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         }
 
         ThresholdCorrectionItems.Add(new InspectionThresholdCorrectionItem(
-            "Held-out",
+            "Test",
             string.Join(
                 "; ",
                 evidence.HeldOutSamples.Select(sample =>
@@ -2247,13 +2275,34 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
     private static string[] ReadLinesOrEmpty(string path) =>
         File.Exists(path) ? File.ReadAllLines(path) : [];
 
-    public bool LoadRunRecord(string path, out string message)
+    public bool LoadRunRecord(string path, out string message) => TryLoadRunRecord(path, out _, out message);
+
+    internal bool LoadInspectionQueueRunRecord(InspectionQueueRunRecordRequestEventArgs request, out string message)
     {
+        var sample = Workbench.InspectionQueue.SelectedSample;
+        if (sample is not null) sample.ReinspectionComparisonText = string.Empty;
+        if (!TryLoadRunRecord(request.Path, out var previous, out message)) return false;
+        if (request.ReinspectionRecordPath is { Length: > 0 } currentPath
+            && !string.Equals(currentRunRecordPath, currentPath, StringComparison.OrdinalIgnoreCase))
+        {
+            ApplyRunRecordComparison(previous, runRecordPersistence.Read(currentPath), out _, isReinspection: true);
+            if (sample is not null && string.Equals(sample.PreviousRunRecordPath, request.Path, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(sample.RunRecordPath, currentPath, StringComparison.OrdinalIgnoreCase))
+            {
+                sample.ReinspectionComparisonText = $"{RunRecordComparisonSummary}{Environment.NewLine}{RunRecordComparisonDisplayDetails}";
+            }
+        }
+        return true;
+    }
+
+    private bool TryLoadRunRecord(string path, out InspectionRunRecord? record, out string message)
+    {
+        record = null;
         try
         {
             var fullPath = Path.GetFullPath(path);
             var read = runRecordPersistence.ReadDetailed(fullPath);
-            var record = read.Record;
+            record = read.Record;
             if (record is null)
             {
                 message = read.FailureReason;
@@ -2277,39 +2326,43 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         if (!CanCompareSelectedRunRecord())
         {
             message = L(
-                "현재 기록과 다른 사용 가능한 최근 기록을 선택하세요.",
-                "Select an available recent record that is different from the current record.");
+                "비교할 다른 최근 기록 선택",
+                "Select a different recent record");
             return false;
         }
 
-        var selected = SelectedRecentRunRecord!;
+        var selected = runRecordPersistence.Read(SelectedRecentRunRecord!.Path);
         var current = runRecordPersistence.Read(currentRunRecordPath);
-        var comparison = runRecordPersistence.Read(selected.Path);
-        if (current is null
-            || comparison is null
-            || !HasRequiredRunRecordComparisonShape(current)
-            || !HasRequiredRunRecordComparisonShape(comparison))
+        return ApplyRunRecordComparison(selected, current, out message);
+    }
+
+    private bool ApplyRunRecordComparison(InspectionRunRecord? first, InspectionRunRecord? second, out string message, bool isReinspection = false)
+    {
+        if (first is null
+            || second is null
+            || !HasRequiredRunRecordComparisonShape(first)
+            || !HasRequiredRunRecordComparisonShape(second))
         {
             RunRecordComparisonStatus = RunRecordComparisonState.Error;
             RunRecordComparisonSummary = L(
-                "현재 기록 또는 선택 기록을 읽을 수 없습니다. 파일 형식을 확인하세요.",
-                "The current or selected record could not be read. Check the file and JSON schema.");
-            RunRecordComparisonDetails = L(
-                $"현재: {Path.GetFileName(currentRunRecordPath)}\n선택: {Path.GetFileName(selected.Path)}\n현재 결과와 레시피 상태는 변경되지 않았습니다.",
-                $"Current: {Path.GetFileName(currentRunRecordPath)}\nSelected: {Path.GetFileName(selected.Path)}\nThe current result and recipe state were not changed.");
+                "비교할 기록을 열 수 없습니다.",
+                "Could not open the records for comparison.");
+            RunRecordComparisonDetails = RunRecordComparisonSummary;
+            RunRecordComparisonDisplayDetails = L("현재 검사 결과 유지", "Current inspection result retained");
             StatusText = L(
-                "3D 뷰어 | 검사 기록 비교 실패",
+                "3D Viewer | 검사 기록 비교 실패",
                 "Viewer hosted | Run Record comparison failed");
             message = RunRecordComparisonSummary;
             return false;
         }
 
-        var projection = CompareRunRecords(current, comparison);
+        var projection = CompareRunRecords(first, second, isReinspection);
         RunRecordComparisonStatus = projection.State;
         RunRecordComparisonSummary = projection.Summary;
         RunRecordComparisonDetails = projection.Details;
+        RunRecordComparisonDisplayDetails = projection.DisplayDetails;
         StatusText = L(
-            $"3D 뷰어 | 검사 기록 비교 {RunRecordComparisonStateText}",
+            $"3D Viewer | 검사 기록 비교 {RunRecordComparisonStateText}",
             $"Viewer hosted | Run Record comparison {RunRecordComparisonStateText}");
         message = projection.Summary;
         return true;
@@ -2349,20 +2402,23 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
 
     private static RunRecordComparisonProjection CompareRunRecords(
         InspectionRunRecord current,
-        InspectionRunRecord comparison)
+        InspectionRunRecord comparison,
+        bool isReinspection)
     {
         var currentSteps = current.Steps ?? [];
         var comparisonSteps = comparison.Steps ?? [];
         var schemaSupported = InspectionRunRecord.SupportsSchemaVersion(current.SchemaVersion)
             && InspectionRunRecord.SupportsSchemaVersion(comparison.SchemaVersion);
-        var sourceContentSame = !string.IsNullOrWhiteSpace(current.Source.Sha256)
+        var sourceIdentityAvailable = ToolRecipeValidationSampleDefinition.IsValidSourceSha256(current.Source.Sha256)
+            && ToolRecipeValidationSampleDefinition.IsValidSourceSha256(comparison.Source.Sha256)
+            && current.Source.ByteLength > 0 && comparison.Source.ByteLength > 0;
+        var sourceContentSame = sourceIdentityAvailable
             && string.Equals(current.Source.Sha256, comparison.Source.Sha256, StringComparison.OrdinalIgnoreCase)
             && current.Source.ByteLength == comparison.Source.ByteLength;
-        var unitSame = string.Equals(current.Source.Unit, comparison.Source.Unit, StringComparison.Ordinal);
-        var frameSame = string.Equals(
-            current.Source.FrameId ?? string.Empty,
-            comparison.Source.FrameId ?? string.Empty,
-            StringComparison.Ordinal);
+        var unitAvailable = !string.IsNullOrWhiteSpace(current.Source.Unit) && !string.IsNullOrWhiteSpace(comparison.Source.Unit);
+        var frameAvailable = !string.IsNullOrWhiteSpace(current.Source.FrameId) && !string.IsNullOrWhiteSpace(comparison.Source.FrameId);
+        var unitSame = unitAvailable && string.Equals(current.Source.Unit, comparison.Source.Unit, StringComparison.Ordinal);
+        var frameSame = frameAvailable && string.Equals(current.Source.FrameId, comparison.Source.FrameId, StringComparison.Ordinal);
         var topologySame = currentSteps.Count > 0
             && currentSteps.Count == comparisonSteps.Count
             && currentSteps.Zip(comparisonSteps).All(pair =>
@@ -2391,7 +2447,9 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
                 && comparisonAlgorithm.TryValidate(out _));
         var algorithmSame = algorithmEvidenceAvailable
             && alignedSteps.All(pair => pair.First.AlgorithmEvidence == pair.Second.AlgorithmEvidence);
-        var recipeSame = string.Equals(current.Recipe.RecipeType, comparison.Recipe.RecipeType, StringComparison.Ordinal)
+        var recipeIdentityAvailable = ToolRecipeValidationSampleDefinition.IsValidSourceSha256(current.Recipe.Sha256)
+            && ToolRecipeValidationSampleDefinition.IsValidSourceSha256(comparison.Recipe.Sha256);
+        var recipeSame = recipeIdentityAvailable && string.Equals(current.Recipe.RecipeType, comparison.Recipe.RecipeType, StringComparison.Ordinal)
             && string.Equals(current.Recipe.Version, comparison.Recipe.Version, StringComparison.Ordinal)
             && string.Equals(current.Recipe.Sha256, comparison.Recipe.Sha256, StringComparison.OrdinalIgnoreCase);
 
@@ -2402,6 +2460,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
             || !topologySame
             || !semanticEvidenceAvailable
             || !algorithmEvidenceAvailable
+            || !recipeIdentityAvailable
                 ? RunRecordComparisonState.NotDirectlyComparable
                 : !recipeSame || !semanticSame || !algorithmSame
                     ? RunRecordComparisonState.ConditionsChanged
@@ -2419,17 +2478,29 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
                 $"검사 정의 fingerprint: {EvidenceText(semanticEvidenceAvailable, semanticSame)} · 알고리즘/SDK: {EvidenceText(algorithmEvidenceAvailable, algorithmSame)}",
                 $"Inspection-definition fingerprint: {EvidenceText(semanticEvidenceAvailable, semanticSame)} · algorithm/SDK: {EvidenceText(algorithmEvidenceAvailable, algorithmSame)}")
         };
-        if (semanticEvidenceAvailable && !semanticSame)
+        var settingsComparable = semanticEvidenceAvailable && sourceContentSame && unitSame && frameSame;
+        var displayConditionLines = new List<string>
+        {
+            L($"저장 레시피: {EvidenceText(recipeIdentityAvailable, recipeSame)}",
+                $"Saved recipe: {EvidenceText(recipeIdentityAvailable, recipeSame)}"),
+            L($"입력 데이터: {EvidenceText(sourceIdentityAvailable, sourceContentSame)} · 단위: {EvidenceText(unitAvailable, unitSame)} · 좌표계: {EvidenceText(frameAvailable, frameSame)}",
+                $"Input data: {EvidenceText(sourceIdentityAvailable, sourceContentSame)} · Units: {EvidenceText(unitAvailable, unitSame)} · Coordinate frame: {EvidenceText(frameAvailable, frameSame)}")
+        };
+        if (!topologySame) displayConditionLines.Add(L("검사 단계가 다릅니다.", "Inspection steps differ."));
+        if (algorithmEvidenceAvailable && !algorithmSame) displayConditionLines.Add(L("계산 방식이 다릅니다.", "Calculation methods differ."));
+        if (settingsComparable && !semanticSame)
         {
             conditionLines.Add(L(
-                "레시피 식별 정보가 달라 ROI·설정값·검사 조건 중 하나 이상이 변경되었습니다. 식별 정보만으로 변경 항목을 알 수는 없습니다.",
-                "The fingerprint changed, so at least one authored ROI, parameter, or inspection-definition input changed. The hash does not identify a specific field."));
+                "검사 정의 fingerprint 차이 · 저장된 정보만으로 변경 항목을 확인할 수 없습니다.",
+                "Inspection-definition fingerprint differs. The stored records do not identify which field changed."));
+            displayConditionLines.Add(L("변경된 설정 항목 미확인", "The changed setting is unknown."));
         }
         if (!semanticEvidenceAvailable || !algorithmEvidenceAvailable)
         {
             conditionLines.Add(L(
                 "저장된 검사 조건 또는 알고리즘 정보가 부족해 동일한 조건인지 확인할 수 없습니다.",
                 "Stored semantic or algorithm evidence is insufficient to prove equal conditions."));
+            displayConditionLines.Add(L("검사 조건 대조 불가 · 저장 정보 부족", "Settings comparison unavailable · Missing stored information"));
         }
 
         var resultLines = new List<string>
@@ -2438,11 +2509,23 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
                 $"전체 판정: {current.Status} → {comparison.Status}",
                 $"Overall decision: {current.Status} → {comparison.Status}")
         };
-        if (topologySame)
+        var comparable = state != RunRecordComparisonState.NotDirectlyComparable;
+        var firstLabel = isReinspection ? L("이전", "Previous") : L("선택 기록", "Selected record");
+        var secondLabel = isReinspection ? L("재검", "Reinspection") : L("열린 기록", "Open record");
+        var firstVerdict = ComparisonVerdict(current.Status);
+        var secondVerdict = ComparisonVerdict(comparison.Status);
+        var displayResultLines = new List<string>
+        {
+            comparable
+                ? L($"전체 판정: {firstLabel} {firstVerdict} → {secondLabel} {secondVerdict}", $"Overall decision: {firstLabel} {firstVerdict} → {secondLabel} {secondVerdict}")
+                : $"{firstLabel}: {firstVerdict} · {secondLabel}: {secondVerdict}"
+        };
+        if (comparable)
         {
             foreach (var pair in alignedSteps)
             {
-                var metricChanges = CountMetricChanges(pair.First.Metrics, pair.Second.Metrics);
+                var metrics = CompareRecordedMetrics(pair.First, pair.Second).ToArray();
+                var metricChanges = metrics.Length;
                 var outputSame = string.Equals(
                     pair.First.OutputContentSha256 ?? string.Empty,
                     pair.Second.OutputContentSha256 ?? string.Empty,
@@ -2452,24 +2535,38 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
                     resultLines.Add(L(
                         $"{pair.First.Id}: 상태 {pair.First.Status} → {pair.Second.Status} · 측정값 변경 {metricChanges}개 · 출력 {SameText(outputSame)}",
                         $"{pair.First.Id}: status {pair.First.Status} → {pair.Second.Status} · metric changes {metricChanges} · output {SameText(outputSame)}"));
+                    var outputEvidence = !string.IsNullOrWhiteSpace(pair.First.OutputContentSha256)
+                        && !string.IsNullOrWhiteSpace(pair.Second.OutputContentSha256);
+                    var stepVerdictChanged = pair.First.Status != pair.Second.Status
+                        && (alignedSteps.Length > 1 || pair.First.Status != current.Status || pair.Second.Status != comparison.Status);
+                    if (metrics.Length > 0 || stepVerdictChanged || (outputEvidence && !outputSame))
+                    {
+                        var stepLine = $"{pair.First.RecipeIndex + 1}. {pair.First.ToolName}";
+                        if (stepVerdictChanged)
+                            stepLine += $" · {ComparisonVerdict(pair.First.Status)} → {ComparisonVerdict(pair.Second.Status)}";
+                        if (outputEvidence && !outputSame) stepLine += L(" · 출력 변경", " · Output changed");
+                        displayResultLines.Add(stepLine);
+                        displayResultLines.AddRange(metrics);
+                    }
                 }
             }
         }
-        if (resultLines.Count == 1 && current.Status == comparison.Status)
+        if (comparable && resultLines.Count == 1 && current.Status == comparison.Status)
         {
             resultLines.Add(L(
                 "저장된 단계 상태·측정값·출력 해시 차이가 없습니다.",
                 "No stored step-status, metric, or output-hash differences were found."));
+            displayResultLines.Add(L("비교한 단계 차이 없음", "No differences in compared steps"));
         }
 
         var summary = state switch
         {
             RunRecordComparisonState.DirectlyComparable => L(
-                "동일한 저장 조건 정보가 확인되었습니다. 아래 결과 차이를 직접 검토할 수 있습니다.",
-                "The stored condition evidence matches. The result differences below can be reviewed directly."),
+                "저장된 검사 조건 일치",
+                "Recorded inspection settings match"),
             RunRecordComparisonState.ConditionsChanged => L(
-                "입력 형식은 비교 가능하지만 검사 조건이 변경되었습니다. 결과 차이를 시간 변화로 해석하지 마세요.",
-                "The input basis is comparable, but inspection conditions changed. Do not attribute result differences to time."),
+                "검사 조건 변경 · 시간에 따른 변화로 비교 불가",
+                "Inspection conditions changed. Results cannot establish a time trend."),
             _ => L(
                 "입력 데이터·단위·좌표계·단계 구조 또는 필수 정보가 달라 직접 비교할 수 없습니다.",
                 "The source, unit, frame, step topology, or required evidence differs, so the runs are not directly comparable.")
@@ -2483,37 +2580,69 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
                 $"처리 시간: {current.ElapsedMilliseconds:0.##} ms → {comparison.ElapsedMilliseconds:0.##} ms · 판정·동일성 비교에는 사용하지 않음",
                 $"Observed duration: {current.ElapsedMilliseconds:0.##} ms → {comparison.ElapsedMilliseconds:0.##} ms · excluded from condition identity and decisions")
         };
-        var details = string.Join(
-            Environment.NewLine,
-            conditionLines
+        string JoinDetails(List<string> conditions, List<string> results) =>
+            string.Join(Environment.NewLine, conditions
                 .Concat(new[] { string.Empty })
-                .Concat(resultLines)
+                .Concat(results)
                 .Concat(new[] { string.Empty })
                 .Concat(timingLines));
-        return new RunRecordComparisonProjection(state, summary, details);
+        var displayDetails = string.Join(Environment.NewLine, displayResultLines.Concat(displayConditionLines));
+        return new RunRecordComparisonProjection(state, summary, JoinDetails(conditionLines, resultLines), displayDetails);
     }
 
-    private static int CountMetricChanges(
-        IReadOnlyList<InspectionRunMetric> current,
-        IReadOnlyList<InspectionRunMetric> comparison)
+    private static IEnumerable<string> CompareRecordedMetrics(InspectionRunStepResult first, InspectionRunStepResult second)
     {
-        static string Key(InspectionRunMetric metric) =>
-            $"{metric.Name}\u001f{metric.Kind}\u001f{metric.Unit}";
-
-        var currentByKey = current.GroupBy(Key, StringComparer.Ordinal).ToDictionary(
-            group => group.Key,
-            group => group.First(),
-            StringComparer.Ordinal);
-        var comparisonByKey = comparison.GroupBy(Key, StringComparer.Ordinal).ToDictionary(
-            group => group.Key,
-            group => group.First(),
-            StringComparer.Ordinal);
-        return currentByKey.Keys.Union(comparisonByKey.Keys, StringComparer.Ordinal).Count(key =>
-            !currentByKey.TryGetValue(key, out var currentMetric)
-            || !comparisonByKey.TryGetValue(key, out var comparisonMetric)
-            || !currentMetric.Value.Equals(comparisonMetric.Value)
-            || currentMetric.Status != comparisonMetric.Status);
+        var byName = first.Metrics.ToLookup(metric => (metric.Name, metric.Kind));
+        var nextByName = second.Metrics.ToLookup(metric => (metric.Name, metric.Kind));
+        foreach (var key in byName.Select(group => group.Key).Union(nextByName.Select(group => group.Key)))
+        {
+            var before = byName[key].ToArray();
+            var after = nextByName[key].ToArray();
+            var label = OpenVisionLab.ThreeD.Viewer.Localization.ViewerLocalization.Shared.LocalizeRuntimeText(key.Name, "MeasurementMetric");
+            if (before.Length != 1 || after.Length != 1)
+            {
+                yield return $"{label} · {L("측정 항목 대조 불가", "Measurement comparison unavailable")}";
+                continue;
+            }
+            var a = before[0];
+            var b = after[0];
+            if (!string.Equals(a.Unit, b.Unit, StringComparison.Ordinal))
+            {
+                yield return $"{label} · {L("단위 변경", "Unit changed")} ({a.Unit} / {b.Unit})";
+                continue;
+            }
+            var beforeAvailable = IsMeasuredComparisonValue(first, a);
+            var afterAvailable = IsMeasuredComparisonValue(second, b);
+            if (!beforeAvailable || !afterAvailable)
+            {
+                if (beforeAvailable != afterAvailable || a.Status != b.Status || first.Status != second.Status)
+                    yield return $"{label} · {L("측정값 대조 불가", "Measured value comparison unavailable")}";
+                continue;
+            }
+            if (!a.Value.Equals(b.Value) || a.Status != b.Status)
+            {
+                yield return $"{label}: {ComparisonMetricValue(a)} → {ComparisonMetricValue(b)}";
+            }
+        }
     }
+
+    private static bool IsMeasuredComparisonValue(InspectionRunStepResult step, InspectionRunMetric metric) =>
+        double.IsFinite(metric.Value) && step.Status != ResultStatus.Error && metric.Status != ResultStatus.Error
+        && (step.Message == ToolRecipeStep.UnconfiguredAcceptanceMessage
+            || (step.Status != ResultStatus.NotRun && metric.Status != ResultStatus.NotRun));
+
+    private static string ComparisonMetricValue(InspectionRunMetric metric) =>
+        $"{metric.Value.ToString("R", CultureInfo.CurrentCulture)} {metric.Unit}".TrimEnd()
+        + $" ({ComparisonVerdict(metric.Status)})";
+
+    private static string ComparisonVerdict(ResultStatus? status) => status switch
+    {
+        ResultStatus.Pass => "OK",
+        ResultStatus.Fail => "NG",
+        ResultStatus.Error => L("오류", "Error"),
+        ResultStatus.Warning => L("경고", "Warning"),
+        _ => "—"
+    };
 
     private static string SameText(bool same) => L(
         same ? "동일" : "다름",
@@ -2528,6 +2657,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         RunRecordComparisonStatus = RunRecordComparisonState.Unavailable;
         RunRecordComparisonSummary = string.Empty;
         RunRecordComparisonDetails = string.Empty;
+        RunRecordComparisonDisplayDetails = string.Empty;
     }
 
     public bool ExportCurrentRunRecordBundle(string targetRoot, out string message)
@@ -2639,27 +2769,34 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         var token = recentRunRecordsCancellation.Token;
         try
         {
-            var rows = await Task.Run(() => runRecordPersistence.ReadRecentAsync(token), token)
-                .ConfigureAwait(false);
-            void Apply()
+            void Apply(IReadOnlyList<(string Path, ShellRunRecordReadResult Result)> records)
             {
                 if (token.IsCancellationRequested || Volatile.Read(ref disposalState) != 0
                     || generation != recentRunRecordsGeneration) return;
-                foreach (var row in rows)
+                foreach (var row in records)
                 {
                     RecentRunRecords.Add(CreateRecentRunRecordItem(row.Path, row.Result.Record));
                 }
                 SelectedRecentRunRecord = null;
                 ResultsWorkspace.RefreshHistory(RecentRunRecords.ToArray());
-                var unavailable = rows.Where(row => row.Result.Record is null).ToArray();
+                var unavailable = records.Where(row => row.Result.Record is null).ToArray();
                 if (unavailable.Length > 0)
                 {
-                    StatusText = $"Viewer hosted | {unavailable.Length} recent Run Record(s) unavailable: "
-                        + string.Join("; ", unavailable.Select(row => row.Result.FailureReason).Distinct());
+                    Workbench.AppendLog("Warning", string.Join("; ", unavailable.Select(row => row.Result.FailureReason).Distinct()));
+                    if (StatusText is "Viewer hosted" or "Viewer hosted | recipe comparison pending")
+                        StatusText = string.Format(CultureInfo.CurrentCulture,
+                            L("최근 검사 기록 {0}건 읽기 실패", "Recent inspection records unavailable: {0}"), unavailable.Length);
                 }
             }
-            if (uiSynchronizationContext is null) Apply();
-            else uiSynchronizationContext.Post(_ => Apply(), null);
+            // ListCollectionView belongs to the constructing thread even without a UI context.
+            if (uiSynchronizationContext is null)
+            {
+                Apply(runRecordPersistence.ReadRecentAsync(token).GetAwaiter().GetResult());
+                return;
+            }
+            var rows = await Task.Run(() => runRecordPersistence.ReadRecentAsync(token), token)
+                .ConfigureAwait(false);
+            uiSynchronizationContext.Post(_ => Apply(rows), null);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -2671,7 +2808,11 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
             {
                 if (!token.IsCancellationRequested && Volatile.Read(ref disposalState) == 0
                     && generation == recentRunRecordsGeneration)
-                    StatusText = $"Viewer hosted | recent Run Records unavailable: {exception.Message}";
+                {
+                    Workbench.AppendLog("Warning", exception.Message);
+                    if (StatusText is "Viewer hosted" or "Viewer hosted | recipe comparison pending")
+                        StatusText = L("최근 검사 기록 읽기 실패", "Recent inspection history unavailable");
+                }
             }
             if (uiSynchronizationContext is null) ApplyFailure();
             else uiSynchronizationContext.Post(_ => ApplyFailure(), null);
@@ -2708,10 +2849,12 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         }
     }
 
-    private static RunRecordRecentItem CreateRecentRunRecordItem(string path, InspectionRunRecord? record) =>
-        new(
+    private static RunRecordRecentItem CreateRecentRunRecordItem(string path, InspectionRunRecord? record)
+    {
+        var sourceName = Path.GetFileName(record?.Source.Path);
+        return new(
             Path.GetFullPath(path),
-            Path.GetFileName(path),
+            string.IsNullOrWhiteSpace(sourceName) ? L("검사 기록", "Run record") : sourceName,
             record?.RecordedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.CurrentCulture)
                 ?? File.GetLastWriteTime(path).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.CurrentCulture),
             record?.Status.ToString() ?? "Unavailable",
@@ -2721,6 +2864,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
             Snapshot = record is null ? null : ResultsRunSnapshot.FromRecord(record),
             WorkflowKind = record?.WorkflowKind ?? RunRecordWorkflowKind.Unknown
         };
+    }
 
     public void UpdateC3DSampleVisible(bool isVisible)
     {
@@ -2781,7 +2925,7 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
         "Unavailable" => L("사용할 수 없음", "Unavailable"),
         "Available" => L("사용 가능", "Available"),
         "Stale" => L("오래됨", "Stale"),
-        "Invalid" => L("유효하지 않음", "Invalid"),
+        "Invalid" => L("Invalid", "Invalid"),
         _ => state
     };
 
@@ -2807,7 +2951,8 @@ public sealed class ShellMainWindowViewModel : INotifyPropertyChanged, IDisposab
 internal sealed record RunRecordComparisonProjection(
     RunRecordComparisonState State,
     string Summary,
-    string Details);
+    string Details,
+    string DisplayDetails);
 
 public sealed class RecipeRunHistoryItem
 {

@@ -11,37 +11,37 @@ internal static class ToolWorkbenchToolCatalog
         new Dictionary<string, (string Key, string Korean, IReadOnlyList<string> Aliases)>(StringComparer.Ordinal)
         {
             ["filter"] = ("ThreeD.Tool.Filter", "필터", ["필터"]),
-            ["height-threshold-background-removal"] = ("ThreeD.Tool.HeightThresholdBackgroundRemoval", "높이 임계값 배경 제거", ["높이", "임계값", "배경"]),
-            ["signed-delta-background-subtraction"] = ("ThreeD.Tool.SignedDeltaBackgroundSubtraction", "부호 있는 배경 차이", ["부호", "배경", "차이", "델타"]),
+            ["height-threshold-background-removal"] = ("ThreeD.Tool.HeightThresholdBackgroundRemoval", "높이 Threshold", ["높이", "임계값", "배경"]),
+            ["signed-delta-background-subtraction"] = ("ThreeD.Tool.SignedDeltaBackgroundSubtraction", "배경 차감", ["부호", "배경", "차이", "델타"]),
             ["remove-outlier-pixels"] = ("ThreeD.Tool.RemoveOutlierPixels", "노이즈 제거", ["노이즈", "이상치", "아웃라이어"]),
-            ["connected-region"] = ("ThreeD.Tool.ConnectedRegion", "연결 영역", ["연결", "영역"]),
-            ["grid-polygon-domain"] = ("ThreeD.Tool.GridPolygonDomain", "그리드 다각형 영역", ["다각형", "폴리곤", "영역"]),
-            ["domain-mask"] = ("ThreeD.Tool.DomainMask", "영역 / 마스크", ["도메인", "영역", "마스크"]),
-            ["editable-region"] = ("ThreeD.Tool.EditableRegion", "편집 영역", ["편집", "영역"]),
+            ["connected-region"] = ("ThreeD.Tool.ConnectedRegion", "Connected Components", ["연결", "영역"]),
+            ["grid-polygon-domain"] = ("ThreeD.Tool.GridPolygonDomain", "Polygon ROI", ["다각형", "폴리곤", "영역"]),
+            ["domain-mask"] = ("ThreeD.Tool.DomainMask", "ROI / Mask", ["도메인", "영역", "마스크"]),
+            ["editable-region"] = ("ThreeD.Tool.EditableRegion", "ROI 편집", ["편집", "영역"]),
             ["nine-point-surface-compensation"] = ("ThreeD.Tool.NinePointSurfaceCompensation", "9점 곡면 보정", ["9점", "곡면", "PCB"]),
-            ["level-surface"] = ("ThreeD.Tool.LevelSurface", "수평면", ["레벨", "높이"]),
-            ["roi-crop"] = ("ThreeD.Tool.RoiCrop", "ROI / 자르기", ["ROI", "영역"]),
-            ["height-difference-edge"] = ("ThreeD.Tool.HeightDifferenceEdge", "높이차 에지", ["높이", "엣지", "에지"]),
-            ["two-point-line"] = ("ThreeD.Tool.TwoPointLine", "2점 직선", ["라인", "직선"]),
-            ["three-point-plane"] = ("ThreeD.Tool.ThreePointPlane", "3점 평면", ["평면"]),
+            ["level-surface"] = ("ThreeD.Tool.LevelSurface", "Level Surface", ["레벨", "높이"]),
+            ["roi-crop"] = ("ThreeD.Tool.RoiCrop", "ROI / Crop", ["ROI", "영역"]),
+            ["height-difference-edge"] = ("ThreeD.Tool.HeightDifferenceEdge", "높이차 Edge", ["높이", "엣지", "에지"]),
+            ["two-point-line"] = ("ThreeD.Tool.TwoPointLine", "2-Point Line", ["라인", "직선"]),
+            ["three-point-plane"] = ("ThreeD.Tool.ThreePointPlane", "3-Point Plane", ["평면"]),
             ["datum-plane-raw-height-deviation"] = ("ThreeD.Tool.DatumPlaneDeviation", "기준면 편차", ["데이텀", "높이", "편차"]),
-            ["three-d-line-fit"] = ("ThreeD.Tool.ThreeDLineFit", "3D 라인 피팅", ["라인", "피팅"]),
-            ["physical-edge-gap-flush"] = ("ThreeD.Tool.PhysicalEdgeGapFlush", "물리 에지 간격 / 단차", ["에지", "간격", "단차"]),
+            ["three-d-line-fit"] = ("ThreeD.Tool.ThreeDLineFit", "3D Line Fit", ["라인", "피팅"]),
+            ["physical-edge-gap-flush"] = ("ThreeD.Tool.PhysicalEdgeGapFlush", "Edge 간격 / 단차", ["에지", "간격", "단차"]),
             ["line-intersection"] = ("ThreeD.Tool.LineIntersection", "직선 교점", ["라인", "교점"]),
-            ["landmark-correspondence"] = ("ThreeD.Tool.LandmarkCorrespondence", "랜드마크 대응", ["랜드마크", "대응"]),
-            ["xyz-affine-solve"] = ("ThreeD.Tool.XYZAffineSolve", "XYZ 어파인 계산", ["어파인", "변환"]),
-            ["xyz-affine-apply"] = ("ThreeD.Tool.XYZAffineApply", "XYZ 어파인 적용", ["어파인", "변환"]),
-            ["re-grid-height-map"] = ("ThreeD.Tool.RegridHeightMap", "높이 맵 재격자화", ["높이", "재격자"]),
-            ["surface-match"] = ("ThreeD.Tool.SurfaceMatch", "표면 매칭", ["표면", "매칭"]),
+            ["landmark-correspondence"] = ("ThreeD.Tool.LandmarkCorrespondence", "Landmark 매칭", ["랜드마크", "대응"]),
+            ["xyz-affine-solve"] = ("ThreeD.Tool.XYZAffineSolve", "XYZ Affine 계산", ["어파인", "변환"]),
+            ["xyz-affine-apply"] = ("ThreeD.Tool.XYZAffineApply", "XYZ Affine 적용", ["어파인", "변환"]),
+            ["re-grid-height-map"] = ("ThreeD.Tool.RegridHeightMap", "Height Map Regrid", ["높이", "재격자"]),
+            ["surface-match"] = ("ThreeD.Tool.SurfaceMatch", "Surface Matching", ["표면", "매칭"]),
             ["thickness"] = ("ThreeD.Tool.Thickness", "두께", ["두께"]),
             ["warpage"] = ("ThreeD.Tool.Warpage", "휨", ["휨", "워페이지", "뒤틀림"]),
-            ["plane-flatness"] = ("ThreeD.Tool.PlaneFlatness", "평면 평탄도", ["평면", "평탄도"]),
-            ["point-pair-dimensions"] = ("ThreeD.Tool.PointPairDimensions", "점 쌍 치수", ["점", "치수"]),
+            ["plane-flatness"] = ("ThreeD.Tool.PlaneFlatness", "평탄도", ["평면", "평탄도"]),
+            ["point-pair-dimensions"] = ("ThreeD.Tool.PointPairDimensions", "두 점 치수", ["점", "치수"]),
             ["gap-flush"] = ("ThreeD.Tool.GapFlush", "간격 / 단차", ["간격", "단차"]),
             ["volume"] = ("ThreeD.Tool.Volume", "체적", ["체적", "부피"]),
             ["cross-section-dimensions"] = ("ThreeD.Tool.CrossSectionDimensions", "단면 치수", ["단면", "치수"]),
-            ["completeness-grid"] = ("ThreeD.Tool.CompletenessGrid", "완전성 그리드", ["완전성", "그리드"]),
-            ["connected-region-gate"] = ("ThreeD.Tool.ConnectedRegionGate", "연결 영역 커버리지 / 높이 게이트", ["연결", "영역", "커버리지", "높이", "게이트"]),
+            ["completeness-grid"] = ("ThreeD.Tool.CompletenessGrid", "Grid Coverage", ["완전성", "그리드"]),
+            ["connected-region-gate"] = ("ThreeD.Tool.ConnectedRegionGate", "영역별 Coverage / 높이 조건", ["연결", "영역", "커버리지", "높이", "게이트"]),
             ["overlay-control-review"] = ("ThreeD.Tool.OverlayControlReview", "오버레이 / 제어 검토", ["오버레이", "검토"])
         };
 
@@ -52,27 +52,27 @@ internal static class ToolWorkbenchToolCatalog
         {
             ["filter"] = (
                 "ThreeD.Tool.Description.Filter",
-                "입력: C3D 높이 맵. 결과: 결측 셀을 유지하면서 높이 노이즈를 줄인 맵.",
+                "높이 노이즈 제거 · 빈 셀 유지",
                 "Input: a C3D height map. Result: a denoised map with missing cells preserved."),
             ["height-threshold-background-removal"] = (
                 "ThreeD.Tool.Description.HeightThresholdBackgroundRemoval",
-                "입력: 원본 높이 맵. 결과: 포함 임계값으로 남긴 별도 동일 격자 맵이며 원본과 기존 결측은 유지됩니다.",
+                "높이 기준으로 배경 제거 · 경계값 포함 · 원본 유지",
                 "Input: a raw-height source map. Result: a separate same-grid map retaining samples at the inclusive threshold; the source and existing missing cells stay unchanged."),
             ["signed-delta-background-subtraction"] = (
                 "ThreeD.Tool.Description.SignedDeltaBackgroundSubtraction",
-                "입력: 현재 높이 데이터와 파일 식별 정보를 확인한 배경 데이터. 결과: 현재 높이에서 배경 높이를 뺀 값입니다. 0은 유효한 차이값이고 어느 입력이든 누락된 셀은 결측으로 유지합니다. C3D로 저장하면 0을 결측으로 처리하므로 별도의 결과 데이터로 보관합니다.",
+                "현재 높이 − 배경 높이 · 차이 0 유지 · 빈 셀 제외",
                 "Input: the current raw-height C3D and a SHA-256-bound saved background. Result: signed current-minus-background deltas; finite zero remains valid zero and cells missing in either input remain missing. The result is kept as an evidence artifact because writing it as C3D would turn zero into missing."),
             ["remove-outlier-pixels"] = (
                 "ThreeD.Tool.Description.RemoveOutlierPixels",
-                "입력: 높이 맵. 결과: 주변과 높이 차이가 큰 데이터를 계산에서 제외한 별도 맵이며 원본과 기존 결측은 유지됩니다.",
+                "주변과 높이 차가 큰 값 제외 · 원본 유지",
                 "Input: a height map. Result: a separate map with local outliers marked missing; the source and existing missing cells stay unchanged."),
             ["connected-region"] = (
                 "ThreeD.Tool.Description.ConnectedRegion",
-                "입력: 적용된 필터 결과. 결과: 연결된 셀 묶음과 각 경계.",
+                "필터 결과에서 연결 영역과 경계 추출",
                 "Input: a Published filtered result. Result: connected cell groups and their bounds."),
             ["grid-polygon-domain"] = (
                 "ThreeD.Tool.Description.GridPolygonDomain",
-                "입력: 높이 맵과 직접 만든 격자 다각형. 결과: 다각형 안에 포함된 원본 셀 영역이며 높이값이나 물리 배율은 계산하지 않습니다.",
+                "Polygon ROI 내부 셀 선택",
                 "Input: a height map and an authored grid polygon. Result: the source cells inside the polygon; height values and physical scale are not calculated."),
             ["domain-mask"] = (
                 "ThreeD.Tool.Description.DomainMask",
@@ -84,15 +84,15 @@ internal static class ToolWorkbenchToolCatalog
                 "Input: a Published connected-region result. Result: an editable result containing one selected region's cells and bounds."),
             ["nine-point-surface-compensation"] = (
                 "ThreeD.Tool.Description.NinePointSurfaceCompensation",
-                "3×3 기준점으로 기판 곡면을 보정하고 국부 높이 차이를 유지합니다.",
-                "Compensate a curved substrate from a 3×3 reference grid while retaining local height differences."),
+                "입력: 기판 높이맵과 3×3 기준점. 결과: 국부 높이 차이를 유지한 곡면 보정 높이맵.",
+                "Input: substrate height map and 3×3 reference grid. Result: a compensated map preserving local height differences."),
             ["level-surface"] = (
                 "ThreeD.Tool.Description.LevelSurface",
                 "입력: 원본 높이 맵과 기준 ROI. 결과: 기준면에 맞춘 별도 높이 맵과 소프트웨어 기준 좌표계입니다.",
                 "Input: a raw height map and reference ROIs. Result: a separate leveled map and software reference frame; the source is unchanged."),
             ["roi-crop"] = (
                 "ThreeD.Tool.Description.RoiCrop",
-                "입력: 높이 맵과 ROI. 결과: 지정한 영역을 후속 도구가 사용할 수 있는 별도 맵.",
+                "입력: 높이 맵과 ROI. 결과: 지정한 영역을 후속 Tool이 사용할 수 있는 별도 맵.",
                 "Input: a height map and an ROI. Result: a separate map restricted to the authored region for later tools."),
             ["height-difference-edge"] = (
                 "ThreeD.Tool.Description.HeightDifferenceEdge",
@@ -116,7 +116,7 @@ internal static class ToolWorkbenchToolCatalog
                 "Input: a Published EdgePointSet. Result: a 3D line fitted to the accepted points with fit evidence."),
             ["physical-edge-gap-flush"] = (
                 "ThreeD.Tool.Description.PhysicalEdgeGapFlush",
-                "입력: 순서가 정해진 두 선과 두 에지 점 집합. 결과: 부호가 있는 간격·단차와 유효성/허용값 정보.",
+                "입력: 순서가 정해진 두 선과 두 에지 점 집합. 결과: 부호가 있는 간격·단차, 측정 가능 여부와 허용값.",
                 "Input: two ordered lines and two matching EdgePointSets. Result: signed gap/flush with validity and tolerance information."),
             ["line-intersection"] = (
                 "ThreeD.Tool.Description.LineIntersection",
@@ -132,11 +132,11 @@ internal static class ToolWorkbenchToolCatalog
                 "Input: four Published correspondence pairs. Result: an XYZ transform and residual information; points are not moved by this step."),
             ["xyz-affine-apply"] = (
                 "ThreeD.Tool.Description.XyzAffineApply",
-                "입력: 검증된 원본 C3D와 적용된 XYZ 변환. 결과: 행·열 위치를 유지한 변환 점 집합이며 재격자화나 측정은 하지 않습니다.",
+                "XYZ 변환 적용 · 원본 행·열 유지 · Regrid 별도",
                 "Input: verified raw C3D and a Published XYZ transform. Result: a transformed point set with row/column locators preserved; it does not re-grid or measure."),
             ["re-grid-height-map"] = (
                 "ThreeD.Tool.Description.RegridHeightMap",
-                "입력: 적용된 변환 점 집합과 명시한 참조 격자. 결과: 참조 격자의 높이 맵이며 범위 밖 점과 결측은 그대로 판정합니다.",
+                "변환 결과를 기준 Grid에 투영 · 범위 밖과 빈 셀 제외",
                 "Input: a Published transformed point set and an authored reference grid. Result: a height map on that grid with out-of-bounds points and missing cells reported by the contract."),
             ["surface-match"] = (
                 "ThreeD.Tool.Description.SurfaceMatch",

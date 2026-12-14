@@ -11,7 +11,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $repoRoot
 $project = Join-Path $repoRoot 'src/OpenVisionLab.ThreeDStudio/OpenVisionLab.ThreeDStudio.csproj'
 $solution = Join-Path $repoRoot 'OpenVisionLab.ThreeDStudio.slnx'
-$artifactRoot = [System.IO.Path]::GetFullPath((Join-Path $repoRoot $ArtifactDirectory))
+$artifactRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactDirectory)
 New-Item -ItemType Directory -Force -Path $artifactRoot | Out-Null
 
 if (-not $SkipBuild) {

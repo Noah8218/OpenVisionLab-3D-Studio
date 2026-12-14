@@ -75,6 +75,7 @@
                     <StackPanel>
                         <TextBlock FontSize="12"
                                    FontWeight="Normal"
+                                   ToolTip="{Binding Localization.SourceQualityHint}"
                                    Text="{Binding Localization.SourceQualityGridDiagnostics}" />
                         <TextBlock Margin="0,3,0,0"
                                    FontSize="12"
@@ -183,33 +184,11 @@
                         CornerRadius="4"
                         AutomationProperties.AutomationId="SourceAcquisitionProvenanceEditor">
                     <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock MinWidth="0"
-                                       FontSize="12"
-                                       FontWeight="Normal"
-                                       Text="{Binding Localization.SourceAcquisitionProvenanceTitle}"
-                                       TextWrapping="Wrap" />
-                            <TextBlock Grid.Column="1"
-                                       Margin="8,0,0,0"
-                                       FontSize="12"
-                                       FontWeight="Normal"
-                                       Text="{Binding SelectedAcquisitionStateOption.Label}">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="{DynamicResource ThreeD.MutedTextBrush}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsAcquisitionStateAvailable}" Value="True">
-                                                <Setter Property="Foreground" Value="{DynamicResource ThreeD.PassBrush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </Grid>
+                        <TextBlock MinWidth="0"
+                                   FontSize="12"
+                                   FontWeight="Normal"
+                                   Text="{Binding Localization.SourceAcquisitionProvenanceTitle}"
+                                   TextWrapping="Wrap" />
                         <TextBlock Margin="0,7,0,2"
                                    FontSize="12"
                                    Foreground="{DynamicResource ThreeD.MutedTextBrush}"
@@ -236,21 +215,22 @@
                         <TextBlock Margin="0,7,0,2"
                                    FontSize="12"
                                    Foreground="{DynamicResource ThreeD.MutedTextBrush}"
-                                   Text="{Binding Localization.SourceAcquisitionLimitations}" />
+                                   Text="{Binding Localization.SourceAcquisitionLimitationsHint}" />
                         <TextBox MinHeight="50"
                                  MaxLength="2000"
                                  Padding="6,4"
                                  AcceptsReturn="True"
                                  TextAlignment="Left"
+                                 ToolTip="{Binding Localization.SourceAcquisitionLimitationDetails}"
                                  Text="{Binding AcquisitionLimitationNotesDraft, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                  TextWrapping="Wrap"
                                  VerticalScrollBarVisibility="Auto"
                                   AutomationProperties.AutomationId="SourceAcquisitionLimitations"
-                                  AutomationProperties.Name="{Binding Localization.SourceAcquisitionLimitations}" />
+                                  AutomationProperties.Name="{Binding Localization.SourceAcquisitionLimitationsHint}" />
                         <TextBlock Margin="0,7,0,1"
                                    FontSize="12"
                                    Foreground="{DynamicResource ThreeD.MutedTextBrush}"
-                                   Text="{Binding Localization.SourceAcquisitionLimitationsHint}"
+                                   Text="{Binding Localization.SourceAcquisitionLimitations}"
                                    TextWrapping="Wrap" />
                         <WrapPanel Margin="0,1,0,0"
                                     AutomationProperties.AutomationId="SourceAcquisitionLimitationFlags">
@@ -463,7 +443,7 @@
                             Visibility="{Binding HasReport, Converter={StaticResource BoolToVisibilityConverter}}">
                     <TextBlock FontSize="12"
                                FontWeight="Normal"
-                               Text="{views:ThreeDText Key=ThreeD.SourceQuality.GridCoverage, Korean='그리드 및 유효성', English='Grid &amp; coverage'}" />
+                               Text="{views:ThreeDText Key=ThreeD.SourceQuality.GridCoverage, Korean='Grid 및 셀 수', English='Grid &amp; coverage'}" />
                     <Grid Margin="0,6,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -477,7 +457,7 @@
                             <StackPanel>
                                 <TextBlock FontSize="12"
                                            Foreground="{DynamicResource ThreeD.MutedTextBrush}"
-                                           Text="{views:ThreeDText Key=ThreeD.SourceQuality.Grid, Korean='원본 그리드', English='Native grid'}" />
+                                           Text="{views:ThreeDText Key=ThreeD.SourceQuality.Grid, Korean='원본 Grid', English='Native grid'}" />
                                 <TextBlock Margin="0,2,0,0"
                                            FontSize="12"
                                            FontWeight="Normal"
@@ -493,7 +473,7 @@
                             <StackPanel>
                                 <TextBlock FontSize="12"
                                            Foreground="{DynamicResource ThreeD.MutedTextBrush}"
-                                           Text="{views:ThreeDText Key=ThreeD.SourceQuality.Valid, Korean='유효 셀', English='Valid cells'}" />
+                                           Text="{views:ThreeDText Key=ThreeD.SourceQuality.Valid, Korean='값이 있는 셀', English='Valid cells'}" />
                                 <TextBlock Margin="0,2,0,0"
                                            FontSize="12"
                                            FontWeight="Normal"

@@ -753,7 +753,7 @@ internal static class ToolWorkbenchArtifactNavigatorEventCoordinatorVerification
                         && englishDatumArtifact.Detail.Contains("P2V 0.2 raw-height", StringComparison.Ordinal)
                         && koreanDatumArtifact.Detail.Contains("P2V 0.2 원시 높이", StringComparison.Ordinal)
                         && englishDatumArtifact.Detail.Contains("4 samples", StringComparison.Ordinal)
-                        && koreanDatumArtifact.Detail.Contains("유효 샘플 4개", StringComparison.Ordinal)
+                        && koreanDatumArtifact.Detail.Contains("사용 샘플 4개", StringComparison.Ordinal)
                         && englishDatumArtifact.Detail != koreanDatumArtifact.Detail
                         && englishDatumArtifact.Id == koreanDatumArtifact.Id
                         && englishDatumArtifact.ContentSha256 == koreanDatumArtifact.ContentSha256
@@ -1088,7 +1088,7 @@ internal static class ToolWorkbenchArtifactNavigatorEventCoordinatorVerification
                     Check(
                         "xyz-affine-apply detail localizes transformed/missing labels while preserving A3 wording, output identity, affine source, state, and node kind",
                         englishAffineApplyArtifact.Detail.Contains("2 finite transformed points | 2 missing source cells | A3 re-grid excluded", StringComparison.Ordinal)
-                        && koreanAffineApplyArtifact.Detail.Contains("변환 유효 점 2개 | 원본 누락 셀 2개 | A3 재격자화 제외", StringComparison.Ordinal)
+                        && koreanAffineApplyArtifact.Detail.Contains("변환한 점 2개 | 원본 누락 셀 2개 | A3 재격자화 제외", StringComparison.Ordinal)
                         && englishAffineApplyArtifact.Detail != koreanAffineApplyArtifact.Detail
                         && englishAffineApplyArtifact.Id == koreanAffineApplyArtifact.Id
                         && englishAffineApplyArtifact.ContentSha256 == koreanAffineApplyArtifact.ContentSha256
@@ -1326,7 +1326,7 @@ internal static class ToolWorkbenchArtifactNavigatorEventCoordinatorVerification
                     Check(
                         "declared artifact fallback localizes while preserving output identity and state",
                         englishDeclaredDetail == "Typed output 'derived.quality-delta' is declared, but has no current Preview or Published evidence."
-                        && koreanDeclaredDetail == "출력 'derived.quality-delta'이(가) 아직 생성되지 않았습니다."
+                        && koreanDeclaredDetail == "출력 'derived.quality-delta' · 미생성"
                         && englishDeclaredDetail != koreanDeclaredDetail
                         && englishDeclaredArtifact.Id == koreanDeclaredArtifact.Id
                         && englishDeclaredArtifact.State == "Declared"
@@ -1362,7 +1362,7 @@ internal static class ToolWorkbenchArtifactNavigatorEventCoordinatorVerification
                     Check(
                         "disabled artifact detail localizes while preserving policy state and step identity",
                         englishDisabledDetail == "Step 'step.disabled-output' output is disabled. Preview and Run do not produce this result or its review information."
-                        && koreanDisabledDetail == "단계 'step.disabled-output'의 결과 표시가 꺼져 있습니다. 미리보기와 검사에서 이 결과나 검토 정보를 만들지 않습니다."
+                        && koreanDisabledDetail == "단계 'step.disabled-output' 출력 꺼짐 · 미리보기·검사 시 결과와 검토 정보 미생성"
                         && englishDisabledDetail != koreanDisabledDetail
                         && englishDisabledArtifact.Id == koreanDisabledArtifact.Id
                         && englishDisabledArtifact.State == "Disabled"
@@ -1499,13 +1499,13 @@ internal static class ToolWorkbenchArtifactNavigatorEventCoordinatorVerification
                         && englishRoiCropArtifact.Detail.Contains("source origin (0, 0)", StringComparison.Ordinal)
                         && koreanRoiCropArtifact.Detail.Contains("원본 위치 (0, 0)", StringComparison.Ordinal)
                         && englishRoiCropArtifact.Detail.Contains("valid 4", StringComparison.Ordinal)
-                        && koreanRoiCropArtifact.Detail.Contains("유효 4개", StringComparison.Ordinal)
+                        && koreanRoiCropArtifact.Detail.Contains("값 있음 4개", StringComparison.Ordinal)
                         && englishRoiCropArtifact.Detail.Contains("missing 0", StringComparison.Ordinal)
                         && koreanRoiCropArtifact.Detail.Contains("누락 0개", StringComparison.Ordinal)
                         && englishRoiCropArtifact.Detail.Contains("source identity retained", StringComparison.Ordinal)
                         && koreanRoiCropArtifact.Detail.Contains("원본 ID 유지", StringComparison.Ordinal)
                         && englishRoiCropArtifact.Detail.Contains("Quality delta unavailable", StringComparison.Ordinal)
-                        && koreanRoiCropArtifact.Detail.Contains("품질 변화 정보 없음", StringComparison.Ordinal)
+                        && koreanRoiCropArtifact.Detail.Contains("비교 데이터 없음", StringComparison.Ordinal)
                         && englishRoiCropArtifact.Detail != koreanRoiCropArtifact.Detail
                         && englishRoiCropArtifact.Id == koreanRoiCropArtifact.Id
                         && englishRoiCropArtifact.ContentSha256 == koreanRoiCropArtifact.ContentSha256
@@ -1629,15 +1629,15 @@ internal static class ToolWorkbenchArtifactNavigatorEventCoordinatorVerification
                     Check(
                         "domain-mask detail localizes while preserving reduction evidence, output identity, grid, valid/missing counts, and source quality",
                         englishDomainMaskArtifact.Detail.Contains("Limited to valid region", StringComparison.Ordinal)
-                        && koreanDomainMaskArtifact.Detail.Contains("유효 영역으로 제한", StringComparison.Ordinal)
+                        && koreanDomainMaskArtifact.Detail.Contains("마스크 영역으로 제한", StringComparison.Ordinal)
                         && englishDomainMaskArtifact.Detail.Contains("valid 4", StringComparison.Ordinal)
-                        && koreanDomainMaskArtifact.Detail.Contains("유효 4개", StringComparison.Ordinal)
+                        && koreanDomainMaskArtifact.Detail.Contains("값 있음 4개", StringComparison.Ordinal)
                         && englishDomainMaskArtifact.Detail.Contains("missing 0", StringComparison.Ordinal)
                         && koreanDomainMaskArtifact.Detail.Contains("누락 0개", StringComparison.Ordinal)
                         && englishDomainMaskArtifact.Detail.Contains("source identity retained", StringComparison.Ordinal)
                         && koreanDomainMaskArtifact.Detail.Contains("원본 ID 유지", StringComparison.Ordinal)
                         && englishDomainMaskArtifact.Detail.Contains("Quality delta unavailable", StringComparison.Ordinal)
-                        && koreanDomainMaskArtifact.Detail.Contains("품질 변화 정보 없음", StringComparison.Ordinal)
+                        && koreanDomainMaskArtifact.Detail.Contains("비교 데이터 없음", StringComparison.Ordinal)
                         && englishDomainMaskArtifact.Detail != koreanDomainMaskArtifact.Detail
                         && englishDomainMaskArtifact.Id == koreanDomainMaskArtifact.Id
                         && englishDomainMaskArtifact.ContentSha256 == koreanDomainMaskArtifact.ContentSha256
@@ -1937,7 +1937,7 @@ internal static class ToolWorkbenchArtifactNavigatorEventCoordinatorVerification
                         && englishRemoveOutlierArtifact.Detail.Contains("source identity retained", StringComparison.Ordinal)
                         && koreanRemoveOutlierArtifact.Detail.Contains("원본 ID 유지", StringComparison.Ordinal)
                         && englishRemoveOutlierArtifact.Detail.Contains("Quality delta unavailable", StringComparison.Ordinal)
-                        && koreanRemoveOutlierArtifact.Detail.Contains("품질 변화 정보 없음", StringComparison.Ordinal)
+                        && koreanRemoveOutlierArtifact.Detail.Contains("비교 데이터 없음", StringComparison.Ordinal)
                         && englishRemoveOutlierArtifact.Detail != koreanRemoveOutlierArtifact.Detail
                         && englishRemoveOutlierArtifact.Id == koreanRemoveOutlierArtifact.Id
                         && englishRemoveOutlierArtifact.ContentSha256 == koreanRemoveOutlierArtifact.ContentSha256
@@ -2134,7 +2134,7 @@ internal static class ToolWorkbenchArtifactNavigatorEventCoordinatorVerification
                         && englishLevelSurfaceArtifact.Detail.Contains("source identity retained", StringComparison.Ordinal)
                         && koreanLevelSurfaceArtifact.Detail.Contains("원본 ID 유지", StringComparison.Ordinal)
                         && englishLevelSurfaceArtifact.Detail.Contains("Quality delta unavailable", StringComparison.Ordinal)
-                        && koreanLevelSurfaceArtifact.Detail.Contains("품질 변화 정보 없음", StringComparison.Ordinal)
+                        && koreanLevelSurfaceArtifact.Detail.Contains("비교 데이터 없음", StringComparison.Ordinal)
                         && englishLevelSurfaceArtifact.Detail != koreanLevelSurfaceArtifact.Detail
                         && englishLevelSurfaceArtifact.Id == koreanLevelSurfaceArtifact.Id
                         && englishLevelSurfaceArtifact.ContentSha256 == koreanLevelSurfaceArtifact.ContentSha256

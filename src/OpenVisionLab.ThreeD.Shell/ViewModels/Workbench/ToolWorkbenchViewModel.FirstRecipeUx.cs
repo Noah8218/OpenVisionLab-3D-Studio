@@ -122,7 +122,7 @@ public sealed partial class ToolWorkbenchViewModel
 
     public string LocalizedRecipePathSummary => string.IsNullOrWhiteSpace(RecipePath)
         ? Localization.NotSavedYet
-        : RecipePath;
+        : OperatorFileDisplayName.FromPath(RecipePath);
 
     public string SourceContractSummary => !IsSourceReadyForRecipe
         ? Localization.SourceContractUnavailable
@@ -132,27 +132,31 @@ public sealed partial class ToolWorkbenchViewModel
 
     public string LocalizedRecipeSaveBlocker => Localization.RecipeSaveBlockedCorrections;
 
+    public string RecipeValidationNotice => SourceSession.SourceIdentityErrors.Count > 0
+        ? string.Format(Localization.SourceCorrectionsFormat, SourceSession.SourceIdentityErrors.Count)
+        : RecipeSession.SourceBindingErrors.Count > 0
+            ? string.Format(Localization.StaleSelectionsFormat, RecipeSession.SourceBindingErrors.Count)
+            : RecipeSession.Validation.IsValid
+                ? RecipeSession.Validation.Warnings.Count == 0
+                    ? string.Empty
+                    : string.Format(Localization.ValidWarningsFormat, RecipeSession.Validation.Warnings.Count)
+                : RecipeSession.StorageValidation.IsValid
+                    ? string.Format(Localization.ExecutionRequirementsFormat, RecipeSession.Validation.Errors.Count)
+                    : string.Format(Localization.CorrectionsFormat, RecipeSession.StorageValidation.Errors.Count);
+
     public string LocalizedRecipeStateSummary
     {
         get
         {
-            var validationState = SourceSession.SourceIdentityErrors.Count > 0
-                ? string.Format(Localization.SourceCorrectionsFormat, SourceSession.SourceIdentityErrors.Count)
-                : RecipeSession.SourceBindingErrors.Count > 0
-                    ? string.Format(Localization.StaleSelectionsFormat, RecipeSession.SourceBindingErrors.Count)
-                    : RecipeSession.Validation.IsValid
-                        ? RecipeSession.Validation.Warnings.Count == 0
-                            ? Localization.Valid
-                            : string.Format(Localization.ValidWarningsFormat, RecipeSession.Validation.Warnings.Count)
-                        : RecipeSession.StorageValidation.IsValid
-                            ? string.Format(Localization.ExecutionRequirementsFormat, RecipeSession.Validation.Errors.Count)
-                            : string.Format(Localization.CorrectionsFormat, RecipeSession.StorageValidation.Errors.Count);
+            var validationState = RecipeValidationNotice;
             var saveState = IsDirty || IsValidationSetDefinitionDirty
                 ? Localization.Modified
                 : string.IsNullOrWhiteSpace(RecipePath)
                     ? Localization.Unsaved
                     : Localization.Saved;
-            return $"{Localization.Resolve("ThreeD.Recipe.StatusLabel", "레시피", "Recipe")}: {validationState} | {saveState}";
+            return validationState.Length == 0
+                ? saveState
+                : $"{Localization.Resolve("ThreeD.Recipe.StatusLabel", "레시피", "Recipe")}: {validationState} | {saveState}";
         }
     }
 

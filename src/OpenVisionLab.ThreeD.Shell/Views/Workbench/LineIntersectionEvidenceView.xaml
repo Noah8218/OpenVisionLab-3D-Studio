@@ -23,7 +23,7 @@
                 <TextBlock Style="{DynamicResource ThreeD.DockPanelTitleTextStyle}"
                            Text="{i18n:ThreeDText Key=ThreeD.Workbench.IntersectionEvidence.Title, Korean='교점 정보', English='Intersection Evidence'}" />
                 <TextBlock Style="{DynamicResource ThreeD.DockPanelCaptionTextStyle}"
-                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.IntersectionEvidence.Caption, Korean='적용된 선 입력과 현재 최근접 접근 결과입니다.', English='Applied line inputs and the current closest-approach result.'}" />
+                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.IntersectionEvidence.Caption, Korean='적용한 직선과 최근접 결과', English='Applied lines and closest approach'}" />
             </StackPanel>
             <Border Grid.Column="1"
                     Style="{DynamicResource ThreeD.DockPanelStatusCardStyle}"

@@ -160,14 +160,15 @@
             <Setter Property="Margin" Value="10,5" /><Setter Property="FontSize" Value="13" />
         </Style>
         <Style x:Key="InspectionOutputNumber" TargetType="TextBlock" BasedOn="{StaticResource InspectionSummaryCell}">
-            <Setter Property="TextAlignment" Value="Right" /><Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Malgun Gothic" /><Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+            <Setter Property="TextAlignment" Value="Center" /><Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Malgun Gothic" /><Setter Property="Typography.NumeralAlignment" Value="Tabular" />
         </Style>
         <Style x:Key="InspectionLimitNumber" TargetType="TextBlock" BasedOn="{StaticResource InspectionOutputNumber}"><Setter Property="Foreground" Value="{DynamicResource ThreeD.DataMutedTextBrush}" /></Style>
         <Style x:Key="InspectionOutputRow" TargetType="DataGridRow" BasedOn="{StaticResource ThreeD.CalibrationDataGridRowStyle}">
             <Setter Property="AutomationProperties.Name"><Setter.Value><MultiBinding StringFormat="{}{0}: {1}"><Binding Path="ToolName" /><Binding Path="OutputName" /></MultiBinding></Setter.Value></Setter>
         </Style>
         <Style x:Key="InspectionSummaryNumber" TargetType="TextBlock" BasedOn="{StaticResource InspectionSummaryCell}">
-            <Setter Property="TextAlignment" Value="Right" /><Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Malgun Gothic" /><Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+            <Setter Property="TextAlignment" Value="Center" /><Setter Property="Margin" Value="4,5" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Malgun Gothic" /><Setter Property="Typography.NumeralAlignment" Value="Tabular" />
         </Style>
         <Style x:Key="InspectionSummaryPass" TargetType="TextBlock" BasedOn="{StaticResource InspectionSummaryNumber}"><Setter Property="Foreground" Value="{DynamicResource ThreeD.PassBrush}" /><Style.Triggers><DataTrigger Binding="{Binding PassCount}" Value="0"><Setter Property="Foreground" Value="{DynamicResource ThreeD.DataMutedTextBrush}" /></DataTrigger></Style.Triggers></Style>
         <Style x:Key="InspectionSummaryFail" TargetType="TextBlock" BasedOn="{StaticResource InspectionSummaryNumber}"><Setter Property="Foreground" Value="{DynamicResource ThreeD.FailBrush}" /><Style.Triggers><DataTrigger Binding="{Binding FailCount}" Value="0"><Setter Property="Foreground" Value="{DynamicResource ThreeD.DataMutedTextBrush}" /></DataTrigger></Style.Triggers></Style>
@@ -176,6 +177,23 @@
             <Setter Property="Padding" Value="10,5" /><Setter Property="FontSize" Value="12" /><Setter Property="FontWeight" Value="Medium" />
             <Setter Property="Background" Value="{DynamicResource ThreeD.InspectionSummarySurfaceBrush}" /><Setter Property="Foreground" Value="{DynamicResource ThreeD.SecondaryTextBrush}" />
             <Setter Property="ContentTemplate"><Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" VerticalAlignment="Center" /></DataTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="OverallSummaryRow" TargetType="DataGridRow" BasedOn="{StaticResource ThreeD.CalibrationDataGridRowStyle}">
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource ThreeD.InfoSurfaceBrush}" />
+                    <Setter Property="BorderThickness" Value="0" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="InspectionCenteredHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource InspectionSummaryHeader}">
+            <Setter Property="Padding" Value="4,5" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="InspectionGridCell" TargetType="DataGridCell" BasedOn="{StaticResource ThreeD.CalibrationDataGridCellStyle}">
+            <Setter Property="Padding" Value="0,2" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
         <Style x:Key="InspectionResultStatusPill" TargetType="Border">
             <Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="5,3" /><Setter Property="CornerRadius" Value="0" />
@@ -239,7 +257,7 @@
             </TabControl.Template>
             <TabItem Header="{views:ThreeDText Key=ThreeD.Inspection.FileResults, Korean='파일 결과', English='File results'}" AutomationProperties.AutomationId="InspectionFileResultsTab">
                 <Grid AutomationProperties.AutomationId="InspectionSelectedDetails">
-                    <DataGrid Style="{StaticResource InspectionResultGrid}" MinRowHeight="35" FontSize="13" ColumnHeaderHeight="NaN" ColumnHeaderStyle="{StaticResource InspectionSummaryHeader}" RowStyle="{StaticResource InspectionOutputRow}" RowDetailsVisibilityMode="VisibleWhenSelected" SelectionMode="Single" SelectionUnit="FullRow" ItemsSource="{Binding VisibleOutputResults}" SelectedItem="{Binding SelectedOutputResult, Mode=TwoWay}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Inspection.StepResults, Korean='선택 파일의 단계 결과', English='Selected input step results'}" AutomationProperties.AutomationId="InspectionStepResults">
+                    <DataGrid Style="{StaticResource InspectionResultGrid}" MinRowHeight="35" FontSize="13" ColumnHeaderHeight="NaN" ColumnHeaderStyle="{StaticResource InspectionSummaryHeader}" CellStyle="{StaticResource InspectionGridCell}" RowStyle="{StaticResource InspectionOutputRow}" RowDetailsVisibilityMode="VisibleWhenSelected" SelectionMode="Single" SelectionUnit="FullRow" ItemsSource="{Binding VisibleOutputResults}" SelectedItem="{Binding SelectedOutputResult, Mode=TwoWay}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Inspection.StepResults, Korean='선택 파일의 단계 결과', English='Selected input step results'}" AutomationProperties.AutomationId="InspectionStepResults">
                         <DataGrid.RowDetailsTemplate>
                             <DataTemplate>
                                 <Border Width="{Binding ViewportWidth, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Padding="8,3" Loaded="OnSummaryDetailsLayoutChanged" SizeChanged="OnSummaryDetailsLayoutChanged">
@@ -252,10 +270,6 @@
                                             <TextBlock Text="{Binding Step.Limits, Converter={StaticResource MeasurementNumberTextConverter}}" TextWrapping="Wrap" />
                                             <TextBlock Text="{Binding DisplayMessage}" TextWrapping="Wrap" />
                                             <TextBlock Text="{Binding Step.Metrics, Converter={StaticResource MeasurementNumberTextConverter}}" TextWrapping="Wrap" />
-                                            <TextBlock Text="{Binding Step.Overlays}" TextWrapping="Wrap" />
-                                            <TextBlock Text="{Binding Step.StepId, StringFormat=Step: {0}}" TextWrapping="Wrap" />
-                                            <TextBlock Text="{Binding Step.OutputEntityId, StringFormat=Output: {0}}" TextWrapping="Wrap" />
-                                            <TextBlock Text="{Binding Step.OutputSha256}" TextWrapping="Wrap" />
                                             <TextBlock Text="{Binding Step.DurationMilliseconds, StringFormat={}{0:0.##} ms}" />
                                         </StackPanel>
                                     </Expander>
@@ -263,13 +277,13 @@
                             </DataTemplate>
                         </DataGrid.RowDetailsTemplate>
                         <DataGrid.Columns>
-                            <DataGridTextColumn Width="46" MinWidth="46" Header="#" Binding="{Binding OrderLabel}" ElementStyle="{StaticResource InspectionResultCell}" />
-                            <DataGridTextColumn Width="1.4*" MinWidth="128" Header="{views:ThreeDText Key=ThreeD.Inspection.Tool, Korean='도구', English='Tool'}" Binding="{Binding ToolLabel}" ElementStyle="{StaticResource InspectionSummaryCell}" />
+                            <DataGridTextColumn Width="46" MinWidth="46" HeaderStyle="{StaticResource InspectionCenteredHeader}" Header="#" Binding="{Binding OrderLabel}" ElementStyle="{StaticResource InspectionOutputNumber}" />
+                            <DataGridTextColumn Width="1.4*" MinWidth="128" Header="{views:ThreeDText Key=ThreeD.Inspection.Tool, Korean='Tool', English='Tool'}" Binding="{Binding ToolLabel}" ElementStyle="{StaticResource InspectionSummaryCell}" />
                             <DataGridTextColumn Width="1.1*" MinWidth="110" Header="{views:ThreeDText Key=ThreeD.Inspection.Output, Korean='출력', English='Output'}" Binding="{Binding OutputName}" ElementStyle="{StaticResource InspectionSummaryCell}" />
-                            <DataGridTextColumn Width="1.4*" MinWidth="224" Header="{views:ThreeDText Key=ThreeD.Inspection.Value, Korean='값', English='Value'}" Binding="{Binding ValueWithUnit, Converter={StaticResource MeasurementNumberTextConverter}}" ElementStyle="{StaticResource InspectionOutputNumber}" />
-                            <DataGridTextColumn Width="1.4*" MinWidth="144" Header="{views:ThreeDText Key=ThreeD.Inspection.AllowableRange, Korean='허용 범위', English='Allowable range'}" Binding="{Binding DisplayLimits, Converter={StaticResource MeasurementNumberTextConverter}}" ElementStyle="{StaticResource InspectionLimitNumber}" />
-                            <DataGridTemplateColumn Width="70" MinWidth="70" Header="{views:ThreeDText Key=ThreeD.Inspection.Margin, Korean='여유', English='Margin'}"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Style="{StaticResource InspectionResultCell}" Text="—" /></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                            <DataGridTemplateColumn Width="72" MinWidth="72" Header="{views:ThreeDText Key=ThreeD.Inspection.Verdict, Korean='판정', English='Verdict'}"><DataGridTemplateColumn.CellTemplate><DataTemplate><Border Style="{StaticResource InspectionResultStatusPill}"><TextBlock FontSize="12" FontWeight="Normal" TextWrapping="Wrap" Text="{Binding StatusLabel}" /></Border></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                            <DataGridTextColumn Width="1.4*" MinWidth="224" HeaderStyle="{StaticResource InspectionCenteredHeader}" Header="{views:ThreeDText Key=ThreeD.Inspection.Value, Korean='값', English='Value'}" Binding="{Binding ValueWithUnit, Converter={StaticResource MeasurementNumberTextConverter}}" ElementStyle="{StaticResource InspectionOutputNumber}" />
+                            <DataGridTextColumn Width="1.4*" MinWidth="144" HeaderStyle="{StaticResource InspectionCenteredHeader}" Header="{views:ThreeDText Key=ThreeD.Inspection.AllowableRange, Korean='허용 범위', English='Allowable range'}" Binding="{Binding DisplayLimits, Converter={StaticResource MeasurementNumberTextConverter}}" ElementStyle="{StaticResource InspectionLimitNumber}" />
+                            <DataGridTemplateColumn Width="70" MinWidth="70" HeaderStyle="{StaticResource InspectionCenteredHeader}" Header="{views:ThreeDText Key=ThreeD.Inspection.Margin, Korean='여유', English='Margin'}"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Style="{StaticResource InspectionResultCell}" Text="—" TextAlignment="Center" /></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                            <DataGridTemplateColumn Width="72" MinWidth="72" HeaderStyle="{StaticResource InspectionCenteredHeader}" Header="{views:ThreeDText Key=ThreeD.Inspection.Verdict, Korean='판정', English='Verdict'}"><DataGridTemplateColumn.CellTemplate><DataTemplate><Border Style="{StaticResource InspectionResultStatusPill}"><TextBlock FontSize="12" FontWeight="Normal" TextWrapping="Wrap" Text="{Binding StatusLabel}" TextAlignment="Center" /></Border></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
                             <DataGridTextColumn Width="1.6*" MinWidth="150" Header="{views:ThreeDText Key=ThreeD.Inspection.Cause, Korean='원인', English='Cause'}" Binding="{Binding CauseLabel}" ElementStyle="{StaticResource InspectionSummaryCell}" />
                         </DataGrid.Columns>
                     </DataGrid>
@@ -282,20 +296,20 @@
             <TabItem Header="{views:ThreeDText Key=ThreeD.Inspection.AllSummary, Korean='전체 요약', English='Overall summary'}" AutomationProperties.AutomationId="InspectionSummaryTab">
                 <Grid>
                     <DataGrid Style="{StaticResource InspectionResultGrid}" ItemsSource="{Binding MeasurementSummaries}" AutomationProperties.AutomationId="InspectionMeasurementSummaries"
-                              ColumnHeaderStyle="{StaticResource InspectionSummaryHeader}" ColumnHeaderHeight="NaN" MinRowHeight="35" FontSize="13" RowDetailsVisibilityMode="VisibleWhenSelected" SelectionMode="Single">
+                              ColumnHeaderStyle="{StaticResource InspectionSummaryHeader}" CellStyle="{StaticResource InspectionGridCell}"
+                              RowStyle="{StaticResource OverallSummaryRow}"
+                              ColumnHeaderHeight="NaN" MinRowHeight="35" FontSize="13" RowDetailsVisibilityMode="VisibleWhenSelected" SelectionMode="Single">
                         <DataGrid.RowDetailsTemplate>
                             <DataTemplate>
                                 <Border Width="{Binding ViewportWidth, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Padding="10,3" Loaded="OnSummaryDetailsLayoutChanged" SizeChanged="OnSummaryDetailsLayoutChanged">
                                     <Expander Header="{views:ThreeDText Key=ThreeD.Inspection.DistributionDetails, Korean='파일별 값·저장 조건', English='Values by file and saved settings'}" AutomationProperties.AutomationId="InspectionSummaryDetails">
                                         <StackPanel>
-                                            <TextBlock Text="{Binding SettingsIdentity}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" AutomationProperties.AutomationId="InspectionSummarySettings" />
-                                            <TextBlock Text="{Binding StepId}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
-                                            <TextBlock Text="{Binding Kind}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
+                                            <TextBlock Text="{Binding DisplayCondition}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" AutomationProperties.AutomationId="InspectionSummarySettings" />
                                             <ItemsControl ItemsSource="{Binding Points}" AutomationProperties.AutomationId="InspectionSummaryFileValues">
                                                 <ItemsControl.ItemTemplate><DataTemplate>
                                                     <Grid Margin="0,3">
                                                         <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="70" /></Grid.ColumnDefinitions>
-                                                        <StackPanel><TextBlock Text="{Binding FileName}" TextWrapping="Wrap" /><TextBlock Text="{Binding SourcePath}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" /><TextBlock Text="{Binding RunId}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" /></StackPanel>
+                                                        <StackPanel><TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SourcePath}" AutomationProperties.HelpText="{Binding SourcePath}" /><TextBlock Text="{Binding RecordedAtText}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" /></StackPanel>
                                                         <StackPanel Grid.Column="1" Margin="8,0"><TextBlock Text="{Binding ValueText}" TextWrapping="Wrap" FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Typography.NumeralAlignment="Tabular" /><TextBlock Text="{Binding Unit}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" /></StackPanel>
                                                         <TextBlock Grid.Column="2" Text="{Binding RangeText}" TextWrapping="Wrap" Margin="8,0" />
                                                         <TextBlock Grid.Column="3" Text="{Binding StatusLabel}" TextWrapping="Wrap" />
@@ -308,22 +322,22 @@
                             </DataTemplate>
                         </DataGrid.RowDetailsTemplate>
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Width="1.2*" MinWidth="112" Header="{views:ThreeDText Key=ThreeD.Inspection.Tool, Korean='도구', English='Tool'}">
-                                <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel Margin="10,5"><TextBlock Text="{Binding ToolName}" TextWrapping="Wrap" /><TextBlock Text="{Binding SettingsLabel}" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Visibility="{Binding HasMultipleSettings, Converter={StaticResource BooleanToVisibilityConverter}}" /></StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
+                            <DataGridTemplateColumn Width="1.2*" MinWidth="112" Header="{views:ThreeDText Key=ThreeD.Inspection.Tool, Korean='Tool', English='Tool'}">
+                                <DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel Margin="10,5"><TextBlock Text="{Binding ToolName}" TextWrapping="Wrap" /><TextBlock Text="{Binding DisplayCondition}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Visibility="{Binding ShowSettingsLabel, Converter={StaticResource BooleanToVisibilityConverter}}" /></StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTextColumn Width="1.1*" MinWidth="110" Header="{views:ThreeDText Key=ThreeD.Inspection.Output, Korean='출력', English='Output'}" Binding="{Binding OutputLabel}" ElementStyle="{StaticResource InspectionSummaryCell}" />
-                            <DataGridTextColumn Width="44" MinWidth="44" Header="OK" Binding="{Binding PassCount}" ElementStyle="{StaticResource InspectionSummaryPass}" />
-                            <DataGridTextColumn Width="44" MinWidth="44" Header="NG" Binding="{Binding FailCount}" ElementStyle="{StaticResource InspectionSummaryFail}" />
-                            <DataGridTextColumn Width="58" MinWidth="58" Header="{views:ThreeDText Key=ThreeD.Inspection.Error, Korean='오류', English='Error'}" Binding="{Binding ErrorCount}" ElementStyle="{StaticResource InspectionSummaryError}" />
-                            <DataGridTextColumn Width="*" MinWidth="88" Header="{views:ThreeDText Key=ThreeD.Inspection.Minimum, Korean='최소', English='Minimum'}" Binding="{Binding Minimum, StringFormat=0.##, TargetNullValue=—}" ElementStyle="{StaticResource InspectionSummaryNumber}" />
-                            <DataGridTextColumn Width="*" MinWidth="88" Header="{views:ThreeDText Key=ThreeD.Inspection.Mean, Korean='평균', English='Mean'}" Binding="{Binding Mean, StringFormat=0.##, TargetNullValue=—}" ElementStyle="{StaticResource InspectionSummaryNumber}" />
-                            <DataGridTextColumn Width="*" MinWidth="88" Header="{views:ThreeDText Key=ThreeD.Inspection.Maximum, Korean='최대', English='Maximum'}" Binding="{Binding Maximum, StringFormat=0.##, TargetNullValue=—}" ElementStyle="{StaticResource InspectionSummaryNumber}" />
+                            <DataGridTextColumn Width="44" MinWidth="44" HeaderStyle="{StaticResource InspectionCenteredHeader}" Header="OK" Binding="{Binding PassCount}" ElementStyle="{StaticResource InspectionSummaryPass}" />
+                            <DataGridTextColumn Width="44" MinWidth="44" HeaderStyle="{StaticResource InspectionCenteredHeader}" Header="NG" Binding="{Binding FailCount}" ElementStyle="{StaticResource InspectionSummaryFail}" />
+                            <DataGridTextColumn Width="58" MinWidth="58" HeaderStyle="{StaticResource InspectionCenteredHeader}" Header="{views:ThreeDText Key=ThreeD.Inspection.Error, Korean='오류', English='Error'}" Binding="{Binding ErrorCount}" ElementStyle="{StaticResource InspectionSummaryError}" />
+                            <DataGridTextColumn Width="*" MinWidth="88" HeaderStyle="{StaticResource InspectionCenteredHeader}" Header="{views:ThreeDText Key=ThreeD.Inspection.Minimum, Korean='최소', English='Minimum'}" Binding="{Binding Minimum, StringFormat=0.##, TargetNullValue=—}" ElementStyle="{StaticResource InspectionSummaryNumber}" />
+                            <DataGridTextColumn Width="*" MinWidth="88" HeaderStyle="{StaticResource InspectionCenteredHeader}" Header="{views:ThreeDText Key=ThreeD.Inspection.Mean, Korean='평균', English='Mean'}" Binding="{Binding Mean, StringFormat=0.##, TargetNullValue=—}" ElementStyle="{StaticResource InspectionSummaryNumber}" />
+                            <DataGridTextColumn Width="*" MinWidth="88" HeaderStyle="{StaticResource InspectionCenteredHeader}" Header="{views:ThreeDText Key=ThreeD.Inspection.Maximum, Korean='최대', English='Maximum'}" Binding="{Binding Maximum, StringFormat=0.##, TargetNullValue=—}" ElementStyle="{StaticResource InspectionSummaryNumber}" />
                             <DataGridTemplateColumn Width="220" MinWidth="220" Header="{views:ThreeDText Key=ThreeD.Inspection.FileValueRange, Korean='파일별 값 · 허용 범위', English='Values by file · Allowable range'}">
                                 <DataGridTemplateColumn.CellTemplate><DataTemplate><Grid Margin="10,5"><Grid.ColumnDefinitions><ColumnDefinition Width="180" /><ColumnDefinition Width="20" /></Grid.ColumnDefinitions><workbench:InspectionSummaryPlot Width="180" Height="24" HorizontalAlignment="Left" Summary="{Binding}" AutomationProperties.AutomationId="InspectionSummaryPlot" AutomationProperties.Name="{Binding OutputLabel}" AutomationProperties.HelpText="{Binding RangeText}" /><TextBlock Grid.Column="1" Text="—" Margin="4,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" AutomationProperties.AutomationId="InspectionSummaryMissingRange"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding RangeText}" Value="—"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Grid></DataTemplate></DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
-                    <TextBlock Margin="12,46,12,0" VerticalAlignment="Top" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" TextWrapping="Wrap" Text="{views:ThreeDText Key=ThreeD.Inspection.NoSummary, Korean='아직 검사 기록이 없습니다.', English='No inspection records yet.'}" AutomationProperties.AutomationId="InspectionSummaryEmpty">
+                    <TextBlock Margin="12,46,12,0" VerticalAlignment="Top" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" TextWrapping="Wrap" Text="{views:ThreeDText Key=ThreeD.Inspection.NoSummary, Korean='검사 기록 없음', English='No inspection records'}" AutomationProperties.AutomationId="InspectionSummaryEmpty">
                         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding MeasurementSummaries.Count}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                     </TextBlock>
                 </Grid>
@@ -331,20 +345,34 @@
             <TabItem Header="{views:ThreeDText Key=ThreeD.Inspection.RecordExport, Korean='기록·내보내기', English='Records and export'}" AutomationProperties.AutomationId="InspectionRecordTab">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.AutomationId="InspectionRecordScroll">
                     <StackPanel Margin="10,6">
-                        <TextBlock FontWeight="SemiBold" Text="{Binding SelectedSample.FileName}" TextWrapping="Wrap" />
-                        <TextBlock Margin="0,3,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" TextWrapping="Wrap" Text="{Binding SelectedSample.SourcePath}" AutomationProperties.AutomationId="InspectionRecordInputPath" />
+                        <TextBlock FontWeight="SemiBold" Text="{Binding SelectedSample.FileName}" TextWrapping="Wrap"
+                                   ToolTip="{Binding SelectedSample.SourcePath}"
+                                   AutomationProperties.HelpText="{Binding SelectedSample.SourcePath}"
+                                   AutomationProperties.AutomationId="InspectionRecordInputPath" />
                         <TextBlock Margin="0,3,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" TextWrapping="Wrap" Text="{Binding SelectedSample.Message}" AutomationProperties.AutomationId="InspectionRecordMessage" />
                         <WrapPanel Margin="0,4,0,0">
-                            <TextBlock Margin="0,0,8,0" Text="{Binding SelectedSample.RunId}" />
                             <TextBlock Margin="0,0,8,0" Text="{Binding SelectedSample.RecordedAtText}" />
-                            <TextBlock Text="{Binding SelectedSample.RecipeRevision}" />
                         </WrapPanel>
-                        <TextBlock Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap" Text="{Binding SelectedSample.InputSha256}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Inspection.InputIdentity, Korean='검사 입력 콘텐츠 식별값', English='Inspection input content identity'}" AutomationProperties.AutomationId="InspectionRecordInputIdentity" />
-                        <TextBlock Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap" Text="{Binding SelectedSample.RecipeSha256}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Inspection.RecipeIdentity, Korean='검사 레시피 콘텐츠 식별값', English='Inspection recipe content identity'}" />
                         <WrapPanel Margin="0,6,0,0">
                             <Button Padding="8,4" Margin="0,0,6,3" Content="{views:ThreeDText Key=ThreeD.Inspection.OpenRunRecord, Korean='현재 기록 열기', English='Open current record'}" Command="{Binding OpenRunRecordCommand}" AutomationProperties.AutomationId="InspectionOpenRunRecord" />
                             <Button Padding="8,4" Margin="0,0,6,3" Content="{views:ThreeDText Key=ThreeD.Inspection.OpenPreviousRunRecord, Korean='이전 기록', English='Previous record'}" Command="{Binding OpenPreviousRunRecordCommand}" AutomationProperties.AutomationId="InspectionOpenPreviousRunRecord" />
                         </WrapPanel>
+                        <Border Margin="0,6,0,0" Padding="8" Background="{DynamicResource ThreeD.PanelAlternateBrush}"
+                                BorderBrush="{DynamicResource ThreeD.DividerBrush}" BorderThickness="1" CornerRadius="3">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SelectedSample.ReinspectionComparisonText, FallbackValue=''}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding SelectedSample.ReinspectionComparisonText}" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource ThreeD.TextBrush}"
+                                       AutomationProperties.AutomationId="InspectionReinspectionComparison" />
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -391,7 +419,6 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <StackPanel Grid.Row="3" Margin="0,8,0,0">
-                    <TextBlock Margin="0,0,0,6" Text="{views:ThreeDText Key=ThreeD.Results.OpenHistoryGuide, Korean='기록을 선택한 뒤 열기를 누르세요.', English='Select a record, then choose Open.'}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
                     <ui:Button HorizontalAlignment="Stretch" Icon="{ui:SymbolIcon ArrowRight24}" Content="{Binding Localization.RunRecordOpenRecent}" Command="{Binding OpenRecentRunRecordCommand}" CommandParameter="{Binding SelectedItem, ElementName=ResultsHistoryList}" AutomationProperties.AutomationId="ResultsOpenSelectedHistory" />
                     <ui:Button Margin="0,6,0,0" HorizontalAlignment="Stretch" Icon="{ui:SymbolIcon ArrowSwap24}" Content="{Binding Localization.RunRecordCompareRecent}" Command="{Binding CompareRecentRunRecordCommand}" AutomationProperties.AutomationId="ResultsCompareSelectedHistory" />
                 </StackPanel>
@@ -881,7 +908,7 @@
                         </DataGrid.Columns>
                     </DataGrid>
                     <TextBlock Margin="12,10" FontSize="12" FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Foreground="{DynamicResource ThreeD.DisabledBrush}" VerticalAlignment="Top" TextWrapping="Wrap" IsHitTestVisible="False"
-                               Text="{views:ThreeDText Key=ThreeD.Drawer.ExecutionLogEmpty, Korean='이 작업에서 아직 실행하지 않았습니다.', English='Nothing has been run in this task yet.'}">
+                               Text="{views:ThreeDText Key=ThreeD.Drawer.ExecutionLogEmpty, Korean='실행 기록 없음', English='No runs for this task'}">
                         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding Workbench.ExecutionLog.Count}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                     </TextBlock>
                 </Grid>

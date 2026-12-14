@@ -57,7 +57,7 @@ public sealed partial class ToolWorkbenchViewModel
             {
                 "Loading" => Localization.CheckingInput,
                 "Error" => Localize("입력 오류", "Input error"),
-                "Warning" => Localize($"입력 결측 {SourceQuality.Report?.Coverage.MissingSampleCount:N0}개", $"Input: {SourceQuality.Report?.Coverage.MissingSampleCount:N0} missing samples"),
+                "Warning" => Localize($"높이값 없음 {SourceQuality.Report?.Coverage.MissingSampleCount:N0}개", $"Input: {SourceQuality.Report?.Coverage.MissingSampleCount:N0} missing samples"),
                 _ => Localization.InputNeedsReview
             };
         }
@@ -195,7 +195,8 @@ public sealed partial class ToolWorkbenchViewModel
                         Source.FrameId,
                         GetOrLoadDecodedC3DSourceAsync,
                         Source.MeasurementEvidence,
-                        Source.SensorId).GetAwaiter().GetResult();
+                        Source.SensorId,
+                        SourceSession.SourceBinding?.ContentSha256).GetAwaiter().GetResult();
                 }
                 finally
                 {
@@ -227,7 +228,8 @@ public sealed partial class ToolWorkbenchViewModel
                 Source.FrameId,
                 GetOrLoadDecodedC3DSourceAsync,
                 Source.MeasurementEvidence,
-                Source.SensorId),
+                Source.SensorId,
+                SourceSession.SourceBinding?.ContentSha256),
             ReportSourceQualityLoadFailure);
     }
 

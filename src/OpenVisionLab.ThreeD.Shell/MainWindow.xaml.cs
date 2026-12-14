@@ -418,6 +418,7 @@ public partial class MainWindow : Window
                 SelectInspectionInputFiles = OnInspectionQueueSelectInputFilesRequested,
                 SelectInspectionInputFolder = OnInspectionQueueSelectInputFolderRequested,
                 ExportInspectionQueueCsv = OnInspectionQueueExportCsvRequested,
+                SelectInspectionReportPath = (_, args) => _sourceFileDialogs.SelectInspectionReportPath(args),
                 OpenInspectionQueueRunRecord = OnInspectionQueueOpenRunRecordRequested,
                 ReturnToTeachingFromInspectionQueue = (_, _) =>
                 {
@@ -789,6 +790,18 @@ public partial class MainWindow : Window
 
     private void ShowRecipeManagerWindow() => _workbenchLifecycle.ShowRecipeManagerWindow();
 
+    private void OpenMeasurementReviewRequested(object? sender, EventArgs args) => _evidenceDialogs.ShowMeasurementReview();
+
+    private void OpenProfileReviewRequested(object? sender, EventArgs args) => _evidenceDialogs.ShowProfileReview();
+
+    private void OpenPackageReviewRequested(object? sender, EventArgs args) => _evidenceDialogs.ShowPackageReview();
+
+    private void OpenTrackingReviewRequested(object? sender, EventArgs args) => _evidenceDialogs.ShowTrackingReview();
+
+    private void OpenPadReviewRequested(object? sender, EventArgs args) => _evidenceDialogs.ShowPadReview();
+
+    private void OpenFilterComparisonRequested(object? sender, EventArgs args) => _evidenceDialogs.ShowFilterComparison();
+
     private void ConfigureFirstRecipeSetupForSmoke(ShellSmokeCommandLineOptions smoke) =>
         _workbenchLifecycle.ConfigureFirstRecipeSetupForSmoke(smoke);
 
@@ -872,7 +885,7 @@ public partial class MainWindow : Window
         object? sender,
         InspectionQueueRunRecordRequestEventArgs args)
     {
-        if (!_viewModel.LoadRunRecord(args.Path, out var message))
+        if (!_viewModel.LoadInspectionQueueRunRecord(args, out var message))
         {
             _messageDialogs.ShowRunRecordOpenFailure(message);
         }

@@ -616,6 +616,10 @@ public interface IOpenVisionThreeDViewerHost
 
     bool TrySetC3DHeightEmphasis(int emphasis) => false;
 
+    void UseTopView() { }
+    void UseIsoView() { }
+    void UsePerspectiveView() { }
+
     void FitAll();
 
     void FitSelection();

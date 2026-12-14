@@ -83,6 +83,7 @@ internal sealed class ShellSmokeCommandLineOptions
         GetValue("--smoke-source-acquisition-provenance-state");
     public string? SourceAcquisitionProvenancePopupScreenshotPath =>
         GetValue("--smoke-source-acquisition-provenance-popup-screenshot");
+    public string? HeightSliceReportPath => GetValue("--smoke-height-slice-report");
     public string? HeightLegendLatencyReportPath => GetValue("--smoke-height-legend-latency-report");
     public string? HeightImagePaletteSmoke => GetValue("--smoke-height-image-palette");
     public string? HeightImageDisplayRangeSmokeReportPath =>
@@ -266,6 +267,7 @@ internal sealed class ShellSmokeCommandLineOptions
         || RunRecordComparisonPath is not null
         || SourceAcquisitionProvenanceSmokeState is not null
         || SourceAcquisitionProvenancePopupScreenshotPath is not null
+        || HeightSliceReportPath is not null
         || HeightLegendLatencyReportPath is not null
         || HeightImageDisplayRangeSmoke
         || HeightImagePaletteStateEvidenceDirectory is not null

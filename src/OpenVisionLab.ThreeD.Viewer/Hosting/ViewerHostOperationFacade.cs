@@ -315,6 +315,13 @@ internal sealed class ViewerHostOperationFacade
 
     public void UseTopView() => Execute(callbacks.UseTopView);
 
+    public void UseIsoView()
+    {
+        if (IsDisposed || !viewModel.C3DSampleVisible) return;
+        viewModel.SetC3DIsoOrientation(newSource: false);
+        callbacks.FitAll();
+    }
+
     public void UsePerspectiveView() => Execute(callbacks.UsePerspectiveView);
 
     public void ResetView() => Execute(callbacks.ResetView);

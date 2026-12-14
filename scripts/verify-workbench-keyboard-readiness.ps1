@@ -13,7 +13,7 @@ $projectPath = Join-Path $workspaceRoot "src\OpenVisionLab.ThreeD.Shell\OpenVisi
 $targetFramework = [regex]::Match(
     (Get-Content $projectPath -Raw),
     "<TargetFramework>(?<value>[^<]+)</TargetFramework>").Groups["value"].Value
-$shellExe = Join-Path $workspaceRoot "src\OpenVisionLab.ThreeD.Shell\bin\$Configuration\$targetFramework\OpenVisionLab.ThreeD.Shell.exe"
+$shellExe = Join-Path $workspaceRoot "src\OpenVisionLab.ThreeD.Shell\bin\$Configuration\$targetFramework\OpenVisionLab 3D Studio.exe"
 $recipePath = Join-Path $workspaceRoot "recipes\c3d-xyz-affine-teaching-template.ov3d-teach.json"
 
 if (-not (Test-Path -LiteralPath $shellExe))

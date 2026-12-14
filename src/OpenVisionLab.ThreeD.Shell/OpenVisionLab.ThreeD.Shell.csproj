@@ -9,7 +9,31 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RootNamespace>OpenVisionLab.ThreeD.Shell</RootNamespace>
     <AssemblyName>OpenVisionLab.ThreeD.Shell</AssemblyName>
+    <AssemblyTitle>OpenVisionLab 3D Studio</AssemblyTitle>
+    <Product>$(AssemblyTitle)</Product>
+    <ApplicationIcon>Assets\OpenVisionLab3DStudio.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="$(ApplicationIcon)" />
+  </ItemGroup>
+
+  <!-- Give only the native launcher a display name. The DLL, pack URIs and runtime manifest use AssemblyName. -->
+  <Target Name="NameStudioAppHost" AfterTargets="_ComputeNETCoreBuildOutputFiles"
+          Condition="'$(AppHostIntermediatePath)' != ''">
+    <ItemGroup>
+      <None Condition="'%(None.FullPath)' == '$(AppHostIntermediatePath)'">
+        <Link>$(AssemblyTitle)$(_NativeExecutableExtension)</Link>
+      </None>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="SetStudioRunCommand" BeforeTargets="ComputeRunArguments"
+          Condition="'$(UseAppHost)' == 'true' and '$(RunCommand)' == '$(TargetDir)$(AssemblyName)$(_NativeExecutableExtension)'">
+    <PropertyGroup>
+      <RunCommand>$(TargetDir)$(AssemblyTitle)$(_NativeExecutableExtension)</RunCommand>
+    </PropertyGroup>
+  </Target>
 
   <Target Name="GenerateOpenVisionIntegrationBuildIdentity" BeforeTargets="CoreCompile">
     <PropertyGroup>

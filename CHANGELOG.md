@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-14
+
+### Added
+
+- Track a measurement ROI against two marks and inspect the position errors.
+- Compare A–B profiles, locate crossings and review gaps in the height data.
+- Review pad decisions against labels and locate the measurement in 3D.
+- Inspect bump height, diameter, pitch, missing sites, duplicate candidates and bridges.
+- Compare filtered and unfiltered results and review calibration, GR&R and process capability in Measurement history.
+
+### Changed
+
+- Run the Windows app with `OpenVisionLab 3D Studio.exe`. Review the new measurement examples in English or Korean.
+- Use Vision SDK 3.6.0. For SIFT recipes, recheck angle limits before reuse. An unrotated match now reports near 0° instead of 90°, with positive angles counterclockwise.
+- Reduce repeated reads and temporary buffers when switching C3D files.
+
 ## [0.8.2] - 2026-11-29
 
 ### Changed

@@ -135,7 +135,7 @@ public static class ToolRecipeThresholdCandidateAnalyzer
 
         var heldOutIdentities = result.Samples
             .Where(sample =>
-                sample.Role == ToolRecipeValidationSampleRole.HeldOut)
+                sample.EffectiveUsage == ToolRecipeValidationUsage.HeldOut)
             .OrderBy(sample => sample.Order)
             .Select(sample =>
                 $"{sample.Order}:"
@@ -144,8 +144,7 @@ public static class ToolRecipeThresholdCandidateAnalyzer
                     : sample.SourceContentSha256))
             .ToArray();
         var developmentSampleCount = result.Samples.Count(sample =>
-            sample.Role is ToolRecipeValidationSampleRole.Good
-                or ToolRecipeValidationSampleRole.Bad);
+            !sample.HasSourceIdentityMismatch && sample.Role is ToolRecipeValidationSampleRole.Good or ToolRecipeValidationSampleRole.Bad);
         AddGlobalRoleWarnings(result, evidenceWarnings);
         var warnings = new List<string>();
         if (candidates.Count == 0)
@@ -202,7 +201,7 @@ public static class ToolRecipeThresholdCandidateAnalyzer
     {
         cancellationToken.ThrowIfCancellationRequested();
         var heldOutIdentities = result.Samples
-            .Where(sample => sample.Role == ToolRecipeValidationSampleRole.HeldOut)
+            .Where(sample => sample.EffectiveUsage == ToolRecipeValidationUsage.HeldOut)
             .OrderBy(sample => sample.Order)
             .Select(sample => $"{sample.Order}:"
                 + (string.IsNullOrWhiteSpace(sample.SourceContentSha256)
@@ -212,8 +211,7 @@ public static class ToolRecipeThresholdCandidateAnalyzer
             ToolRecipeThresholdCandidateReport.CurrentContractVersion,
             ResultStatus.Error,
             message,
-            result.Samples.Count(sample => sample.Role is ToolRecipeValidationSampleRole.Good
-                or ToolRecipeValidationSampleRole.Bad),
+            result.Samples.Count(sample => !sample.HasSourceIdentityMismatch && sample.Role is ToolRecipeValidationSampleRole.Good or ToolRecipeValidationSampleRole.Bad),
             heldOutIdentities.Length,
             heldOutObservationCount,
             heldOutIdentities,
@@ -324,10 +322,10 @@ public static class ToolRecipeThresholdCandidateAnalyzer
         ICollection<ToolRecipeThresholdEvidenceWarning> warnings)
     {
         var good = result.Samples
-            .Where(sample => sample.Role == ToolRecipeValidationSampleRole.Good)
+            .Where(sample => sample.Role == ToolRecipeValidationSampleRole.Good && !sample.HasSourceIdentityMismatch)
             .ToArray();
         var bad = result.Samples
-            .Where(sample => sample.Role == ToolRecipeValidationSampleRole.Bad)
+            .Where(sample => sample.Role == ToolRecipeValidationSampleRole.Bad && !sample.HasSourceIdentityMismatch)
             .ToArray();
         if (good.Length > 0 && bad.Length > 0)
         {

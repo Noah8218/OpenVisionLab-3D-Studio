@@ -26,8 +26,24 @@ internal static class TextureImageDecoder
         return (checked(width * 4), checked((int)(pixelCount * 4)));
     }
 
+    private static void ValidateOrientation(BitmapDecoder decoder)
+    {
+        // C3D maps decoded rows and columns directly to a top-left source grid.
+        var query = decoder switch
+        {
+            JpegBitmapDecoder => "/app1/ifd/{ushort=274}",
+            TiffBitmapDecoder => "/ifd/{ushort=274}",
+            _ => null
+        };
+        if (query is not null && decoder.Frames[0].Metadata is BitmapMetadata metadata
+            && metadata.GetQuery(query) is ushort orientation && orientation is >= 2 and <= 8)
+            throw new OrientationMismatchException();
+    }
+
+    internal sealed class OrientationMismatchException() : IOException("Texture orientation mismatch (rotation or flip).");
+
     internal static (int Width, int Height, byte[] Pixels) DecodeBgra32(
-        byte[] encodedImage, bool requireSingleFrame, int maximumTextureDimension)
+        byte[] encodedImage, bool requireSingleFrame, int maximumTextureDimension, bool requireTopLeftOrigin = false)
     {
         ArgumentNullException.ThrowIfNull(encodedImage);
         using var stream = new MemoryStream(encodedImage, writable: false);
@@ -44,6 +60,7 @@ internal static class TextureImageDecoder
             var width = bitmap.PixelWidth;
             var height = bitmap.PixelHeight;
             var layout = ValidateBgra32Size(width, height, maximumTextureDimension);
+            if (requireTopLeftOrigin) ValidateOrientation(decoder);
             if (bitmap.Format != PixelFormats.Bgra32)
                 bitmap = new FormatConvertedBitmap(bitmap, PixelFormats.Bgra32, null, 0);
             var pixels = new byte[layout.ByteCount];

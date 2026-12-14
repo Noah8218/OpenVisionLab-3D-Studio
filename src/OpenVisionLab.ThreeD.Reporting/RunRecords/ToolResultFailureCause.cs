@@ -46,6 +46,43 @@ public static class ToolResultFailureCause
         return string.Join("; ", causes);
     }
 
+    // A step verdict is not a per-output verdict. Only explain comparable, recorded limits.
+    internal static (string Limit, string Cause) RecordedLimit(
+        ResultStatus stepStatus,
+        InspectionRunMetric value,
+        IReadOnlyDictionary<string, InspectionRunMetric> metrics)
+    {
+        var limitName = value.Name switch
+        {
+            "PeakToValley" or "PeakToValleyRawHeight" or "Rms" => "Maximum" + value.Name,
+            "Minimum" => "LowerLimit",
+            "Maximum" => "UpperLimit",
+            "Reference fit H RMS" => "MaximumReferenceFitRms",
+            "ValidSampleCount" => "MinimumValidSamples",
+            "ValidCoverageRatio" => "MinimumValidCoverageRatio",
+            "Flatness" => "Flatness tolerance",
+            _ => null
+        };
+        if (limitName is null || !metrics.TryGetValue(limitName, out var limit)
+            || !double.IsFinite(limit.Value) || limit.Unit != value.Unit || limit.Kind != value.Kind)
+        {
+            return ("—", "");
+        }
+
+        var lower = value.Name is "Minimum" or "ValidSampleCount" or "ValidCoverageRatio";
+        var condition = $"{(lower ? "하한" : "상한")} {limit.Value.ToString("R", CultureInfo.InvariantCulture)}";
+        var outside = lower ? value.Value < limit.Value : value.Value > limit.Value;
+        if (value.Status is ResultStatus.Pass or ResultStatus.Warning or ResultStatus.NotRun
+            || stepStatus is not (ResultStatus.Fail or ResultStatus.Error)
+            || stepStatus == ResultStatus.Error && value.Name is not ("ValidSampleCount" or "ValidCoverageRatio" or "Reference fit H RMS")
+            || !double.IsFinite(value.Value) || !outside)
+        {
+            return (condition, "");
+        }
+
+        return (condition, lower ? "하한 미달" : "상한 초과");
+    }
+
     private static void AddRangeCause(
         ToolResult result,
         string valueName,

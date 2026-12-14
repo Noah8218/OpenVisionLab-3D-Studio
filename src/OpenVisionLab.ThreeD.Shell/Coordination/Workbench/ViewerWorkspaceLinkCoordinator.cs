@@ -112,7 +112,11 @@ internal sealed class ViewerWorkspaceLinkCoordinator : IDisposable
         }
 
         if (ReferenceEquals(auxiliaryViewer, value)) return;
-        if (auxiliaryViewer is not null) auxiliaryViewer.HostStateChanged -= OnMainViewerHostStateChanged;
+        if (auxiliaryViewer is not null)
+        {
+            auxiliaryViewer.HostStateChanged -= OnMainViewerHostStateChanged;
+            auxiliaryViewer.SetLinkedHeightCursor(null);
+        }
         auxiliaryViewer = value;
         if (auxiliaryViewer is not null) auxiliaryViewer.HostStateChanged += OnMainViewerHostStateChanged;
         Refresh();
@@ -123,13 +127,21 @@ internal sealed class ViewerWorkspaceLinkCoordinator : IDisposable
         if (Volatile.Read(ref disposalState) != 0) return;
         if (!ReferenceEquals(sectionViewer, section))
         {
-            if (sectionViewer is not null) sectionViewer.HostStateChanged -= OnMainViewerHostStateChanged;
+            if (sectionViewer is not null)
+            {
+                sectionViewer.HostStateChanged -= OnMainViewerHostStateChanged;
+                sectionViewer.SetLinkedHeightCursor(null);
+            }
             sectionViewer = section;
             if (sectionViewer is not null) sectionViewer.HostStateChanged += OnMainViewerHostStateChanged;
         }
         if (!ReferenceEquals(heightViewer, height))
         {
-            if (heightViewer is not null) heightViewer.HostStateChanged -= OnMainViewerHostStateChanged;
+            if (heightViewer is not null)
+            {
+                heightViewer.HostStateChanged -= OnMainViewerHostStateChanged;
+                heightViewer.SetLinkedHeightCursor(null);
+            }
             heightViewer = height;
             if (heightViewer is not null) heightViewer.HostStateChanged += OnMainViewerHostStateChanged;
         }
@@ -146,7 +158,7 @@ internal sealed class ViewerWorkspaceLinkCoordinator : IDisposable
         RefreshRecipeDisplayContext();
         RestorePendingDisplayProfiles();
         RefreshHeightDisplayContext();
-        ApplySharedHeightCursorToMainViewer();
+        ApplySharedHeightCursor();
         foreach (var viewer in Viewers()) SynchronizeLinkedHeightDisplayRangeFromViewer(viewer);
         SynchronizeLinkedCamera();
     }
@@ -255,7 +267,11 @@ internal sealed class ViewerWorkspaceLinkCoordinator : IDisposable
         foreach (var image in heightImages) image.PropertyChanged -= OnHeightImageViewerPropertyChanged;
         heightImages.Clear();
         imageSources.Clear();
-        foreach (var viewer in Viewers()) viewer.HostStateChanged -= OnMainViewerHostStateChanged;
+        foreach (var viewer in Viewers())
+        {
+            viewer.HostStateChanged -= OnMainViewerHostStateChanged;
+            viewer.SetLinkedHeightCursor(null);
+        }
 
         if (mainViewer is not null)
         {
@@ -281,7 +297,11 @@ internal sealed class ViewerWorkspaceLinkCoordinator : IDisposable
             or nameof(ViewerHostState.C3DSampleVisible))
         {
             RefreshHeightDisplayContext();
-            if (sender is OpenVisionThreeDViewerControl viewer) SynchronizeLinkedHeightDisplayRangeFromViewer(viewer);
+            if (sender is OpenVisionThreeDViewerControl viewer)
+            {
+                SynchronizeLinkedHeightDisplayRangeFromViewer(viewer);
+                if (workbench?.SharedHeightCursor.PinnedPoint is not null) ApplyHeightCursor(viewer);
+            }
         }
     }
 
@@ -308,6 +328,13 @@ internal sealed class ViewerWorkspaceLinkCoordinator : IDisposable
     private void RefreshHeightDisplayContext()
     {
         if (workbench is not { } current || synchronizingLinkedHeightDisplayRange) return;
+        if (current.SharedHeightCursor.PinnedProfile is { } pinned)
+        {
+            var path = current.IsInspectionFileView ? current.InspectionQueue.SelectedSample?.SourcePath
+                : current.IsValidationSampleView ? current.SelectedValidationSetSample?.SourcePath : current.Source.Path;
+            if (!string.Equals(pinned.SourcePath, path, StringComparison.OrdinalIgnoreCase))
+                current.SharedHeightCursor.SetPinnedProfile(null);
+        }
         var workspace = current.IsInspectionFileView ? "inspect" : current.IsValidationSampleView ? "validate" : "teach";
         synchronizingLinkedHeightDisplayRange = true;
         try
@@ -475,23 +502,24 @@ internal sealed class ViewerWorkspaceLinkCoordinator : IDisposable
         object? sender,
         PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(SharedHeightCursorSession.Cursor)
-            or nameof(SharedHeightCursorSession.HasCursor)
-            or nameof(SharedHeightCursorSession.Revision))
-        {
-            ApplySharedHeightCursorToMainViewer();
-        }
+        if (args.PropertyName == nameof(SharedHeightCursorSession.PinnedPoint)) ApplySharedHeightCursor();
+        else if (args.PropertyName == nameof(SharedHeightCursorSession.Cursor) && mainViewer is not null
+            && workbench?.SharedHeightCursor.PinnedPoint is null) ApplyHeightCursor(mainViewer);
     }
 
-    private void ApplySharedHeightCursorToMainViewer()
+    private void ApplySharedHeightCursor()
     {
-        if (mainViewer is null)
-        {
-            return;
-        }
+        foreach (var viewer in Viewers()) ApplyHeightCursor(viewer);
+    }
 
-        mainViewer.SetLinkedHeightCursor(
-            workbench?.SharedHeightCursor.Cursor is { } cursor
+    private void ApplyHeightCursor(OpenVisionThreeDViewerControl viewer)
+    {
+        var session = workbench?.SharedHeightCursor;
+        SharedHeightCursorSnapshot? point = session?.PinnedProfile is { } pin
+            ? string.Equals(viewer.CurrentC3DSourcePath, pin.SourcePath, StringComparison.OrdinalIgnoreCase) ? pin.Point : null
+            : ReferenceEquals(viewer, mainViewer) ? session?.Cursor : null;
+        viewer.SetLinkedHeightCursor(
+            point is { } cursor
                 ? new C3DGridCursor(
                     cursor.Origin == SharedHeightCursorOrigin.ThreeDViewer
                         ? C3DGridCursorOrigin.ThreeDViewer

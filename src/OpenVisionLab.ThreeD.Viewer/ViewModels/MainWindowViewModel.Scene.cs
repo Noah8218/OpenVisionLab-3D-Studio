@@ -110,6 +110,16 @@ public sealed partial class MainWindowViewModel
         FitAllRequested?.Invoke(this, EventArgs.Empty);
     }
 
+    internal void SetC3DIsoOrientation(bool newSource)
+    {
+        if (newSource) CameraSession.ClearSavedPerspective();
+        else if (IsPerspectiveView) CameraSession.SavePerspective();
+
+        ProjectionMode = ViewerProjectionMode.Orthographic;
+        YawDegrees = -45.0;
+        PitchDegrees = 35.264;
+    }
+
     public void ApplyC3DCameraFit(
         Vector3 target,
         double distance,
@@ -212,6 +222,11 @@ public sealed partial class MainWindowViewModel
                 savedPerspective.TargetY,
                 savedPerspective.TargetZ);
         }
+        else if (C3DSampleVisible)
+        {
+            SetCameraOrientation("Home");
+            return;
+        }
         else
         {
             PitchDegrees = 80.0;
@@ -309,7 +324,9 @@ public sealed partial class MainWindowViewModel
         ViewerStatus = $"Smoke scene: {mode}";
     }
 
-    public void UseC3DSmokeScene()
+    public void UseC3DSmokeScene() => UseC3DSmokeScene(resetCamera: true);
+
+    internal void UseC3DSmokeScene(bool resetCamera)
     {
         SampleResultOverlayVisible = false;
         ClearInactiveC3DPreviewState();
@@ -328,11 +345,14 @@ public sealed partial class MainWindowViewModel
         MeasurementSummary = "C3D sample loaded; no measurement tool published";
         SelectionSummary = "Selection overlay hidden";
         SelectedColorMode = "Height";
-        YawDegrees = -24.0;
-        PitchDegrees = 42.0;
-        CameraDistance = 13.2;
-        c3dFitDistance = CameraDistance;
-        SetCameraTarget(0.0, 0.0, 0.0);
+        if (resetCamera)
+        {
+            YawDegrees = -24.0;
+            PitchDegrees = 42.0;
+            CameraDistance = 13.2;
+            c3dFitDistance = CameraDistance;
+            SetCameraTarget(0.0, 0.0, 0.0);
+        }
         ViewerStatus = "Smoke scene: C3D height grid";
         UpdateCameraStatus();
     }
@@ -488,6 +508,12 @@ public sealed partial class MainWindowViewModel
 
     private void ClearC3DLinkedViews()
     {
+        if (C3DSampleVisible)
+        {
+            ProjectionMode = ViewerProjectionMode.Perspective;
+            CameraSession.ClearSavedPerspective();
+        }
+
         ClearInactiveC3DPreviewState();
         ClearActivePreviewResult();
         ClearHeightMap();

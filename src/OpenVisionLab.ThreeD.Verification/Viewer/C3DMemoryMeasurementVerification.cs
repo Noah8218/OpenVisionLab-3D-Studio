@@ -8,13 +8,15 @@ using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Viewer;
 using OpenVisionLab.ThreeD.Viewer.Loading;
 using OpenVisionLab.ThreeD.Viewer.Rendering;
+using OpenVisionLab.Vision3D.FeatureExtraction;
+using OpenVisionLab.Vision3D.Geometry;
 
 namespace OpenVisionLab.ThreeD.Verification.Viewer;
 
 /// <summary>
 /// Measures the existing C3D raw, derived/encode, and CPU render-copy owners
-/// on deterministic scale fixtures. This is an observation harness; it does
-/// not establish a product budget or perform context-bound OpenGL uploads.
+/// on deterministic scale fixtures. OPENVISIONLAB_3D_MEMORY_FBO=1 also checks
+/// SDK overlap at the admission limit and Viewer uploads in an unshown FBO.
 /// </summary>
 internal static class C3DMemoryMeasurementVerification
 {
@@ -45,6 +47,7 @@ internal static class C3DMemoryMeasurementVerification
         var fullReportPath = Path.GetFullPath(reportPath);
         var reportDirectory = Path.GetDirectoryName(fullReportPath)!;
         Directory.CreateDirectory(reportDirectory);
+        var verifyFbo = Environment.GetEnvironmentVariable("OPENVISIONLAB_3D_MEMORY_FBO") == "1";
         var lines = new List<string>
         {
             "OpenVisionLab 3D C3D raw/derived/encode/render-copy memory measurement",
@@ -52,7 +55,9 @@ internal static class C3DMemoryMeasurementVerification
             $"Process: {Environment.ProcessId}",
             $"Runtime: {Environment.Version}",
             $"MaxRenderedPoints: {MaxRenderedPoints.ToString(CultureInfo.InvariantCulture)}",
-            "ObservationBoundary: process private/working-set and managed heap sampling; GPU context upload is outside this CPU verifier.",
+            verifyFbo
+                ? "ObservationBoundary: CPU sampling plus separate FBO upload telemetry. Uploaded buffer bytes exclude other GPU allocations."
+                : "ObservationBoundary: process private/working-set and managed heap sampling; GPU context upload is outside this CPU verifier.",
             "PolicyBoundary: observations are not a product memory budget or universal leak-free claim.",
             "ObservationImplementation: bounded STA workers enclose the unchanged forced-GC/sampler/CPU procedures; worker orchestration changes measurement overhead. Prior byte/peak observations are not bitwise comparison targets."
         };
@@ -140,6 +145,89 @@ internal static class C3DMemoryMeasurementVerification
 
                 MeasureScale(fixturePath, scale.Width, scale.Height, scale.Name, lines, Check, token);
             }
+
+            // A four-cell ridge straddles the middle of both axes at the admission boundary.
+            var sparsePath = Path.Combine(fixtureDirectory, "sparse-seam.C3D");
+            fixturePaths.Add(sparsePath);
+            WriteHeaderOnlyFixture(sparsePath, 4096, 4096);
+            using (var writer = new BinaryWriter(File.OpenWrite(sparsePath)))
+            {
+                writer.BaseStream.SetLength(8L + 4096L * 4096 * sizeof(float));
+                foreach (var row in new[] { 2047, 2048 })
+                {
+                    writer.BaseStream.Position = 8L + ((long)row * 4096 + 2047) * sizeof(float);
+                    writer.Write(14f);
+                    writer.Write(29f);
+                }
+            }
+            token.ThrowIfCancellationRequested();
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            var interrupted = false;
+            try
+            {
+                C3DHeightFieldSnapshot.LoadIdentified(sparsePath, "sparse", "raw-height", "frame.c3d-grid-index", cancelled.Token);
+            }
+            catch (OperationCanceledException ex) when (ex.CancellationToken == cancelled.Token)
+            {
+                interrupted = true;
+            }
+            Check("cancelled sparse load returns no snapshot", interrupted, $"cancelled={interrupted}");
+            // This verifier runs in its own process. Wait for the full-size decode buffer
+            // without racing the loader for an exclusive handle on the input file.
+            using var midRead = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var beforeRead = GC.GetTotalAllocatedBytes(precise: true);
+            var loading = Task.Run(() => C3DHeightFieldSnapshot.LoadIdentified(
+                sparsePath, "sparse", "raw-height", "frame.c3d-grid-index", midRead.Token), token);
+            SpinWait.SpinUntil(() => loading.IsCompleted
+                || GC.GetTotalAllocatedBytes(precise: true) - beforeRead >= 4096L * 4096 * sizeof(double),
+                TimeSpan.FromSeconds(5));
+            var sawOpenReader = !loading.IsCompleted
+                && GC.GetTotalAllocatedBytes(precise: true) - beforeRead >= 4096L * 4096 * sizeof(double);
+            if (sawOpenReader) midRead.Cancel();
+            var stopped = false;
+            try { loading.GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) when (sawOpenReader && !token.IsCancellationRequested) { stopped = true; }
+            using (var reopened = File.Open(sparsePath, FileMode.Open, FileAccess.Read, FileShare.None))
+                Check("active sparse read stops and releases its file before retry",
+                    sawOpenReader && stopped, $"open={sawOpenReader};cancelled={stopped};bytes={reopened.Length}");
+            var sparse = C3DHeightFieldSnapshot.LoadIdentified(sparsePath, "sparse", "raw-height", "frame.c3d-grid-index", token);
+            var grid = C3DHeightGrid.Load(sparsePath, maxRenderedPoints: 0);
+            var seam = grid.ReadLineProfile(2048, 2046, 2048, 2049, includeMissing: true);
+            Check("sparse retry preserves the central ridge across both axes",
+                sparse.ValidCount == 4 && sparse.MissingCount == 16777212
+                && sparse.ContentSha256 == grid.ContentSha256
+                && grid.ReadHeightMapValues().AsSpan().SequenceEqual(sparse.Values.Span)
+                && seam.Length == 4 && seam[0].Column == 2046 && seam[3].Column == 2049
+                && seam[1].RawValue == 14 && seam[2].RawValue == 29
+                && double.IsNaN(sparse.Values.Span[2048 * 4096 + 2046])
+                && double.IsNaN(sparse.Values.Span[2048 * 4096 + 2049]),
+                $"present={sparse.ValidCount};missing={sparse.MissingCount};sha={sparse.ContentSha256}");
+
+            if (verifyFbo)
+            {
+                VerifySdkOverlap(sparse, Check, token);
+                var densePath = Path.Combine(fixtureDirectory, $"{Scales[^1].Name}.C3D");
+                var inputs = new List<string> { densePath };
+                // The central ridge misses the Balanced display stride. Add visible anchors
+                // only to separate copies, keeping the four-cell SDK input unchanged.
+                for (var i = 1; i <= 4; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var path = Path.Combine(fixtureDirectory, $"sparse-display-{i}.C3D");
+                    fixturePaths.Add(path);
+                    File.Copy(sparsePath, path);
+                    using var writer = new BinaryWriter(File.OpenWrite(path));
+                    foreach (var row in new[] { 0, 18 })
+                    foreach (var column in new[] { 0, 18 })
+                    {
+                        writer.BaseStream.Position = 8L + ((long)row * 4096 + column) * sizeof(float);
+                        writer.Write((float)i);
+                    }
+                    inputs.Add(path);
+                }
+                VerifyLargeUploads(inputs, lines, Check, token);
+            }
         }
         catch (VerificationStaIncompleteException exception)
         {
@@ -196,6 +284,95 @@ internal static class C3DMemoryMeasurementVerification
         File.WriteAllLines(fullReportPath, lines);
         summary = $"C3DMemoryMeasurement|pass={succeeded}|checks={passed}/{total}|report={fullReportPath}";
         return succeeded;
+    }
+
+    private static void VerifySdkOverlap(C3DHeightFieldSnapshot sparse, Action<string, bool, string> check, CancellationToken token)
+    {
+        var values = sparse.Values.ToArray();
+        var source = new HeightMap3D(sparse.Height, sparse.Width, 0, 0, 1, 1, values,
+            "grid-index", sparse.Unit, sparse.FrameId, sparse.EntityId);
+        var full = C3DConnectedRegionAnalyzer.Analyze(sparse.Width, sparse.Height,
+            Array.ConvertAll(values, double.IsFinite), cancellationToken: token);
+        HashSet<C3DConnectedRegionCell> ridge = [new(2047, 2047), new(2047, 2048), new(2048, 2047), new(2048, 2048)];
+        check("SDK full grid contains one four-cell region",
+            full.Success && full.RegionCount == 1 && full.ForegroundCellCount == 4 && ridge.SetEquals(full.Regions[0].Cells),
+            $"regions={full.RegionCount};cells={full.ForegroundCellCount};message={full.Message}");
+
+        // This compares one known boundary defect. It does not stitch arbitrary regions.
+        var cropTool = new HeightMapCropTool();
+        foreach (var row in new[] { 0, 2047 })
+        foreach (var column in new[] { 0, 2047 })
+        {
+            var crop = cropTool.Execute(source, new HeightMapRoi(row, column, 2049, 2049), token);
+            if (!crop.Success || crop.Output is not { } tile) throw new InvalidDataException(crop.Message);
+            var scan = C3DConnectedRegionAnalyzer.Analyze(tile.Columns, tile.Rows,
+                Array.ConvertAll(tile.CopyValues(), double.IsFinite), cancellationToken: token);
+            check($"SDK overlap ({row},{column}) retains the entire connected ridge",
+                tile.OriginX == column && tile.OriginY == row && scan.Success && scan.RegionCount == 1
+                && scan.ForegroundCellCount == 4 && ridge.SetEquals(scan.Regions[0].Cells.Select(
+                    cell => new C3DConnectedRegionCell(row + cell.Row, column + cell.Column))),
+                $"rows={tile.Rows};columns={tile.Columns};regions={scan.RegionCount};cells={scan.ForegroundCellCount}");
+        }
+    }
+
+    private static void VerifyLargeUploads(
+        List<string> inputs, List<string> lines, Action<string, bool, string> check, CancellationToken cancellationToken)
+    {
+        lines.Add($"FBO start UTC={DateTime.UtcNow:O}");
+        SharpGlRenderContextLifetime? context = null;
+        var lifetime = VerificationStaOperation.Run(
+            () => new OpenVisionThreeDViewerControl(loadDefaultSamples: false) { SidePanelsVisible = false },
+            async (viewer, token) =>
+            {
+                T Field<T>(string name) => (T)typeof(OpenVisionThreeDViewerControl)
+                    .GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(viewer)!;
+                var viewport = (SharpGL.WPF.OpenGLControl)viewer.FindName("Viewport");
+                viewport.ApplyTemplate();
+                viewer.Measure(new System.Windows.Size(480, 320));
+                viewer.Arrange(new System.Windows.Rect(0, 0, 480, 320));
+                viewer.UpdateLayout();
+                var provider = viewport.OpenGL.RenderContextProvider;
+                context = Field<SharpGlRenderContextLifetime>("renderContextLifetime");
+                check("live FBO context", provider is SharpGL.RenderContextProviders.FBORenderContextProvider
+                    && provider.RenderContextHandle != IntPtr.Zero,
+                    $"provider={provider?.GetType().Name};renderer={Field<string>("openGLRenderer")}");
+                var gpu = Field<C3DGpuTelemetry>("c3dGpuTelemetry");
+                C3DHeightGrid? firstDense = null, firstSparse = null;
+                // The fifth distinct file evicts the oldest of four. The next oldest still hits.
+                foreach (var path in inputs.Append(inputs[1]).Append(inputs[0]))
+                {
+                    var dense = path == inputs[0];
+                    var uploads = gpu.UploadCount;
+                    var draws = gpu.DrawCount;
+                    var timer = Stopwatch.StartNew();
+                    if (!await viewer.LoadC3DSourceAsync(path, token) || viewer.CurrentC3DSourcePath != path)
+                        throw new InvalidDataException($"Could not display {path}.");
+                    var loadMs = timer.Elapsed.TotalMilliseconds;
+                    var grid = Field<C3DHeightGrid>("c3dSample");
+                    viewport.DoRender();
+                    var firstUploadCount = gpu.UploadCount;
+                    viewport.DoRender();
+                    check($"GPU load and redraw {Path.GetFileName(path)}",
+                        grid.Width == 4096 && grid.Height == 4096 && grid.Points.Length is > 0 and <= MaxRenderedPoints
+                        && (dense ? grid.ValidSampleCount == 4096 * 4096 : grid.ValidSampleCount == 8
+                            && grid.Points.Length == 4 && grid.ReadPoint(2048, 2047).RawValue == 14 && grid.ReadPoint(2048, 2048).RawValue == 29)
+                        && firstUploadCount == uploads + 1 && gpu.UploadCount == firstUploadCount && gpu.DrawCount >= draws + 2
+                        && gpu.UploadedBytes >= grid.Points.Length * 6L * sizeof(float) && gpu.FallbackCount == 0
+                        && gpu.ReleaseCount == uploads && gpu.ReleaseFailureCount == 0,
+                        $"utc={DateTime.UtcNow:O};sha={grid.ContentSha256};points={grid.Points.Length};valid={grid.ValidSampleCount};loadMs={loadMs:F3};uploadMs={gpu.LastUploadMilliseconds:F3};bytes={gpu.UploadedBytes};uploads={gpu.UploadCount};draws={gpu.DrawCount};releases={gpu.ReleaseCount};fallbacks={gpu.FallbackCount};failure={gpu.LastFailure}");
+                    if (dense && firstDense is not null)
+                        check("fifth distinct source evicts oldest grid", !ReferenceEquals(firstDense, grid)
+                            && firstDense.ContentSha256 == grid.ContentSha256, grid.ContentSha256);
+                    if (path == inputs[1] && firstSparse is not null)
+                        check("fourth most recent grid stays cached", ReferenceEquals(firstSparse, grid), grid.ContentSha256);
+                    if (dense) firstDense = grid;
+                    if (path == inputs[1]) firstSparse = grid;
+                }
+            },
+            viewer => viewer.Dispose(), cancellationToken, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(10));
+        check("final FBO released by context teardown", lifetime.ThreadExited
+            && context is { DisposeSucceeded: true, DisposeAttempts: 1, DisposeFailures: 0 },
+            $"utc={DateTime.UtcNow:O};contextDisposed={context?.DisposeSucceeded};worker={lifetime}");
     }
 
     private static void MeasureScale(

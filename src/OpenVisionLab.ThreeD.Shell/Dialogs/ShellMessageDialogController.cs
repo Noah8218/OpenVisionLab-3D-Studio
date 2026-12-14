@@ -38,8 +38,8 @@ internal sealed class ShellMessageDialogController
             "3D 입력 불러오기",
             "Load 3D Input",
             "ThreeD.Dialog.LoadSource.Failed",
-            "3D 입력을 불러오지 못했습니다. 파일 형식과 데이터를 확인한 뒤 다시 시도하세요.",
-            "The 3D input could not be loaded. Check the file format and data, then try again.",
+            "3D 입력 로드 실패 · 파일 형식과 데이터 확인",
+            "3D input failed to load. Check the file format and data.",
             details);
 
     public void ShowMissingToolLabStep(string toolName) =>
@@ -49,8 +49,8 @@ internal sealed class ShellMessageDialogController
             $"{toolName} 설정",
             $"{toolName} settings",
             "ThreeD.Dialog.ToolLab.StepRequired.Message",
-            $"레시피에 {toolName} 도구를 추가하세요.",
-            $"Add a {toolName} step to the recipe.");
+            $"레시피에 {toolName} 필요",
+            $"Recipe requires {toolName}");
 
     public void ShowRecipeSaveFailure(string details) =>
         ShowStudioDialog(
@@ -59,8 +59,8 @@ internal sealed class ShellMessageDialogController
             "레시피 저장",
             "Save Recipe",
             "ThreeD.Dialog.RecipeSave.Failed",
-            "레시피 파일을 저장할 수 없습니다. 표시된 파일 또는 구조 오류를 확인하세요.",
-            "The recipe file could not be saved. Check the listed file or structural error.",
+            "레시피 저장 실패 · 파일 또는 구조 오류 확인",
+            "Recipe save failed. Check file or structure errors.",
             details);
 
     public void ShowFirstRecipeCreateFailure(string details) =>
@@ -102,8 +102,8 @@ internal sealed class ShellMessageDialogController
             "레시피 열기 실패",
             "Open Recipe Failed",
             "ThreeD.Dialog.RecipeOpen.Failed.Message",
-            "레시피를 열지 못했습니다. 파일 내용과 버전을 확인하세요.",
-            "The recipe could not be opened. Check its contents and version.",
+            "레시피 열기 실패 · 파일 내용과 버전 확인",
+            "Cannot open recipe. Check file contents and version.",
             details);
 
     public void ShowRecipeSourceNotReady() =>
@@ -113,8 +113,8 @@ internal sealed class ShellMessageDialogController
             "레시피 입력 확인",
             "Recipe Input Check",
             "ThreeD.Dialog.RecipeSource.NotReady.Message",
-            $"레시피를 열었지만 3D 입력을 불러오지 못했습니다. C3D 입력을 다시 연결하세요.{Environment.NewLine}{Environment.NewLine}{viewModel.Workbench.LocalizedSourceReadinessSummary}",
-            $"The recipe opened, but its 3D input could not be loaded. Reconnect the C3D input.{Environment.NewLine}{Environment.NewLine}{viewModel.Workbench.LocalizedSourceReadinessSummary}");
+            $"레시피 열림 · 3D 입력 로드 실패 · C3D 재연결 필요{Environment.NewLine}{Environment.NewLine}{viewModel.Workbench.LocalizedSourceReadinessSummary}",
+            $"Recipe open. 3D input failed to load. Reconnect the C3D file.{Environment.NewLine}{Environment.NewLine}{viewModel.Workbench.LocalizedSourceReadinessSummary}");
 
     public void ShowRecipeSourceLoadFailure(string details) =>
         ShowStudioDialog(
@@ -123,8 +123,8 @@ internal sealed class ShellMessageDialogController
             "레시피 입력 불러오기 실패",
             "Recipe Input Load Failed",
             "ThreeD.Dialog.RecipeSource.LoadFailed.Message",
-            "레시피의 3D 입력을 불러오지 못했습니다. 유효한 C3D 입력을 다시 연결하세요.",
-            "The recipe's 3D input could not be loaded. Relink a valid C3D input.",
+            "레시피 입력 로드 실패 · C3D 재연결 필요",
+            "Recipe input failed to load. Reconnect the C3D file.",
             details);
 
     public WpfMessageDialogResult ConfirmUnsavedRecipeChanges() =>
@@ -150,10 +150,10 @@ internal sealed class ShellMessageDialogController
             WpfMessageDialogKind.Question,
             WpfMessageDialogButtons.YesNoCancel,
             "ThreeD.Dialog.PendingParameters.Title",
-            "적용하지 않은 도구 설정값",
+            "적용하지 않은 Tool 설정값",
             "Unapplied Step Parameters",
             "ThreeD.Dialog.PendingParameters.Message",
-            "선택한 도구의 설정 변경을 적용하시겠습니까? ‘아니오’를 선택하면 아직 적용하지 않은 변경만 취소됩니다.",
+            "선택한 Tool의 설정 변경을 적용하시겠습니까? ‘아니오’를 선택하면 아직 적용하지 않은 변경만 취소됩니다.",
             "Apply the selected step's parameter changes? Choosing No discards only the unapplied PropertyGrid draft.");
 
     public void OnWorkbenchRemoveSelectedStepRequested(
@@ -222,7 +222,7 @@ internal sealed class ShellMessageDialogController
         var selectionImpact = args.OrphanedSelectionNames.Count == 0
             ? dialogText(
                 "ThreeD.Dialog.RemoveStep.NoSelections",
-                "연결된 선택 영역은 삭제되지 않습니다.",
+                "연결된 ROI 유지",
                 "No teaching selections will be removed.")
             : dialogText(
                 "ThreeD.Dialog.RemoveStep.OrphanSelections",
@@ -256,11 +256,11 @@ internal sealed class ShellMessageDialogController
         ShowStudioDialog(
             WpfMessageDialogKind.Warning,
             "ThreeD.Dialog.Parameters.Failed.Title",
-            "도구 설정값",
+            "Tool 설정값",
             "Step Parameters",
             "ThreeD.Dialog.Parameters.Failed.Message",
-            "도구 설정값을 적용하지 못했습니다. 입력값을 확인하세요.",
-            "The step parameters could not be applied. Check the entered values.",
+            "설정 적용 실패 · 입력값 확인",
+            "Cannot apply settings. Check input values.",
             details);
 
     public void ShowEvidenceArtifactMissing(string label, string path) =>
@@ -288,11 +288,11 @@ internal sealed class ShellMessageDialogController
         ShowStudioDialog(
             WpfMessageDialogKind.Warning,
             "ThreeD.Dialog.RunRecord.OpenFailed.Title",
-            "실행 기록 열기 실패",
-            "Open Run Record Failed",
+            "검사 기록 열기 실패",
+            "Could not open run record",
             "ThreeD.Dialog.RunRecord.OpenFailed.Message",
-            "실행 기록을 읽을 수 없습니다. JSON 파일과 스키마를 확인하세요.",
-            "The Run Record could not be read. Check the JSON file and schema.",
+            "파일 형식 확인",
+            "Check the file format.",
             details);
 
     public void ShowRunRecordExportFailure(string details) =>
@@ -302,8 +302,8 @@ internal sealed class ShellMessageDialogController
             "실행 기록 내보내기 실패",
             "Export Run Record Failed",
             "ThreeD.Dialog.RunRecord.ExportFailed.Message",
-            "실행 기록 JSON과 보고서를 내보낼 수 없습니다. 대상 폴더 권한과 파일을 확인하세요.",
-            "The Run Record JSON and reports could not be exported. Check the target folder permissions and files.",
+            "검사 기록·보고서 내보내기 실패 · 대상 파일과 폴더 권한 확인",
+            "Export failed. Check the target files and folder permissions.",
             details);
 
     private void ShowStudioDialog(

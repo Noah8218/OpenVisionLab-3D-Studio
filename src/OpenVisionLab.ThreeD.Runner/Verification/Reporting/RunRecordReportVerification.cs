@@ -5,14 +5,17 @@ using System.Text.Json.Serialization;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Reporting.RunRecords;
+using OpenVisionLab.ThreeD.Tools;
 
 internal static class RunRecordReportVerification
 {
     private const string StepMessage = "state=Limited;tolerance=NotEvaluated; <candidate>, \"second\"\r\nunavailable";
+    private const string SignedDeltaHeading = "<h2>Signed delta background comparison</h2>";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
         Converters = { new JsonStringEnumConverter() }
     };
 
@@ -137,6 +140,8 @@ internal static class RunRecordReportVerification
                     directory,
                     $"locked-output.{name}.tmp.*").Any()));
             }
+
+            VerifySignedDelta(directory, cases, checks);
         }
         finally
         {
@@ -231,6 +236,8 @@ internal static class RunRecordReportVerification
             [before with { SampleIdentity = "after<&>", Status = ResultStatus.Pass, ExpectedMatch = true }]);
         var threshold = new ToolRecipeThresholdCorrectionEvidence("1.0", "recipe", new string('A', 64), proposal, ResultStatus.Pass, "committed",
             [new(2, "held-out<&>", "held-out.C3D", ResultStatus.Pass, "observed", [])], correction);
+        var signedDelta = CreateSignedDeltaRecord(directory, sameBackground: false);
+        var sameBytes = CreateSignedDeltaRecord(directory, sameBackground: true);
         return
         [
             ("legacy", legacy),
@@ -241,8 +248,172 @@ internal static class RunRecordReportVerification
             ("ordered", ordered),
             ("measurement", measurement),
             ("threshold", ordered with { ThresholdCorrectionEvidence = new(InspectionRunThresholdCorrectionEvidenceState.Available, "available", "sidecar.json", new string('D', 64), threshold) }),
-            ("stale-threshold", ordered with { ThresholdCorrectionEvidence = new(InspectionRunThresholdCorrectionEvidenceState.Stale, "stale <reason>", "sidecar.json", null, null) })
+            ("stale-threshold", ordered with { ThresholdCorrectionEvidence = new(InspectionRunThresholdCorrectionEvidenceState.Stale, "stale <reason>", "sidecar.json", null, null) }),
+            ("signed-delta", signedDelta),
+            ("signed-delta-same-bytes", sameBytes)
         ];
+    }
+
+    private static InspectionRunRecord CreateSignedDeltaRecord(string directory, bool sameBackground)
+    {
+        const string frame = "frame.<grid>";
+        const string stepId = "signed.<step>";
+        const string backgroundId = "background.<script>";
+        var fixtureDirectory = Path.Combine(directory, sameBackground ? "same-bytes-fixture" : "signed-delta-fixture");
+        Directory.CreateDirectory(fixtureDirectory);
+        var sourcePath = Path.Combine(fixtureDirectory, "current.c3d");
+        var backgroundPath = sameBackground ? sourcePath : Path.Combine(fixtureDirectory, "reference.c3d");
+        var recipePath = Path.Combine(fixtureDirectory, "signed.recipe.json");
+        var source = C3DHeightFieldSnapshot.CreateForVerification(
+            "current", 3, 2, [10, 20, 30, 40, double.NaN, 60], frameId: frame);
+        var background = sameBackground ? source : C3DHeightFieldSnapshot.CreateForVerification(
+            backgroundId, 3, 2, [8, 25, 30, double.NaN, 50, double.NaN], frameId: frame);
+        source.SaveC3D(sourcePath);
+        if (!sameBackground)
+        {
+            background.SaveC3D(backgroundPath);
+        }
+
+        var reference = new C3DSignedHeightDeltaReference(
+            backgroundPath, backgroundId, background.ByteLength, background.ContentSha256,
+            background.Width, background.Height, background.Unit, background.FrameId);
+        var document = new ToolRecipeDocument(
+            ToolRecipeDocument.CurrentSchemaVersion,
+            "Signed delta report fixture",
+            new ToolRecipeSource(
+                source.EntityId, "Current", "C3D", source.Unit, source.FrameId, sourcePath,
+                source.ByteLength, source.ContentSha256, source.Width, source.Height),
+            [],
+            [new ToolRecipeStep(
+                stepId, C3DSignedHeightDeltaRecipePolicy.ToolId, "Signed Delta Background Subtraction",
+                1, [source.EntityId], "signed.output", C3DSignedHeightDeltaRecipePolicy.ToParameters(reference))]);
+        ToolRecipeDocumentStore.Save(recipePath, document);
+        var execution = ToolRecipeOrderedGraphExecution.Execute(document, sourcePath);
+        var record = OrderedRunRecordFactory.Create(
+            OrderedRunRecordIdentity.Create(recipePath, sourcePath, DateTimeOffset.UnixEpoch),
+            document, execution, "NotCompared", new InspectionRunArtifacts("recorded.txt", null, null, null, null, null));
+        if (record.Status != ResultStatus.Pass || record.Steps?.Single().SignedDeltaBackgroundSubtraction is null)
+        {
+            throw new InvalidDataException($"Signed delta report fixture failed: {record.Message}");
+        }
+
+        // Retain the fixture while exercising the report with unavailable source and recipe paths.
+        return record with
+        {
+            Source = record.Source with { Path = sourcePath + ".absent" },
+            Recipe = record.Recipe with { Path = recipePath + ".absent" }
+        };
+    }
+
+    private static void VerifySignedDelta(
+        string directory,
+        IReadOnlyList<(string Name, InspectionRunRecord Record)> cases,
+        List<(string Name, bool Passed)> checks)
+    {
+        var record = cases.Single(item => item.Name == "signed-delta").Record;
+        var step = record.Steps!.Single();
+        var output = step.SignedDeltaBackgroundSubtraction!;
+        var html = File.ReadAllText(Path.Combine(directory, "en-US", "signed-delta.html"));
+        var csv = File.ReadAllBytes(Path.Combine(directory, "en-US", "signed-delta.csv"));
+        checks.Add(("signed-delta/background-identity-and-direction",
+            html.Contains(SignedDeltaHeading, StringComparison.Ordinal)
+            && html.Contains("Current height − saved background height", StringComparison.Ordinal)
+            && html.Contains($"background.&lt;script&gt; · {output.BackgroundByteLength} bytes<br>SHA-256 {output.BackgroundContentSha256}", StringComparison.Ordinal)));
+        checks.Add(("signed-delta/grid-metadata-and-physical-alignment",
+            html.Contains("3 × 2 · origin (column 0, row 0)", StringComparison.Ordinal)
+            && html.Contains("<dt>Physical alignment</dt><dd>Unverified</dd>", StringComparison.Ordinal)));
+        checks.Add(("signed-delta/escapes-step-background-and-frame",
+            html.Contains("<dt>Step ID</dt><dd>signed.&lt;step&gt;</dd>", StringComparison.Ordinal)
+            && html.Contains("frame.&lt;grid&gt; / raw-height", StringComparison.Ordinal)
+            && !new[] { "<step>", "<script>", "<grid>" }.Any(tag => html.Contains(tag, StringComparison.Ordinal))));
+        var metrics = new (string Name, int Expected, int Recorded)[]
+        {
+            ("Current valid sample count", 5, output.CurrentValidSampleCount),
+            ("Background valid sample count", 4, output.BackgroundValidSampleCount),
+            ("Paired valid sample count", 3, output.PairedValidSampleCount),
+            ("Missing either-input sample count", 3, output.MissingEitherSampleCount),
+            ("Positive delta sample count", 1, output.PositiveDeltaSampleCount),
+            ("Negative delta sample count", 1, output.NegativeDeltaSampleCount),
+            ("Zero delta sample count", 1, output.ZeroDeltaSampleCount)
+        };
+        foreach (var (name, expected, recorded) in metrics)
+        {
+            var metricCells = FormattableString.Invariant($"<td>{name}</td><td>Count</td><td>{expected}</td>");
+            checks.Add(($"signed-delta/{name}", recorded == expected
+                && html.Split(metricCells, StringSplitOptions.None).Length == 2));
+        }
+
+        var sameBytes = cases.Single(item => item.Name == "signed-delta-same-bytes").Record;
+        var sameOutput = sameBytes.Steps!.Single().SignedDeltaBackgroundSubtraction!;
+        var sameHtml = File.ReadAllText(Path.Combine(directory, "en-US", "signed-delta-same-bytes.html"));
+        checks.Add(("signed-delta/same-bytes-retain-distinct-roles",
+            sameOutput.BackgroundContentSha256 == sameBytes.Source.Sha256
+            && sameOutput.CurrentSourceEntityId != sameOutput.BackgroundEntityId
+            && sameOutput.ZeroDeltaSampleCount == 5 && sameOutput.MissingEitherSampleCount == 1
+            && sameHtml.Contains($"background.&lt;script&gt; · {sameOutput.BackgroundByteLength} bytes<br>SHA-256 {sameBytes.Source.Sha256}", StringComparison.Ordinal)));
+
+        var target = Path.Combine(directory, "signed-delta-recovery.html");
+        var legacy = record with { Steps = [step with { SignedDeltaBackgroundSubtraction = null }] };
+        InspectionRunRecordReports.WriteHtml(target, legacy);
+        var legacyHtml = File.ReadAllText(target);
+        var comparisonHeading = html.IndexOf(SignedDeltaHeading, StringComparison.Ordinal);
+        var comparisonStart = comparisonHeading < 0 ? -1 : html.LastIndexOf("<section>", comparisonHeading, StringComparison.Ordinal);
+        var comparisonEnd = comparisonHeading < 0 ? -1 : html.IndexOf("</section>", comparisonHeading, StringComparison.Ordinal);
+        checks.Add(("signed-delta/legacy-omits-comparison-preserves-html",
+            comparisonStart >= Environment.NewLine.Length
+            && comparisonEnd > comparisonStart
+            && legacyHtml == html.Remove(comparisonStart - Environment.NewLine.Length,
+                comparisonEnd - comparisonStart + "</section>".Length + Environment.NewLine.Length)));
+        var legacyCsv = Path.Combine(directory, "signed-delta-legacy.csv");
+        InspectionRunRecordReports.WriteCsv(legacyCsv, legacy);
+        checks.Add(("signed-delta/csv-preserved", csv.AsSpan().SequenceEqual(File.ReadAllBytes(legacyCsv))));
+        foreach (var status in new[] { ResultStatus.Error, ResultStatus.NotRun })
+        {
+            InspectionRunRecordReports.WriteHtml(target, record with { Steps = [step with { Status = status }] });
+            var unsuccessfulHtml = File.ReadAllText(target);
+            checks.Add(($"signed-delta/{status}-omits-comparison",
+                unsuccessfulHtml.Contains($"class=\"{status}\">{status}</td>", StringComparison.Ordinal)
+                && !unsuccessfulHtml.Contains(SignedDeltaHeading, StringComparison.Ordinal)));
+        }
+
+        var swappedGrid = output with { Width = output.Height, Height = output.Width };
+        swappedGrid = swappedGrid with { ContentSha256 = C3DSignedHeightDeltaArtifact.CalculateContentSha256(swappedGrid) };
+        var changedRoot = output with { CurrentRootSourceSha256 = new string('1', 64) };
+        changedRoot = changedRoot with { ContentSha256 = C3DSignedHeightDeltaArtifact.CalculateContentSha256(changedRoot) };
+        var invalidRecords = new (string Name, InspectionRunRecord Record)[]
+        {
+            ("output-sha", record with { Steps = [step with { OutputContentSha256 = new string('1', 64) }] }),
+            ("output-entity", record with { Steps = [step with { OutputEntityId = "other-output" }] }),
+            ("step", record with { Steps = [step with { Id = "other-step" }] }),
+            ("tool", record with { Steps = [step with { ToolId = "other-tool" }] }),
+            ("source-input", record with { Steps = [step with { InputEntityIds = ["other-input"] }] }),
+            ("source-entity", record with { Source = record.Source with { EntityId = "other-source" } }),
+            ("source-sha", record with { Source = record.Source with { Sha256 = new string('1', 64) } }),
+            ("source-root-sha", record with { Steps = [step with { SignedDeltaBackgroundSubtraction = changedRoot, OutputContentSha256 = changedRoot.ContentSha256 }] }),
+            ("source-size", record with { Source = record.Source with { ByteLength = record.Source.ByteLength + 1 } }),
+            ("source-unit", record with { Source = record.Source with { Unit = "mm" } }),
+            ("source-frame", record with { Source = record.Source with { FrameId = "frame.other" } }),
+            ("source-dimensions", record with { Steps = [step with { SignedDeltaBackgroundSubtraction = swappedGrid, OutputContentSha256 = swappedGrid.ContentSha256 }] }),
+            ("artifact", record with { Steps = [step with { SignedDeltaBackgroundSubtraction = output with { BackgroundEntityId = "other-background" } }] })
+        };
+        File.WriteAllText(target, legacyHtml);
+        foreach (var (name, invalidRecord) in invalidRecords)
+        {
+            checks.Add(($"signed-delta/rejects-{name}-without-overwrite",
+                RejectsInvalidData(() => InspectionRunRecordReports.WriteHtml(target, invalidRecord))
+                && File.ReadAllText(target) == legacyHtml));
+        }
+
+        var roundtripPath = Path.Combine(directory, "signed-delta-roundtrip.json");
+        InspectionRunRecordJson.Write(roundtripPath, record);
+        InspectionRunRecordReports.WriteHtml(target, InspectionRunRecordJson.Read(roundtripPath));
+        checks.Add(("signed-delta/reopens-valid-record-after-rejection", File.ReadAllText(target) == html));
+    }
+
+    private static bool RejectsInvalidData(Action action)
+    {
+        try { action(); return false; }
+        catch (InvalidDataException) { return true; }
     }
 
     private static bool HasBom(byte[] bytes) => bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF });

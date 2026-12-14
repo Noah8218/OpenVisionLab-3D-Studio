@@ -13,6 +13,7 @@ public static class ToolRecipeDocumentStore
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         WriteIndented = true
     };
@@ -91,12 +92,16 @@ public static class ToolRecipeDocumentStore
         var fullPath = Path.GetFullPath(path);
         if (expectedSha256 is not null) VerifyUnchangedTarget(fullPath, expectedSha256);
         VerifyCurrentSelectionBindings(fullPath, document);
+        return WriteJson(fullPath, serializedJson ?? JsonSerializer.Serialize(document, JsonOptions), overwrite, expectedSha256);
+    }
+
+    internal static string WriteJson(string fullPath, string json, bool overwrite, string? expectedSha256 = null)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
         var temporaryPath = $"{fullPath}.tmp.{Guid.NewGuid():N}";
         try
         {
-            var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
-                .GetBytes(serializedJson ?? JsonSerializer.Serialize(document, JsonOptions));
+            var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(json);
             using (var stream = new FileStream(
                        temporaryPath,
                        FileMode.CreateNew,
@@ -126,14 +131,27 @@ public static class ToolRecipeDocumentStore
 
     public static ToolRecipeDocument Load(string path) => Load(path, out _);
 
-    public static ToolRecipeDocument Load(string path, out string sha256)
+    public static ToolRecipeDocument Load(string path, out string sha256) => LoadCore(path, null, out sha256);
+
+    public static ToolRecipeDocument LoadForInspectionReview(string path, InspectionRunRecord inspection, out string sha256)
+    {
+        ArgumentNullException.ThrowIfNull(inspection);
+        var document = LoadCore(path, inspection, out sha256);
+        if (!sha256.Equals(inspection.Recipe?.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The recipe differs from the recorded inspection.");
+        return document;
+    }
+
+    private static ToolRecipeDocument LoadCore(string path, InspectionRunRecord? inspection, out string sha256)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var fullPath = Path.GetFullPath(path);
         using var stream = File.OpenRead(fullPath);
         var document = JsonSerializer.Deserialize<ToolRecipeDocument>(stream, JsonOptions)
             ?? throw new InvalidDataException("Teaching recipe JSON is empty.");
-        var validation = ToolRecipeValidator.ValidateForStorage(document);
+        var validation = inspection is null
+            ? ToolRecipeValidator.ValidateForStorage(document)
+            : ToolRecipeValidator.ValidateForInspectionReview(document, inspection);
         if (!validation.IsValid)
         {
             throw new InvalidDataException(string.Join(Environment.NewLine, validation.Errors));

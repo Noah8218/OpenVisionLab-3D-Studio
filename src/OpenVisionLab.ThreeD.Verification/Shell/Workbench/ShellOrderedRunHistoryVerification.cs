@@ -17,7 +17,7 @@ namespace OpenVisionLab.ThreeD.Verification.Shell.Workbench;
 
 internal static class ShellOrderedRunHistoryVerification
 {
-    private enum ReportKind { OrderedRun, EssentialWorkflow, RealRecordRecovery, ExecutionLog }
+    private enum ReportKind { OrderedRun, EssentialWorkflow, HistoryRevisions, InspectionReportExport, RealRecordRecovery, ExecutionLog, QueueStop, QueueReopen, QueueLayout }
 
     public static bool Verify(string reportPath, out string summary) =>
         RunReport(ReportKind.OrderedRun, reportPath, out summary);
@@ -25,13 +25,28 @@ internal static class ShellOrderedRunHistoryVerification
     public static bool VerifyEssentialWorkflow(string reportPath, out string summary) =>
         RunReport(ReportKind.EssentialWorkflow, reportPath, out summary);
 
+    public static bool VerifyHistoryRevisions(string reportPath, out string summary) =>
+        RunReport(ReportKind.HistoryRevisions, reportPath, out summary);
+
+    public static bool VerifyInspectionReportExport(string reportPath, out string summary) =>
+        RunReport(ReportKind.InspectionReportExport, reportPath, out summary);
+
     public static bool VerifyRealRecordRecovery(string reportPath, out string summary) =>
         RunReport(ReportKind.RealRecordRecovery, reportPath, out summary);
+
+    public static bool VerifyQueueStop(string reportPath, out string summary) =>
+        RunReport(ReportKind.QueueStop, reportPath, out summary);
+
+    public static bool VerifyQueueReopen(string reportPath, out string summary) =>
+        RunReport(ReportKind.QueueReopen, reportPath, out summary);
+
+    public static bool VerifyQueueLayout(string reportPath, out string summary) =>
+        RunReport(ReportKind.QueueLayout, reportPath, out summary);
 
     public static bool VerifyExecutionLog(string reportPath, out string summary) =>
         RunReport(ReportKind.ExecutionLog, reportPath, out summary);
 
-    // The dedicated STA owns only these Shell-backed, non-displayed reports.
+    // The dedicated STA owns these Shell-backed reports and their isolated layout fixtures.
     // Install the context before constructing Shell and pump while our own async body runs.
     private static bool RunReport(ReportKind kind, string reportPath, out string summary)
     {
@@ -52,8 +67,12 @@ internal static class ShellOrderedRunHistoryVerification
                         {
                             ReportKind.OrderedRun => await VerifyOrderedRunAsync(reportPath),
                             ReportKind.EssentialWorkflow => await VerifyEssentialWorkflowAsync(reportPath),
+                            ReportKind.HistoryRevisions => await HistoryRevisionVerification.VerifyAsync(reportPath),
+                            ReportKind.InspectionReportExport => await InspectionReportExportVerification.VerifyAsync(reportPath),
                             ReportKind.RealRecordRecovery => await VerifyRealRecordRecoveryAsync(reportPath),
                             ReportKind.ExecutionLog => await VerifyExecutionLogAsync(reportPath),
+                            ReportKind.QueueStop or ReportKind.QueueReopen or ReportKind.QueueLayout =>
+                                await VerifyQueueCheckpointAsync(kind, reportPath),
                             _ => throw new InvalidOperationException("Unknown ordered report.")
                         };
                     }
@@ -402,7 +421,7 @@ internal static class ShellOrderedRunHistoryVerification
                     StringComparison.Ordinal)
                 && (valueValiditySummary.Contains("physical calibration", StringComparison.OrdinalIgnoreCase)
                     || valueValiditySummary.Contains("물리 보정", StringComparison.Ordinal)
-                    || valueValiditySummary.Contains("물리 교정", StringComparison.Ordinal))
+                    || valueValiditySummary.Contains("Calibration", StringComparison.Ordinal))
                 && referenceFitRmsMetric is not null
                 && valueValiditySummary.Contains(
                     FormatRecordedMetric(referenceFitRmsMetric),
@@ -427,23 +446,34 @@ internal static class ShellOrderedRunHistoryVerification
                 && operatorDecisionSummary.Contains(FormatRecordedMetric(referenceFitRmsMetric), StringComparison.Ordinal)
                 && operatorDecisionSummary.Contains("Pass", StringComparison.Ordinal),
                 operatorDecisionSummary.Replace(Environment.NewLine, " | "));
+            var measured = record?.Steps?.SingleOrDefault();
+            Check("Shell persists the applied rectangle for the executed source",
+                measured?.AppliedMeasurementRoi is { } applied && applied.Matches(measured, record!.Source)
+                    && applied.SelectionId == measured.InputEntityIds[2],
+                $"applied={measured?.AppliedMeasurementRoi?.SelectionId}");
+            // Presentation cases replace the measured tool, frame or step identity. They have no
+            // execution of their own and must not inherit the original step's applied rectangle.
+            var displayFixture = record is null ? null : record with
+            {
+                Steps = record.Steps?.Select(step => step with { AppliedMeasurementRoi = null }).ToArray()
+            };
             var valueValidityScenarios = VerifyResultsValueValidityScenarios(
                 root,
                 runRoot,
-                record,
+                displayFixture,
                 out var valueValidityScenarioDetail);
             Check(
                 "Results keeps Warpage residuals, unknown units, and failure reasons distinguishable",
                 valueValidityScenarios,
                 valueValidityScenarioDetail);
-            var otherMeasurementScenarios = VerifyOtherRecordedMeasurements(root, runRoot, record, out var otherMeasurementDetail);
+            var otherMeasurementScenarios = VerifyOtherRecordedMeasurements(root, runRoot, displayFixture, out var otherMeasurementDetail);
             Check(
                 "Results preserves recorded flatness, gap/flush, volume and section metrics after preparation, including invalid values",
                 otherMeasurementScenarios,
                 otherMeasurementDetail);
-            var measurementMeaning = VerifyRecordedMeasurementMeaning(root, runRoot, record, out var measurementMeaningDetail);
+            var measurementMeaning = VerifyRecordedMeasurementMeaning(root, runRoot, displayFixture, out var measurementMeaningDetail);
             Check("Results distinguishes measurement direction, version and recorded unit evidence", measurementMeaning, measurementMeaningDetail);
-            var multiMeasurement = VerifyMultipleMeasurementExplanation(root, runRoot, record, out var multiMeasurementDetail);
+            var multiMeasurement = VerifyMultipleMeasurementExplanation(root, runRoot, displayFixture, out var multiMeasurementDetail);
             Check("Results prioritizes failed recorded measurements with step and ROI identity", multiMeasurement, multiMeasurementDetail);
             var runComparisonVerified = VerifyRunRecordComparison(
                 root,
@@ -901,7 +931,7 @@ internal static class ShellOrderedRunHistoryVerification
 
     private static async Task<(bool Passed, string Summary)> VerifyRealRecordRecoveryAsync(string reportPath)
     {
-        var root = Path.GetDirectoryName(Path.GetFullPath(reportPath))!;
+        var root = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reportPath))!, "queue-recovery", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         var lines = new List<string> { "Boundary|Isolated actual Studio Queue record-save failure/retry; separate process from ROI lifecycle." };
         var total = 0;
@@ -921,11 +951,366 @@ internal static class ShellOrderedRunHistoryVerification
             var recipe = Path.Combine(root, "record-recovery.ov3d-recipe.json");
             ToolRecipeDocumentStore.Save(recipe, CreateThicknessDocument(source, 4.5, 5.5) with { SchemaVersion = ToolRecipeDocument.OutputPolicySchemaVersion });
             await VerifyRealQueueRecordRecoveryAsync(root, recipe, Check);
+            await VerifyQueueThicknessBoundaryAsync(root, recipe, Check);
+            await VerifyQueueInputReplacementAsync(root, recipe, source, Check);
+            await VerifyInterruptedListGuardsAsync(root, recipe, source, Check);
         }
         catch (Exception exception) { Check("unexpected exception", false, exception.ToString()); }
         var summary = $"RealQueueRecordRecovery|pass={passed == total}|checks={passed}/{total}";
         File.WriteAllLines(reportPath, lines.Append(summary));
         return (passed == total, summary);
+    }
+
+    private static async Task VerifyInterruptedListGuardsAsync(string root, string recipe, string source, Action<string, bool, string> check)
+    {
+        var runs = Path.Combine(root, "guard-runs");
+        var second = Path.Combine(root, "guard-second.C3D");
+        File.Copy(source, second);
+        async Task OpenAsync(ShellMainWindowViewModel shell)
+        {
+            if (!shell.Workbench.TryOpenTeachingRecipe(recipe, out var message)) throw new InvalidOperationException(message);
+            _ = await WaitForSourceQualityAsync(shell.Workbench.SourceQuality);
+        }
+        using (var shell = CreateShell(root, "guard", runs))
+        {
+            await OpenAsync(shell);
+            var queue = shell.Workbench.InspectionQueue;
+            queue.AddSources([source, second]);
+            queue.RunAllCommand.Execute(null);
+            queue.StopCommand.Execute(null);
+            if (!await WaitUntilAsync(() => !queue.IsRunning, TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            check("T-W11 Stop during initial identity capture leaves both inputs unexecuted",
+                queue.CancelledCount == 1 && queue.RemainingCount == 2 && !Directory.Exists(runs), queue.CountsText);
+            shell.Workbench.OrderedRunCompleted += (_, _) => queue.StopCommand.Execute(null);
+            queue.RunRemainingCommand.Execute(null);
+            if (!await WaitUntilAsync(() => !queue.IsRunning, TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            check("T-W11 Stop between records preserves exactly one committed file",
+                queue.PassCount == 1 && queue.RemainingCount == 1, queue.CountsText);
+        }
+        var originalBytes = File.ReadAllBytes(recipe);
+        try
+        {
+            File.AppendAllText(recipe, " ");
+            using var altered = CreateShell(root, "guard", runs);
+            await OpenAsync(altered);
+            check("T-W11 different recipe content at the same path does not inherit the list",
+                !altered.Workbench.InspectionQueue.HasSamples && altered.Workbench.ExecutionLog.Count == 0, recipe);
+        }
+        finally { File.WriteAllBytes(recipe, originalBytes); }
+
+        using var reopened = CreateShell(root, "guard", runs);
+        await OpenAsync(reopened);
+        var restored = reopened.Workbench.InspectionQueue;
+        if (!await WaitUntilAsync(() => restored.AllCount == 2, TimeSpan.FromSeconds(5))) throw new InvalidDataException(restored.SummaryText);
+        using (var competing = CreateShell(root, "guard", runs))
+        {
+            await OpenAsync(competing);
+            var blocked = competing.Workbench.InspectionQueue;
+            check("T-W11 second Shell cannot take over a live recovery", !blocked.HasSamples && blocked.SummaryText.Length > 0
+                && !blocked.SummaryText.Contains(root, StringComparison.OrdinalIgnoreCase), blocked.SummaryText);
+        }
+        File.Copy(Path.Combine(root, "boundary-above.C3D"), second, overwrite: true);
+        restored.RunScopeCommand.Execute(null);
+        if (!await WaitUntilAsync(() => !restored.IsRunning, TimeSpan.FromSeconds(10))) throw new TimeoutException();
+        check("T-W11 replacement after reopen is rechecked before execution",
+            restored.ErrorCount == 1 && restored.PassCount == 1 && restored.RemainingCount == 0 && reopened.Workbench.ExecutionLog.Count == 0
+            && Directory.EnumerateFiles(runs, "run-record.json", SearchOption.AllDirectories).Count() == 1, restored.CountsText);
+        restored.ClearQueueCommand.Execute(null);
+        check("T-W11 Clear retires the interrupted list without removing Run Records", !restored.HasSamples
+            && Directory.EnumerateFiles(runs, "run-record.json", SearchOption.AllDirectories).Count() == 1, restored.CountsText);
+    }
+
+    private static async Task<(bool Passed, string Summary)> VerifyQueueCheckpointAsync(ReportKind kind, string reportPath)
+    {
+        var parent = Path.GetDirectoryName(Path.GetFullPath(reportPath))!;
+        Directory.CreateDirectory(parent);
+        var lines = new List<string> { $"T-W11 | {kind} | process={Environment.ProcessId} | Shell={typeof(ShellMainWindowViewModel).Assembly.Location}" };
+        var passed = 0;
+        var total = 0;
+        void Check(string name, bool condition, string detail)
+        {
+            total++;
+            if (condition) passed++;
+            lines.Add($"{(condition ? "PASS" : "FAIL")} | {name} | {detail}");
+        }
+        try
+        {
+            foreach (var fixture in new[] { "unchanged", "replaced", "mixed" })
+            {
+                var mixed = fixture == "mixed";
+                if (mixed && kind == ReportKind.QueueLayout) continue;
+                var replaced = fixture == "replaced";
+                var root = Path.Combine(parent, fixture);
+                var runs = Path.Combine(root, "runs");
+                var recipe = Path.Combine(root, "queue.ov3d-recipe.json");
+                var source = Path.Combine(root, "teaching.C3D");
+                string[] names = mixed ? ["first", "truncated", "cancelled", "last"] : ["first", "cancelled", "last", "unchecked"];
+                var files = names.Select(name => Path.Combine(root, name + ".C3D")).ToArray();
+                if (kind == ReportKind.QueueStop)
+                {
+                    if (Directory.Exists(root)) throw new InvalidOperationException("Queue Stop needs a fresh report directory.");
+                    Directory.CreateDirectory(root);
+                    C3DHeightFieldSnapshot.CreateForVerification("source.c3d.height-map", 4, 4,
+                        [10, 10, 10, 10, 10, 10, 10, 10, 15, 15, 15, 15, 15, 15, 15, 15]).SaveC3D(source);
+                    ToolRecipeDocumentStore.Save(recipe, CreateThicknessDocument(source, 4.5, 5.5) with { SchemaVersion = ToolRecipeDocument.OutputPolicySchemaVersion });
+                    foreach (var file in files) File.Copy(source, file);
+                    if (mixed) File.WriteAllText(files[1], "C3D");
+                    using var original = CreateShell(root, "queue", runs);
+                    var workbench = original.Workbench;
+                    if (!workbench.TryOpenTeachingRecipe(recipe, out var message)) throw new InvalidOperationException(message);
+                    _ = await WaitForSourceQualityAsync(workbench.SourceQuality);
+                    var batch = workbench.InspectionQueue;
+                    batch.AddSources(files);
+                    batch.Samples[3].IsChecked = mixed;
+                    var stopSent = false;
+                    workbench.PropertyChanged += (_, args) =>
+                    {
+                        if (stopSent || args.PropertyName != nameof(workbench.IsOrderedRunRunning)
+                            || !workbench.IsOrderedRunRunning || batch.SelectedSample != batch.Samples[mixed ? 2 : 1]) return;
+                        stopSent = true;
+                        batch.StopCommand.Execute(null);
+                    };
+                    batch.RunCheckedCommand.Execute(null);
+                    if (!await WaitUntilAsync(() => !batch.IsRunning, TimeSpan.FromSeconds(15))) throw new TimeoutException();
+                    Check("Stop keeps one committed record and the selected scope",
+                        stopSent && batch.Samples[0].CanOpenCurrentRunRecord && batch.CancelledCount == 1
+                        && batch.UntestedCount == (mixed ? 1 : 2) && batch.ErrorCount == (mixed ? 1 : 0)
+                        && Directory.GetFiles(runs, "run-record.json", SearchOption.AllDirectories).Length == 1,
+                        $"{root};states={string.Join(',', batch.Samples.Select(item => item.State))};summary={batch.SummaryText}");
+                    File.WriteAllText(Path.Combine(root, "first.sha256"), ComputeHashBytes(File.ReadAllBytes(batch.Samples[0].RunRecordPath!)));
+                    if (mixed)
+                    {
+                        var folder = Directory.GetDirectories(root, "*.queues", SearchOption.AllDirectories).Single();
+                        var snapshot = Path.Combine(root, "stopped.json");
+                        File.Copy(Directory.GetFiles(folder, "*.json").Single(), snapshot);
+                        using var input = File.OpenRead(snapshot);
+                        var saved = InspectionQueueCheckpoint.Read(input);
+                        Check("V03 only the committed row owns a Run and each unfinished row has its own state",
+                            saved.Files[0].RunId == batch.Samples[0].RunId && saved.Files.Skip(1).All(row => row.RunId is null)
+                            && saved.Files.Select(row => row.PendingState).SequenceEqual([null, InspectionQueuePendingState.Error,
+                                InspectionQueuePendingState.Cancelled, InspectionQueuePendingState.Untested]), snapshot);
+                        var conflict = saved with { Files = [saved.Files[0] with { RequiresReview = true }] };
+                        using var invalid = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(conflict));
+                        try
+                        {
+                            InspectionQueueCheckpoint.Read(invalid);
+                            Check("V03 rejects a Run ID marked for review", false, snapshot);
+                        }
+                        catch (InvalidDataException) { Check("V03 rejects a Run ID marked for review", true, snapshot); }
+                    }
+                    if (replaced)
+                    {
+                        var time = File.GetLastWriteTimeUtc(files[2]);
+                        C3DHeightFieldSnapshot.CreateForVerification("source.c3d.height-map", 4, 4,
+                            [10, 10, 10, 10, 10, 10, 10, 10, 16, 16, 16, 16, 16, 16, 16, 16]).SaveC3D(files[2]);
+                        File.SetLastWriteTimeUtc(files[2], time);
+                    }
+                    continue;
+                }
+
+                var originalPath = Directory.GetFiles(runs, "run-record.json", SearchOption.AllDirectories).Single();
+                var originalSha = File.ReadAllText(Path.Combine(root, "first.sha256"));
+                var inputHashes = files.Append(recipe).Append(source).ToDictionary(file => file, file => ComputeHashBytes(File.ReadAllBytes(file)));
+                var checkpoint = Directory.GetFiles(Directory.GetDirectories(root, "*.queues", SearchOption.AllDirectories).Single(), "*.json").Single();
+                if (kind == ReportKind.QueueReopen)
+                {
+                    if (!mixed && !replaced)
+                    {
+                        var legacy = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(checkpoint))!;
+                        foreach (var row in legacy["Files"]!.AsArray()) row!.AsObject().Remove("PendingState");
+                        legacy["Files"]![2]!.AsObject().Remove("Cancelled");
+                        File.WriteAllText(checkpoint, legacy.ToJsonString());
+                    }
+                    using var other = CreateShell(root, "queue", runs);
+                    var copy = Path.Combine(root, "different.ov3d-recipe.json");
+                    File.Copy(recipe, copy);
+                    if (!other.Workbench.TryOpenTeachingRecipe(copy, out var reason)) throw new InvalidOperationException(reason);
+                    _ = await WaitForSourceQualityAsync(other.Workbench.SourceQuality);
+                    var unrelated = other.Workbench.InspectionQueue;
+                    Check("Same recipe bytes at a different path restore nothing", !unrelated.HasSamples, copy);
+                    unrelated.AddSources([files[3]]);
+                    if (!other.Workbench.TryOpenTeachingRecipe(recipe, out reason)) throw new InvalidOperationException(reason);
+                    _ = await WaitForSourceQualityAsync(other.Workbench.SourceQuality);
+                    Check("An active list is never replaced by recovery", unrelated.Samples.Single().SourcePath == files[3], unrelated.CountsText);
+                }
+                using var shell = CreateShell(root, "queue", runs);
+                var queue = shell.Workbench.InspectionQueue;
+                var completed = new List<string>();
+                shell.Workbench.OrderedRunCompleted += (_, args) => completed.Add(args.SourcePath);
+                if (!shell.Workbench.TryOpenTeachingRecipe(recipe, out var openMessage)) throw new InvalidOperationException(openMessage);
+                _ = await WaitForSourceQualityAsync(shell.Workbench.SourceQuality);
+                if (!await WaitUntilAsync(() => queue.AllCount == 4, TimeSpan.FromSeconds(5))) throw new InvalidDataException(queue.SummaryText);
+                if (mixed)
+                {
+                    Check("V03 reopen retains all four states with no implicit execution",
+                        completed.Count == 0 && queue.IsIdle && queue.Samples[0].RunRecordPath == originalPath
+                        && queue.Samples.Select(row => row.State).SequenceEqual([InspectionQueueItemState.Pass,
+                            InspectionQueueItemState.Error, InspectionQueueItemState.Cancelled, InspectionQueueItemState.Untested])
+                        && queue.SelectedRunScope == InspectionQueueRunScope.Remaining && queue.CheckedCount == 3
+                        && queue.RemainingCount == 3 && queue.Samples.Skip(1).All(row => row.Record is null), queue.CountsText);
+                    queue.RunScopeCommand.Execute(null);
+                    if (!await WaitUntilAsync(() => !queue.IsRunning, TimeSpan.FromSeconds(15))) throw new TimeoutException();
+                    Check("V03 explicit resume retries the malformed input and only publishes the two remaining valid files",
+                        completed.SequenceEqual(files.Skip(2)) && queue.Samples[1].State == InspectionQueueItemState.Error
+                        && queue.Samples[1].Message.Length > 0 && queue.Samples[1].Record is null && queue.RemainingCount == 1
+                        && Directory.GetFiles(runs, "run-record.json", SearchOption.AllDirectories).Length == 3
+                        && queue.Samples[0].RunRecordPath == originalPath && ComputeHashBytes(File.ReadAllBytes(originalPath)) == originalSha
+                        && inputHashes.All(pair => ComputeHashBytes(File.ReadAllBytes(pair.Key)) == pair.Value), queue.CountsText);
+                    continue;
+                }
+                var expected = replaced ? 1 : 2;
+                Check("Fresh Shell restores only committed rows without executing inspection",
+                    completed.Count == 0 && queue.IsIdle && queue.Samples.Select(row => row.SourcePath).SequenceEqual(files)
+                    && queue.Samples[0].RunRecordPath == originalPath && queue.Samples[0].State == InspectionQueueItemState.Pass
+                    && queue.Samples[1].State == InspectionQueueItemState.Cancelled && !queue.Samples[3].IsChecked
+                    && queue.SelectedRunScope == InspectionQueueRunScope.Remaining && queue.RunScopeTargetCount == expected
+                    && queue.CheckedCount == expected && queue.ErrorCount == (replaced ? 1 : 0),
+                    $"restored={queue.CountsText};remaining={queue.RemainingCount};runs={completed.Count};summary={queue.SummaryText}");
+                if (kind == ReportKind.QueueLayout)
+                {
+                    InspectionQueueWorkspaceVerification.RenderCheckpoint(shell, root, replaced, Check);
+                    Check("Rendered views do not execute inspection", completed.Count == 0 && queue.IsIdle, queue.CountsText);
+                    continue;
+                }
+                if (replaced)
+                {
+                    queue.SelectedSample = queue.Samples[2];
+                    Check("Replaced input cannot be run as an ordinary selection",
+                        !queue.RunSelectedCommand.CanExecute(null) && queue.SelectedSample.Record is null
+                        && queue.SelectedSample.Message.Length > 0, queue.SelectedSample.Message);
+                }
+                else
+                {
+                    queue.AddSources([source]);
+                    queue.SelectedSample = queue.Samples.Last();
+                    queue.RemoveSelectedCommand.Execute(null);
+                    using var input = File.OpenRead(checkpoint);
+                    var edited = InspectionQueueCheckpoint.Read(input);
+                    Check("V03 a list edit cannot invent cancellation or untested status for ambiguous legacy files",
+                        completed.Count == 0 && edited.Files.Select(row => row.PendingState)
+                            .SequenceEqual([null, InspectionQueuePendingState.Cancelled, null, null]), checkpoint);
+                }
+                queue.RunScopeCommand.Execute(null);
+                queue.RunScopeCommand.Execute(null);
+                if (!await WaitUntilAsync(() => !queue.IsRunning, TimeSpan.FromSeconds(15))) throw new TimeoutException();
+                Check("Explicit resume skips completed, changed and unchecked inputs",
+                    completed.SequenceEqual(files.Skip(1).Take(expected)) && queue.RemainingCount == 0
+                    && Directory.GetFiles(runs, "run-record.json", SearchOption.AllDirectories).Length == expected + 1
+                    && queue.Samples[0].RunRecordPath == originalPath && queue.Samples[3].Record is null,
+                    $"executed={string.Join(',', completed)};remaining={queue.RemainingCount}");
+                if (replaced)
+                {
+                    queue.SelectedSample = queue.Samples[2];
+                    queue.RemoveSelectedCommand.Execute(null);
+                    queue.AddSources([files[2]]);
+                    queue.RunRemainingCommand.Execute(null);
+                    if (!await WaitUntilAsync(() => !queue.IsRunning, TimeSpan.FromSeconds(15))) throw new TimeoutException();
+                    Check("Removing and adding the replacement allows one explicit new run",
+                        completed.SequenceEqual(files.Skip(1).Take(2)) && queue.Samples.Last().Record?.Source.Sha256 == inputHashes[files[2]]
+                        && queue.Samples.Last().State == InspectionQueueItemState.Fail, queue.CountsText);
+                }
+                Check("Original recipe, inputs and first Run remain intact",
+                    ComputeHashBytes(File.ReadAllBytes(originalPath)) == originalSha
+                    && inputHashes.All(pair => ComputeHashBytes(File.ReadAllBytes(pair.Key)) == pair.Value), originalPath);
+                using var finished = CreateShell(root, "queue", runs);
+                if (!finished.Workbench.TryOpenTeachingRecipe(recipe, out var finishedMessage)) throw new InvalidOperationException(finishedMessage);
+                _ = await WaitForSourceQualityAsync(finished.Workbench.SourceQuality);
+                Check("Finished checkpoint is retired", !finished.Workbench.InspectionQueue.HasSamples
+                    && !Directory.EnumerateFiles(root, "*.json", SearchOption.AllDirectories)
+                        .Any(file => Path.GetDirectoryName(file)!.EndsWith(".queues", StringComparison.Ordinal)), root);
+            }
+        }
+        catch (Exception exception) { Check("unexpected exception", false, exception.ToString()); }
+        var summary = $"T-W11|{kind}|checks={passed}/{total}";
+        File.WriteAllLines(reportPath, lines.Append(summary));
+        return (passed == total, summary);
+    }
+
+    private static async Task VerifyQueueThicknessBoundaryAsync(string root, string recipe, Action<string, bool, string> check)
+    {
+        var cases = new[]
+        {
+            ("below", MathF.BitDecrement(6.5f), ResultStatus.Pass),
+            ("equal", 6.5f, ResultStatus.Pass),
+            ("above", MathF.BitIncrement(6.5f), ResultStatus.Fail)
+        };
+        using var shell = CreateShell(root, "boundary", Path.Combine(root, "boundary-runs"));
+        if (!shell.Workbench.TryOpenTeachingRecipe(recipe, out var message)) throw new InvalidOperationException(message);
+        _ = await WaitForSourceQualityAsync(shell.Workbench.SourceQuality);
+        var queue = shell.Workbench.InspectionQueue;
+        foreach (var (name, z, _) in cases)
+        {
+            var path = Path.Combine(root, $"boundary-{name}.C3D");
+            C3DHeightFieldSnapshot.CreateForVerification("source.c3d.height-map", 4, 4,
+                [1, 1, 1, 1, 1, 1, 1, 1, z, z, z, z, z, z, z, z]).SaveC3D(path);
+            queue.AddSources([path]);
+        }
+        queue.RunAllCommand.Execute(null);
+        if (!await WaitUntilAsync(() => !queue.IsRunning, TimeSpan.FromSeconds(15))) throw new TimeoutException("Thickness boundary queue did not finish.");
+        var recipeSha = ComputeHashBytes(File.ReadAllBytes(recipe));
+        for (var index = 0; index < cases.Length; index++)
+        {
+            var (name, z, expected) = cases[index];
+            var sample = queue.Samples[index];
+            var record = ReadRecord(sample.RunRecordPath);
+            var step = record?.Steps?.Single();
+            var mean = step?.Metrics.Single(metric => metric.Name == "Mean");
+            check($"T-W10 real Shell thickness {name} 5.5 retains full precision and verdict",
+                record?.Status == expected && step?.Status == expected && mean?.Value == z - 1d
+                && record.Recipe.Sha256 == recipeSha && record.Source.Sha256 == ComputeHashBytes(File.ReadAllBytes(sample.SourcePath))
+                && record.Source.Path == sample.SourcePath && record.Recipe.Path == recipe && step.AlgorithmEvidence is not null,
+                $"mean={mean?.Value:R};status={record?.Status};source={sample.SourcePath};recipe={recipe};record={sample.RunRecordPath}");
+        }
+    }
+
+    private static async Task VerifyQueueInputReplacementAsync(string root, string recipe, string source, Action<string, bool, string> check)
+    {
+        var input = Path.Combine(root, "replaced-during-run.C3D");
+        File.Copy(source, input);
+        var runs = Path.Combine(root, "replacement-runs");
+        using var shell = CreateShell(root, "replacement", runs);
+        var workbench = shell.Workbench;
+        if (!workbench.TryOpenTeachingRecipe(recipe, out var message)) throw new InvalidOperationException(message);
+        _ = await WaitForSourceQualityAsync(workbench.SourceQuality);
+        var queue = workbench.InspectionQueue;
+        queue.AddSources([input]);
+        var sample = queue.Samples.Single();
+        var completions = 0;
+        workbench.OrderedRunCompleted += (_, _) => completions++;
+        Action? afterCapture = null;
+        workbench.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName != nameof(workbench.IsOrderedRunRunning) || !workbench.IsOrderedRunRunning) return;
+            var action = afterCapture;
+            afterCapture = null;
+            action?.Invoke();
+        };
+        foreach (var cancel in new[] { true, false })
+        {
+            afterCapture = () =>
+            {
+                File.Copy(Path.Combine(root, "boundary-above.C3D"), input, overwrite: true);
+                if (cancel) queue.StopCommand.Execute(null);
+            };
+            try
+            {
+                queue.RunAllCommand.Execute(null);
+                if (!await WaitUntilAsync(() => !queue.IsRunning, TimeSpan.FromSeconds(15))) throw new TimeoutException("Input replacement queue did not finish.");
+                check($"T-W10 replacement after identity capture cannot attach the wrong input or enter save retry (cancel={cancel})",
+                    afterCapture is null && sample.State == (cancel ? InspectionQueueItemState.Cancelled : InspectionQueueItemState.Error)
+                    && completions == 0 && workbench.CurrentOrderedRunResult is null && sample.Record is null
+                    && !workbench.HasPendingOrderedRunRecordSave && !queue.HasPendingRecordSave && queue.RunAllCommand.CanExecute(null)
+                    && (!Directory.Exists(runs) || !Directory.EnumerateFiles(runs, "*", SearchOption.AllDirectories).Any()),
+                    $"state={sample.State};completions={completions};pending={queue.HasPendingRecordSave};reason={sample.Message}");
+            }
+            finally { File.Copy(source, input, overwrite: true); }
+        }
+        queue.RunAllCommand.Execute(null);
+        if (!await WaitUntilAsync(() => !queue.IsRunning, TimeSpan.FromSeconds(15))) throw new TimeoutException("Restored queue did not finish.");
+        check("T-W10 explicit retry after restoring the original bytes persists only the verified input",
+            completions == 1 && sample.State == InspectionQueueItemState.Pass
+            && ReadRecord(sample.RunRecordPath)?.Source.Sha256 == ComputeHashBytes(File.ReadAllBytes(source)),
+            $"state={sample.State};completions={completions};record={sample.RunRecordPath}");
     }
 
     private static async Task<(bool Passed, string Summary)> VerifyExecutionLogAsync(string reportPath)
@@ -970,7 +1355,7 @@ internal static class ShellOrderedRunHistoryVerification
                     && shell.Workbench.ExecutionLog[0].Status == expected && shell.Workbench.CurrentOrderedRunResult?.Status == expected,
                     $"entries={shell.Workbench.ExecutionLog.Count}; result={shell.Workbench.CurrentOrderedRunResult?.Status}");
                 var expectedCounts = expected == ResultStatus.Pass ? "OK 1 · NG 0 · 오류 0" : "OK 0 · NG 1 · 오류 0";
-                Check("Activity describes the judged result without raw-log categories", shell.Workbench.ExecutionLog[0].Message == $"모든 도구 실행 · {expectedCounts}", shell.Workbench.ExecutionLog[0].Message);
+                Check("Activity describes the judged result without raw-log categories", shell.Workbench.ExecutionLog[0].Message == $"모든 Tool 실행 · {expectedCounts}", shell.Workbench.ExecutionLog[0].Message);
                 var count = shell.Workbench.ExecutionLog.Count;
                 Check("Save does not execute or clear Activity", shell.Workbench.TrySaveTeachingRecipe(path, out var saved)
                     && shell.Workbench.ExecutionLog.Count == count, saved);
@@ -1100,6 +1485,7 @@ internal static class ShellOrderedRunHistoryVerification
         var changedSteps = sourceSteps.Select((step, index) => index == 0
             ? step with
             {
+                AppliedMeasurementRoi = null,
                 SemanticFingerprint = ChangeSha256(step.SemanticFingerprint!),
                 AlgorithmEvidence = step.AlgorithmEvidence! with
                 {
@@ -1120,6 +1506,7 @@ internal static class ShellOrderedRunHistoryVerification
         var incompatibleRecord = sourceRecord with
         {
             RunId = "comparison-incompatible-unit",
+            Steps = sourceSteps.Select(step => step with { AppliedMeasurementRoi = null }).ToArray(),
             Source = sourceRecord.Source with { Unit = sourceRecord.Source.Unit + ".changed" }
         };
         InspectionRunRecordJson.Write(incompatiblePath, incompatibleRecord);
@@ -1210,7 +1597,7 @@ internal static class ShellOrderedRunHistoryVerification
             Path.GetFullPath(path),
             StringComparison.OrdinalIgnoreCase));
 
-    private static async Task<SourceQualityReport?> WaitForSourceQualityAsync(
+    internal static async Task<SourceQualityReport?> WaitForSourceQualityAsync(
         SourceQualityWorkspaceViewModel workspace)
     {
         var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(5);
@@ -1679,33 +2066,64 @@ internal static class ShellOrderedRunHistoryVerification
         File.Copy(shell.Workbench.Source.Path, secondSource, overwrite: true);
         var queue = shell.Workbench.InspectionQueue;
         queue.AddSources([shell.Workbench.Source.Path, secondSource]);
-        var runs = 0;
-        shell.Workbench.OrderedRunCompleted += (_, _) => runs++;
+        var recipeBytes = File.ReadAllBytes(recipePath);
+        var recipeHash = ComputeHashBytes(recipeBytes);
+        var sourceHash = ComputeHashBytes(File.ReadAllBytes(shell.Workbench.Source.Path));
+        var executions = shell.Workbench.ExecutionLog;
+        var notifications = 0;
+        shell.Workbench.OrderedRunCompleted += (_, _) => notifications++;
         queue.RunAllCommand.Execute(null);
         if (!await WaitUntilAsync(() => !queue.IsRunning, TimeSpan.FromSeconds(15))) throw new TimeoutException("Owned queue record-save fault did not finish.");
         var first = queue.Samples[0];
         var pending = first.Record;
         var calculation = shell.Workbench.CurrentOrderedRunResult;
-        check("real queue stops at record-save failure with calculation retained", runs == 1 && queue.HasPendingRecordSave && pending is not null
-            && calculation?.Status == ResultStatus.Pass && first.Steps.Count == 1 && queue.Samples[1].State == InspectionQueueItemState.Untested,
-            $"runs={runs};pending={queue.HasPendingRecordSave};next={queue.Samples[1].State}");
+        var second = queue.Samples[1];
+        check("real queue stops at record-save failure with calculation retained", notifications == 1 && executions.Count == 1
+            && queue.HasPendingRecordSave && pending is not null && first.RunRecordPath is null && ReferenceEquals(queue.SelectedSample, first)
+            && calculation?.Status == ResultStatus.Pass && first.Steps.Count == 1 && second.State == InspectionQueueItemState.Untested,
+            $"executions={executions.Count};completionNotifications={notifications};pending={queue.HasPendingRecordSave};stoppedAt={first.SourcePath};next={second.State}");
         check("pending real queue blocks teaching import and re-entry", !queue.UseSelectedInputForTeachingCommand.CanExecute(null)
             && !queue.RunAllCommand.CanExecute(null) && shell.Workbench.IsRecipeMutationBlocked, $"import={queue.CanUseSelectedInputForTeaching}");
         queue.RetryRecordSaveCommand.Execute(null);
-        check("failed real save retry does not calculate again", runs == 2 && queue.HasPendingRecordSave && ReferenceEquals(pending, first.Record)
-            && ReferenceEquals(calculation, shell.Workbench.CurrentOrderedRunResult), $"completionNotifications={runs};runId={first.Record?.RunId}");
+        check("failed real save retry does not calculate again", notifications == 2 && executions.Count == 1
+            && queue.HasPendingRecordSave && ReferenceEquals(pending, first.Record) && ReferenceEquals(calculation, shell.Workbench.CurrentOrderedRunResult)
+            && second.State == InspectionQueueItemState.Untested && !queue.IsRunning,
+            $"executions={executions.Count};completionNotifications={notifications};runId={first.Record?.RunId}");
         File.Delete(blockedRoot);
-        queue.RetryRecordSaveCommand.Execute(null);
-        var record = ReadRecord(first.RunRecordPath);
-        check("successful real save retry retains original identity and leaves remainder idle", !queue.HasPendingRecordSave && record is not null && pending is not null && record.RunId == pending.RunId
-            && record?.RecordedAtUtc == pending?.RecordedAtUtc && record?.Recipe.Sha256 == pending?.Recipe.Sha256
-            && record?.Source.Sha256 == pending?.Source.Sha256 && ReferenceEquals(calculation, shell.Workbench.CurrentOrderedRunResult)
-            && queue.Samples[1].State == InspectionQueueItemState.Untested && !queue.IsRunning, first.RunRecordPath ?? "no record");
+        try
+        {
+            // Keep the owned recipe valid JSON while changing its saved content identity.
+            File.AppendAllText(recipePath, " ");
+            queue.RetryRecordSaveCommand.Execute(null);
+            var record = ReadRecord(first.RunRecordPath);
+            check("successful real save retry retains original identity and leaves remainder idle",
+                !queue.HasPendingRecordSave && record is not null && pending is not null && record.RunId == pending.RunId
+                && record.RecordedAtUtc.EqualsExact(pending.RecordedAtUtc) && record.Recipe.Sha256 == pending.Recipe.Sha256
+                && record.Source.Sha256 == pending.Source.Sha256 && record.Recipe.Sha256 == recipeHash && record.Source.Sha256 == sourceHash
+                && record.Source.Path == first.SourcePath && record.Recipe.Path == recipePath && ReferenceEquals(calculation, shell.Workbench.CurrentOrderedRunResult)
+                && notifications == 3 && executions.Count == 1 && second.State == InspectionQueueItemState.Untested && !queue.IsRunning,
+                $"executions={executions.Count};completionNotifications={notifications};runId={record?.RunId};at={record?.RecordedAtUtc:O};recipe={record?.Recipe.Sha256};source={record?.Source.Sha256}");
+            var remainingDisabled = !queue.RunRemainingCommand.CanExecute(null);
+            queue.RunRemainingCommand.Execute(null);
+            var records = Directory.GetFiles(blockedRoot, "run-record.json", SearchOption.AllDirectories);
+            check("T-W03 changed recipe blocks remaining files and preserves the sole saved record",
+                remainingDisabled && !queue.IsRunning && second.State == InspectionQueueItemState.Untested && queue.RemainingCount == 1
+                && notifications == 3 && executions.Count == 1 && ReferenceEquals(calculation, shell.Workbench.CurrentOrderedRunResult)
+                && records.Length == 1 && records[0] == first.RunRecordPath,
+                $"disabled={remainingDisabled};executions={executions.Count};records={records.Length};path={first.RunRecordPath};next={second.State}");
+        }
+        finally
+        {
+            File.WriteAllBytes(recipePath, recipeBytes);
+        }
         var firstRecordPath = first.RunRecordPath;
+        var canResume = queue.RunRemainingCommand.CanExecute(null);
         queue.RunRemainingCommand.Execute(null);
         if (!await WaitUntilAsync(() => !queue.IsRunning, TimeSpan.FromSeconds(15))) throw new TimeoutException("Owned remaining-file Run did not finish.");
-        check("explicit real remainder Run preserves the saved first record", first.RunRecordPath == firstRecordPath && first.Record?.RunId == pending?.RunId
-            && queue.Samples[1].State == InspectionQueueItemState.Pass && queue.Samples[1].Record?.Source.Path == secondSource, $"first={first.Record?.RunId};second={queue.Samples[1].Record?.RunId}");
+        check("explicit real remainder Run preserves the saved first record", canResume && executions.Count == 2 && notifications == 4
+            && first.RunRecordPath == firstRecordPath && first.Record?.RunId == pending?.RunId
+            && second.State == InspectionQueueItemState.Pass && second.Record?.Source.Path == secondSource && second.Record.Recipe.Sha256 == recipeHash,
+            $"enabled={canResume};executions={executions.Count};completionNotifications={notifications};first={first.Record?.RunId};second={second.Record?.RunId}");
     }
 
     private static bool VerifyResultsValueValidityScenarios(
@@ -1970,9 +2388,9 @@ internal static class ShellOrderedRunHistoryVerification
             (Id: "flatness", Tool: "plane-flatness", Version: "height-measurement-execution-v1", Unit: "mm", Evidence: HeightMeasurementEvidence.DeclaredUnit("Declared mm only"), Token: "not GD&T minimum-zone", Korean: "GD&T 최소영역"),
             (Id: "future", Tool: "thickness", Version: "future-definition-v2", Unit: "raw-height", Evidence: HeightMeasurementEvidence.RawHeight(), Token: "Measurement definition unavailable", Korean: "측정 방식 확인 불가"),
             (Id: "legacy", Tool: "thickness", Version: (string?)null, Unit: "raw-height", Evidence: HeightMeasurementEvidence.Unavailable(), Token: "Measurement definition unavailable", Korean: "측정 방식 확인 불가"),
-            (Id: "declared", Tool: "thickness", Version: "height-measurement-execution-v1", Unit: "mm", Evidence: HeightMeasurementEvidence.DeclaredUnit("Declared mm only"), Token: "Declared input unit", Korean: "입력 단위만 선언됨"),
-            (Id: "calibrated", Tool: "thickness", Version: "height-measurement-execution-v1", Unit: "mm", Evidence: HeightMeasurementEvidence.CalibratedPhysical("sensor.test", "calibration.recorded", "frame.test", "Saved calibration evidence"), Token: "Recorded input calibration", Korean: "기록된 입력 교정"),
-            (Id: "unavailable", Tool: "thickness", Version: "height-measurement-execution-v1", Unit: "mm", Evidence: HeightMeasurementEvidence.Unavailable(), Token: "Input unit evidence unavailable", Korean: "입력 단위 근거 없음"),
+            (Id: "declared", Tool: "thickness", Version: "height-measurement-execution-v1", Unit: "mm", Evidence: HeightMeasurementEvidence.DeclaredUnit("Declared mm only"), Token: "Declared input unit", Korean: "입력 단위만 지정 · Calibration 기록 없음"),
+            (Id: "calibrated", Tool: "thickness", Version: "height-measurement-execution-v1", Unit: "mm", Evidence: HeightMeasurementEvidence.CalibratedPhysical("sensor.test", "calibration.recorded", "frame.test", "Saved calibration evidence"), Token: "Recorded input calibration", Korean: "입력 Calibration"),
+            (Id: "unavailable", Tool: "thickness", Version: "height-measurement-execution-v1", Unit: "mm", Evidence: HeightMeasurementEvidence.Unavailable(), Token: "Input unit evidence unavailable", Korean: "입력 단위 및 Calibration 기록 미확인"),
             (Id: "volume-missing-unit", Tool: "volume", Version: "height-measurement-execution-v1", Unit: "mm", Evidence: HeightMeasurementEvidence.DeclaredUnit("Declared mm only"), Token: "Measurement units: Unknown", Korean: "측정 단위: Unknown"),
             (Id: "mixed-units", Tool: "gap-flush", Version: "height-measurement-execution-v1", Unit: "raw-height", Evidence: HeightMeasurementEvidence.RawHeight(), Token: "model, raw-height", Korean: "model, raw-height"),
             (Id: "error-unit", Tool: "volume", Version: "height-measurement-execution-v1", Unit: "mm", Evidence: HeightMeasurementEvidence.DeclaredUnit("Declared mm only"), Token: "Measurement units: mm^3", Korean: "측정 단위: mm^3"),

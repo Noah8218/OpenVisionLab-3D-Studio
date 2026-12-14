@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
@@ -367,10 +368,10 @@ internal static class SourceQualityWorkspaceVerification
                 && koreanError.IsError
                 && !koreanError.IsPass
                 && englishTitle == "Finite valid-cell coordinates"
-                && koreanError.Title == "유한 유효 셀 좌표"
+                && koreanError.Title == "좌표 검사"
                 && koreanError.State == "오류"
                 && koreanError.Detail.Contains("샘플 5", StringComparison.Ordinal)
-                && koreanError.Evidence.StartsWith("진단 근거:", StringComparison.Ordinal)
+                && koreanError.Evidence.StartsWith("상세 ·", StringComparison.Ordinal)
                 && koreanError.Evidence.EndsWith(LongErrorEvidence, StringComparison.Ordinal)
                 && koreanError.HasEvidence,
                 $"aggregate={viewModel.GridDiagnosticsState},englishTitle={englishTitle},koreanTitle={koreanError.Title},state={koreanError.State},detail={koreanError.Detail},evidenceLength={koreanError.Evidence.Length}");
@@ -913,7 +914,7 @@ internal static class SourceQualityWorkspaceVerification
                     IsVisible: true,
                     TextWrapping: TextWrapping.Wrap
                 }
-                && evidenceText.Text.StartsWith("진단 근거:", StringComparison.Ordinal)
+                && evidenceText.Text.StartsWith("상세 ·", StringComparison.Ordinal)
                 && evidenceText.ActualWidth > 0
                 && evidenceText.ActualHeight > 0;
             return new(
@@ -1196,16 +1197,23 @@ internal static class SourceQualityWorkspaceVerification
                 AutomationProperties.GetAutomationId(text) == "SourceQualityMeasurementEvidence");
             var calibration = FindVisualDescendants<TextBlock>(view).SingleOrDefault(text =>
                 AutomationProperties.GetAutomationId(text) == "SourceQualityMeasurementCalibration");
+            var coordinates = FindVisualDescendants<TextBlock>(view).SingleOrDefault(text =>
+                text.Text == viewModel.CoordinateSummary);
             var screenshotPath = Path.Combine(
                 GetReportDirectory(reportPath) ?? Environment.CurrentDirectory,
                 "measurement-evidence",
                 "calibrated-state.png");
-            if (calibration is not null)
-            {
-                WpfScreenshotCapture.Save(
-                    WpfScreenshotCapture.Capture(calibration).Bitmap,
-                    screenshotPath);
-            }
+            // Allow the Expander transition to finish before scrolling the identity card into view.
+            var frame = new DispatcherFrame();
+            var timer = new DispatcherTimer(DispatcherPriority.Background, host.Dispatcher) { Interval = TimeSpan.FromMilliseconds(300) };
+            timer.Tick += (_, _) => frame.Continue = false;
+            timer.Start();
+            try { Dispatcher.PushFrame(frame); }
+            finally { timer.Stop(); }
+            FindVisualDescendants<ScrollViewer>(view).First().ScrollToBottom();
+            host.Dispatcher.Invoke(DispatcherPriority.Background, new Action(host.UpdateLayout));
+            var capture = WpfScreenshotCapture.Capture(view);
+            WpfScreenshotCapture.Save(capture.Bitmap, screenshotPath);
 
             var passed = state is
                 {
@@ -1231,10 +1239,16 @@ internal static class SourceQualityWorkspaceVerification
                 }
                 && calibration.Text.Contains("sensor-runtime", StringComparison.Ordinal)
                 && calibration.Text.Contains("calibration-runtime", StringComparison.Ordinal)
-                && calibration.Text.Contains("frame.runtime-calibrated", StringComparison.Ordinal);
+                && calibration.Text.Contains("frame.runtime-calibrated", StringComparison.Ordinal)
+                && coordinates?.Text.Contains(snapshot.Unit, StringComparison.Ordinal) == true
+                && HasRenderedText(view, coordinates, capture)
+                && HasRenderedText(view, state, capture)
+                && HasRenderedText(view, measurement, capture)
+                && HasRenderedText(view, calibration, capture);
+            var inputDetails = VerifyInputUnitDetails(host, snapshot, Path.GetDirectoryName(screenshotPath)!);
             return new(
-                passed,
-                $"apartment=STA|state={state?.Text}|stateSize={state?.ActualWidth:0.###}x{state?.ActualHeight:0.###}|evidenceVisible={measurement?.IsVisible}|evidenceWrap={measurement?.TextWrapping}|calibrationVisible={calibration?.IsVisible}|calibrationWrap={calibration?.TextWrapping}|calibrationSize={calibration?.ActualWidth:0.###}x{calibration?.ActualHeight:0.###}|screenshot={screenshotPath}");
+                passed && inputDetails,
+                $"apartment=STA|state={state?.Text}|coordinates={coordinates?.Text}|calibrationRendered={passed}|inputUnitDetails={inputDetails}|screenshot={screenshotPath}");
         }
         catch (Exception exception)
         {
@@ -1255,6 +1269,53 @@ internal static class SourceQualityWorkspaceVerification
 
     private static string DescribeBrush(Brush? brush) =>
         brush is SolidColorBrush solid ? solid.Color.ToString() : brush?.ToString() ?? "null";
+
+    private static bool VerifyInputUnitDetails(Window host, C3DHeightFieldSnapshot snapshot, string directory)
+    {
+        var path = Path.Combine(directory, "unit-source.C3D");
+        snapshot.SaveC3D(path);
+        using var workbench = new ToolWorkbenchViewModel(Path.Combine(directory, "recent.json"));
+        workbench.SetC3DSource(path, markDirty: false);
+        var view = new RecipeDataView { DataContext = workbench };
+        host.Content = view;
+        var details = (Expander)view.FindName("TeachingDataInformation");
+        details.IsExpanded = true;
+        foreach (var language in new[] { OpenVisionLanguage.English, OpenVisionLanguage.Korean })
+        {
+            OpenVisionLanguageService.SetLanguage(language, save: false);
+            host.Dispatcher.Invoke(DispatcherPriority.Background, new Action(host.UpdateLayout));
+            var caption = FindVisualDescendants<TextBlock>(details).Single(text => text.Text == workbench.SourceContractSummary);
+            var capture = WpfScreenshotCapture.Capture(view);
+            WpfScreenshotCapture.Save(capture.Bitmap, Path.Combine(directory, $"input-unit-{language}.png"));
+            var korean = language == OpenVisionLanguage.Korean;
+            if (!caption.Text.Contains((korean ? "입력 단위: " : "Input unit: ") + workbench.Source.Unit, StringComparison.Ordinal)
+                || !caption.Text.Contains(workbench.Source.FrameId, StringComparison.Ordinal)
+                || !caption.Text.Contains(korean ? "Calibration: 입력 정보 참조" : "Physical calibration: see input details", StringComparison.Ordinal)
+                || !HasRenderedText(view, caption, capture) || workbench.CurrentOrderedRunResult is not null) return false;
+        }
+
+        return true;
+    }
+
+    private static bool HasRenderedText(FrameworkElement view, TextBlock text, WpfScreenshotCaptureResult capture)
+    {
+        var bounds = text.TransformToAncestor(view).TransformBounds(new Rect(text.RenderSize));
+        if (!text.IsVisible || bounds.IsEmpty || !new Rect(view.RenderSize).Contains(bounds)) return false;
+        var rect = new Int32Rect((int)bounds.Left, (int)bounds.Top, (int)bounds.Width, (int)bounds.Height);
+        if (rect.Width == 0 || rect.Height == 0) return false;
+        var pixels = new byte[rect.Width * rect.Height * 4];
+        capture.Bitmap.CopyPixels(rect, pixels, rect.Width * 4, 0);
+        var min = 255;
+        var max = 0;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            var luminance = (pixels[i] * 19 + pixels[i + 1] * 183 + pixels[i + 2] * 54) >> 8;
+            min = Math.Min(min, luminance);
+            max = Math.Max(max, luminance);
+        }
+
+        return max - min >= 64;
+    }
 
     private static IEnumerable<T> FindVisualDescendants<T>(DependencyObject root)
         where T : DependencyObject

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -13,7 +14,11 @@ public sealed class HeightImageFrameConverter : IValueConverter, IMultiValueConv
 
     public static BitmapSource CreateBitmap(C3DHeightImageDisplayFrame frame) => bitmaps.GetValue(frame, value =>
     {
-        var bitmap = BitmapSource.Create(value.Width, value.Height, 96, 96, PixelFormats.Bgra32, null, value.Bgra32Pixels.ToArray(), value.Stride);
+        // BitmapSource.Create copies the pixels synchronously. Do not make a second full-frame staging copy.
+        var memory = value.Bgra32Pixels;
+        var pixels = MemoryMarshal.TryGetArray(memory, out var buffer) && buffer.Offset == 0 && buffer.Array?.Length == memory.Length
+            ? buffer.Array : memory.ToArray();
+        var bitmap = BitmapSource.Create(value.Width, value.Height, 96, 96, PixelFormats.Bgra32, null, pixels, value.Stride);
         bitmap.Freeze();
         return bitmap;
     });

@@ -8,7 +8,7 @@
         xmlns:viewerLocalization="clr-namespace:OpenVisionLab.ThreeD.Viewer.Localization;assembly=OpenVisionLab.ThreeD.Viewer"
         xmlns:tooling="clr-namespace:OpenVisionLab.ThreeD.Shell.Views.Tooling"
         xmlns:behaviors="clr-namespace:OpenVisionLab.ThreeD.Shell.Behaviors"
-        Title="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.WindowTitle, Korean='랜드마크 대응 Tool Lab | OpenVisionLab 3D Studio', English='Landmark Correspondence Tool Lab | OpenVisionLab 3D Studio'}"
+        Title="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.WindowTitle, Korean='Landmark 대응점 Tool Lab | OpenVisionLab 3D Studio', English='Landmark Correspondence Tool Lab | OpenVisionLab 3D Studio'}"
         Width="1680"
         Height="940"
         MinWidth="1200"
@@ -31,7 +31,7 @@
             <RowDefinition Height="300" />
         </Grid.RowDefinitions>
 
-        <shell:StudioTitleBarView TitleText="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.Subtitle, Korean='랜드마크 대응 Tool Lab', English='Landmark Correspondence Tool Lab'}" />
+        <shell:StudioTitleBarView TitleText="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.Subtitle, Korean='Landmark 대응점 Tool Lab', English='Landmark Correspondence Tool Lab'}" />
 
         <Border Grid.Row="1"
                 Margin="16,16,16,0"
@@ -50,18 +50,18 @@
                     <ui:Button Appearance="Primary" Margin="0,0,6,0" Content="{Binding Localization.Preview}"
                                Icon="{ui:SymbolIcon Eye24}"
                                Command="{Binding PreviewSelectedStepCommand}"
-                               ToolTip="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.PreviewTip, Korean='현재 적용된 교점 기준점 4개와 기준 사면체를 직접 검증합니다.', English='Explicitly validate the four current Applied CornerAnchors and reference tetrahedron'}"
-                               AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.PreviewAction, Korean='랜드마크 대응 미리보기', English='Preview Landmark Correspondence'}" />
+                               ToolTip="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.PreviewTip, Korean='적용된 교점 4개와 기준 사면체 검증', English='Check four applied anchors and the reference tetrahedron'}"
+                               AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.PreviewAction, Korean='Landmark 대응점 미리보기', English='Preview Landmark Correspondence'}" />
                     <ui:Button Margin="0,0,6,0" Content="{Binding Localization.ShowInput}"
                                Icon="{ui:SymbolIcon ArrowSync24}"
                                Click="RefreshViewsButton_Click"
                                ToolTip="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.ShowInputTip, Korean='입력 보기 새로고침', English='Refresh input view'}"
-                               AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.ShowInputAction, Korean='랜드마크 대응 보기 새로 고침', English='Refresh Landmark Correspondence views'}" />
+                               AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.ShowInputAction, Korean='Landmark 대응점 새로고침', English='Refresh Landmark Correspondence views'}" />
                     <ui:Button Content="{Binding Localization.Publish}"
                                Icon="{ui:SymbolIcon CheckmarkCircle24}"
                                Command="{Binding PublishSelectedStepCommand}"
 
-                               AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.PublishAction, Korean='랜드마크 대응 출력 적용', English='Apply Landmark Correspondence output'}" />
+                               AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.PublishAction, Korean='Landmark 대응점 적용', English='Apply Landmark Correspondence output'}" />
                 </WrapPanel>
             </Grid>
         </Border>
@@ -85,7 +85,7 @@
                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                         <Border Padding="10,6" Background="{DynamicResource ThreeD.CommandBarBrush}">
                             <StackPanel>
-                                    <DockPanel><ui:SymbolIcon Width="16" Height="16" Margin="0,0,5,0" Symbol="TargetArrow24" /><TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{Binding Localization.Input}" /><TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.SourceInputs, Korean=' | 원본 좌표계 / 적용된 교점 기준점 입력 4개', English=' | Source Frame / Four Applied CornerAnchor Inputs'}" /></DockPanel>
+                                    <DockPanel><ui:SymbolIcon Width="16" Height="16" Margin="0,0,5,0" Symbol="TargetArrow24" /><TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{Binding Localization.Input}" /><TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.SourceInputs, Korean=' | 원본 좌표계 · 적용된 교점 4개', English=' | Source Frame / Four Applied CornerAnchor Inputs'}" /></DockPanel>
                                 <TextBlock TextWrapping="Wrap" Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" ><TextBlock.ToolTip><TextBlock Text="{Binding LandmarkCorrespondenceUpstreamSummary}" MaxWidth="560" TextWrapping="Wrap" /></TextBlock.ToolTip><TextBlock.Text><MultiBinding Converter="{StaticResource ToolLabRuntimeText}" ConverterParameter="LandmarkCorrespondenceSummary"><Binding Path="LandmarkCorrespondenceUpstreamSummary" /><Binding Path="Revision" Source="{x:Static viewerLocalization:ViewerLocalization.Shared}" /></MultiBinding></TextBlock.Text></TextBlock>
                             </StackPanel>
                         </Border>
@@ -102,28 +102,28 @@
                                 <TextBlock TextWrapping="Wrap" Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" ><TextBlock.ToolTip><TextBlock Text="{Binding LandmarkCorrespondenceExecutionSummary}" MaxWidth="560" TextWrapping="Wrap" /></TextBlock.ToolTip><TextBlock.Text><MultiBinding Converter="{StaticResource ToolLabRuntimeText}" ConverterParameter="LandmarkCorrespondenceSummary"><Binding Path="LandmarkCorrespondenceExecutionSummary" /><Binding Path="Revision" Source="{x:Static viewerLocalization:ViewerLocalization.Shared}" /></MultiBinding></TextBlock.Text><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource ThreeD.DockPanelCaptionTextStyle}"><Style.Triggers><DataTrigger Binding="{Binding LandmarkCorrespondenceExecutionSummary}" Value="Recipe opened; Preview is required."><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
                                 <TextBlock TextWrapping="Wrap" Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" ><TextBlock.Text><MultiBinding Converter="{StaticResource ToolLabRuntimeText}" ConverterParameter="LandmarkCorrespondenceSummary"><Binding Path="LandmarkCorrespondenceEvidenceSummary" /><Binding Path="Revision" Source="{x:Static viewerLocalization:ViewerLocalization.Shared}" /></MultiBinding></TextBlock.Text></TextBlock>
                                 <Expander Margin="0,5,0,0" IsExpanded="False" Header="{i18n:ThreeDText Key=ThreeD.ToolLab.OutputDetails, Korean='출력 정보', English='Output details'}"><TextBlock TextWrapping="Wrap" Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" ><TextBlock.Text><MultiBinding Converter="{StaticResource ToolLabRuntimeText}" ConverterParameter="LandmarkCorrespondenceSummary"><Binding Path="LandmarkCorrespondenceOutputHashSummary" /><Binding Path="Revision" Source="{x:Static viewerLocalization:ViewerLocalization.Shared}" /></MultiBinding></TextBlock.Text></TextBlock></Expander>
-                                    <TextBlock TextWrapping="Wrap" Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.NoFabricatedSurface, Korean='티칭한 기준 좌표 집합을 표시합니다.', English='Shows the taught reference coordinates.'}" />
+                                    <TextBlock TextWrapping="Wrap" Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.NoFabricatedSurface, Korean='티칭한 기준 좌표', English='Taught reference coordinates'}" />
                             </StackPanel>
                         </Border>
                         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <Grid Margin="14">
                             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
                             <UniformGrid Columns="2" Margin="0,0,0,8">
-                                <StackPanel Margin="0,0,8,0"><TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.ReferenceFrame, Korean='기준 좌표계', English='Reference frame'}" /><TextBox Margin="0,4,0,0" Text="{Binding CorrespondenceReferenceFrameId, UpdateSourceTrigger=PropertyChanged}" ToolTip="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.ReferenceFrameTip, Korean='기준 좌표계의 이름을 입력합니다.', English='Named reference coordinate frame'}" /></StackPanel>
-                                <StackPanel><TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.Unit, Korean='단위', English='Unit'}" /><TextBox Margin="0,4,0,0" Text="{Binding CorrespondenceReferenceUnit, UpdateSourceTrigger=PropertyChanged}" ToolTip="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.UnitTip, Korean='기준 좌표의 측정 단위를 입력합니다.', English='Reference-coordinate unit'}" /></StackPanel>
+                                <StackPanel Margin="0,0,8,0"><TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.ReferenceFrame, Korean='기준 좌표계', English='Reference frame'}" /><TextBox Margin="0,4,0,0" Text="{Binding CorrespondenceReferenceFrameId, UpdateSourceTrigger=PropertyChanged}" ToolTip="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.ReferenceFrameTip, Korean='기준 좌표계 이름', English='Reference frame name'}" /></StackPanel>
+                                <StackPanel><TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.Unit, Korean='단위', English='Unit'}" /><TextBox Margin="0,4,0,0" Text="{Binding CorrespondenceReferenceUnit, UpdateSourceTrigger=PropertyChanged}" ToolTip="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.UnitTip, Korean='기준 좌표의 측정 단위', English='Reference coordinate unit'}" /></StackPanel>
                             </UniformGrid>
                             <UniformGrid Grid.Row="1" Columns="2" Margin="0,0,0,8">
-                                <StackPanel Margin="0,0,8,0"><TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.Provenance, Korean='출처', English='Provenance'}" /><TextBox Margin="0,4,0,0" Text="{Binding CorrespondenceReferenceProvenance, UpdateSourceTrigger=PropertyChanged}" ToolTip="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.ProvenanceTip, Korean='기준 좌표의 생성 출처를 입력합니다.', English='Reference coordinate provenance'}" /></StackPanel>
-                                <StackPanel><TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.Revision, Korean='리비전', English='Revision'}" /><TextBox Margin="0,4,0,0" Text="{Binding CorrespondenceReferenceRevision, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding IsReadOnlySampleView}" ToolTip="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.RevisionTip, Korean='기준 좌표의 리비전 식별자를 입력합니다.', English='Reference-coordinate revision'}" /></StackPanel>
+                                <StackPanel Margin="0,0,8,0"><TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.Provenance, Korean='출처', English='Provenance'}" /><TextBox Margin="0,4,0,0" Text="{Binding CorrespondenceReferenceProvenance, UpdateSourceTrigger=PropertyChanged}" ToolTip="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.ProvenanceTip, Korean='기준 좌표의 출처', English='Reference coordinate source'}" /></StackPanel>
+                                <StackPanel><TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.Revision, Korean='버전', English='Revision'}" /><TextBox Margin="0,4,0,0" Text="{Binding CorrespondenceReferenceRevision, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding IsReadOnlySampleView}" ToolTip="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.RevisionTip, Korean='기준 좌표의 버전 ID', English='Reference revision ID'}" /></StackPanel>
                             </UniformGrid>
                             <StackPanel Grid.Row="2" Margin="0,0,0,10">
                                 <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.MinimumTetrahedronVolume, Korean='최소 정규화 사면체 체적', English='Minimum normalized tetrahedron volume'}" />
-                                <TextBox Margin="0,4,0,0" Width="180" HorizontalAlignment="Left" Text="{Binding CorrespondenceMinimumNormalizedTetrahedronVolume, UpdateSourceTrigger=PropertyChanged}" ToolTip="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.MinimumVolumeTip, Korean='0과 1 사이의 값이며 입력 데이터와 기준 모두 이 값을 초과해야 합니다.', English='Strictly between 0 and 1; source and reference must both exceed it'}" />
+                                <TextBox Margin="0,4,0,0" Width="180" HorizontalAlignment="Left" Text="{Binding CorrespondenceMinimumNormalizedTetrahedronVolume, UpdateSourceTrigger=PropertyChanged}" ToolTip="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.MinimumVolumeTip, Korean='0과 1 사이. 입력과 기준의 정규화 체적이 모두 이 값보다 커야 합니다.', English='Between 0 and 1. Both input and reference must exceed this value.'}" />
                             </StackPanel>
                             <Border Grid.Row="3" Padding="10" Background="{DynamicResource ThreeD.PanelAlternateBrush}" BorderBrush="{DynamicResource ThreeD.DividerBrush}" BorderThickness="1">
                                 <Grid>
                                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                    <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.TaughtMappings, Korean='티칭된 대응', English='Taught mappings'}" />
+                                    <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.ToolLab.TaughtMappings, Korean='티칭한 대응점', English='Taught mappings'}" />
                                     <DataGrid Grid.Row="1" Margin="0,8,0,8" MaxWidth="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Grid}}" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" ItemsSource="{Binding SelectedCorrespondenceRows}" HeadersVisibility="Column" MinHeight="150" ScrollViewer.HorizontalScrollBarVisibility="Auto">
                                         <DataGrid.Resources>
                                             <Style x:Key="CorrespondenceIdTextStyle" TargetType="{x:Type TextBlock}" BasedOn="{x:Static DataGridTextColumn.DefaultElementStyle}">
@@ -137,7 +137,7 @@
                                             </Style>
                                         </DataGrid.Resources>
                                         <DataGrid.Columns>
-                                        <DataGridTextColumn Header="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.SourceAnchor, Korean='원본 앵커', English='Source anchor'}" Binding="{Binding SourceEntityId}" Width="*" MinWidth="160" ElementStyle="{StaticResource CorrespondenceIdTextStyle}" />
+                                        <DataGridTextColumn Header="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.SourceAnchor, Korean='원본 교점', English='Source anchor'}" Binding="{Binding SourceEntityId}" Width="*" MinWidth="160" ElementStyle="{StaticResource CorrespondenceIdTextStyle}" />
                                         <DataGridTextColumn Header="{i18n:ThreeDText Key=ThreeD.ToolLab.Correspondence.Reference, Korean='기준점', English='Reference'}" Binding="{Binding ReferenceLandmarkId}" Width="*" MinWidth="160" ElementStyle="{StaticResource CorrespondenceIdTextStyle}" />
                                             <DataGridTextColumn Header="X" Binding="{Binding ReferencePosition.X, StringFormat=0.##}" Width="Auto" MinWidth="100" />
                                             <DataGridTextColumn Header="Y" Binding="{Binding ReferencePosition.Y, StringFormat=0.##}" Width="Auto" MinWidth="100" />

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace OpenVisionLab.ThreeD.Core;
@@ -264,6 +266,39 @@ public sealed record InspectionRunStep(
     IReadOnlyList<string> ReferenceIds,
     IReadOnlyList<string> MeasurementIds);
 
+/// <summary>Fixed measurement rectangle actually sampled on a direct C3D input, in source grid coordinates.</summary>
+public sealed record InspectionAppliedMeasurementRoi(
+    string SourceSha256, string SourceEntityId, string FrameId, string Unit, int GridWidth, int GridHeight,
+    string SelectionId, ToolRecipeGridRectangle Rectangle, string EvidenceSha256)
+{
+    // A consistency check across the recorded fields, not an authenticity signature.
+    public string ComputeDigest(string stepId, string toolId, string outputId, string fingerprint) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            contract = "direct-c3d-measurement-roi-v1", stepId, toolId, outputId, fingerprint,
+            SourceSha256, SourceEntityId, FrameId, Unit, GridWidth, GridHeight, SelectionId,
+            Rectangle.Row, Rectangle.Column, Rectangle.RowCount, Rectangle.ColumnCount
+        })));
+
+    public bool Matches(InspectionRunStepResult step, InspectionRunSource source)
+    {
+        return step.ToolId is "thickness" or "warpage"
+            && step.InputEntityIds.Count == (step.ToolId == "thickness" ? 3 : 2)
+            && step.InputEntityIds[0] == SourceEntityId && step.InputEntityIds[^1] == SelectionId
+            && !string.IsNullOrWhiteSpace(SelectionId) && !string.IsNullOrWhiteSpace(FrameId)
+            && !string.IsNullOrWhiteSpace(Unit) && ToolRecipeValidationSampleDefinition.IsValidSourceSha256(SourceSha256)
+            && SourceEntityId == source.EntityId && FrameId == source.FrameId && Unit == source.Unit
+            && SourceSha256.Equals(source.Sha256, StringComparison.OrdinalIgnoreCase)
+            && GridWidth > 0 && GridHeight > 0 && (long)GridWidth * GridHeight <= int.MaxValue
+            && source.ByteLength == 8L + 4L * GridWidth * GridHeight
+            && Rectangle is { Row: >= 0, Column: >= 0, RowCount: > 0, ColumnCount: > 0 }
+            && (long)Rectangle.Row + Rectangle.RowCount <= GridHeight
+            && (long)Rectangle.Column + Rectangle.ColumnCount <= GridWidth
+            && step.AlgorithmEvidence is not null && step.SemanticFingerprint is { Length: 64 } fingerprint
+            && EvidenceSha256 == ComputeDigest(step.Id, step.ToolId, step.OutputEntityId, fingerprint);
+    }
+}
+
 public sealed record InspectionRunStepResult(
     int RecipeIndex,
     string Id,
@@ -279,6 +314,8 @@ public sealed record InspectionRunStepResult(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SemanticFingerprint { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public InspectionAppliedMeasurementRoi? AppliedMeasurementRoi { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InspectionRunAlgorithmEvidence? AlgorithmEvidence { get; init; }
     public string? OutputContentSha256 { get; init; }

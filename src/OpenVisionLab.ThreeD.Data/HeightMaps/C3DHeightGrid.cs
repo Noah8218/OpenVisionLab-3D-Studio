@@ -2,6 +2,8 @@ using System.IO;
 using System.Diagnostics;
 using System.Numerics;
 using System.Security.Cryptography;
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using OpenVisionLab.Vision3D.FeatureExtraction;
 
 namespace OpenVisionLab.ThreeD.Data;
@@ -17,6 +19,8 @@ public sealed class C3DHeightGrid
 
     private readonly float[] samples;
     private readonly C3DHeightImageFrame? signedDeltaFrame;
+    private readonly Lock heightMapGate = new();
+    private WeakReference<double[]>? sharedHeightMapValues;
 
     private C3DHeightGrid(
         string sourcePath,
@@ -144,7 +148,14 @@ public sealed class C3DHeightGrid
         int startRow,
         int startColumn,
         int endRow,
-        int endColumn)
+        int endColumn) => ReadLineProfile(startRow, startColumn, endRow, endColumn, includeMissing: false);
+
+    public HeightGridPoint[] ReadLineProfile(
+        int startRow,
+        int startColumn,
+        int endRow,
+        int endColumn,
+        bool includeMissing)
     {
         ValidateGridCoordinate(startRow, startColumn, nameof(startRow), nameof(startColumn));
         ValidateGridCoordinate(endRow, endColumn, nameof(endRow), nameof(endColumn));
@@ -160,9 +171,32 @@ public sealed class C3DHeightGrid
             {
                 points.Add(CreatePoint(value, row, column, Width, Height, DisplayMinimum, DisplayMaximum, Mean));
             }
+            else if (includeMissing)
+            {
+                points.Add(new HeightGridPoint(default, double.NaN, double.NaN, float.NaN, row, column));
+            }
         }
 
         return points.ToArray();
+    }
+
+    /// <summary>
+    /// Active viewers share the expanded map. A cached grid alone retains only the raw samples.
+    /// Use <see cref="ReadHeightMapValues"/> for an independent, writable copy.
+    /// </summary>
+    public ReadOnlyMemory<double> GetSharedHeightMapValues()
+    {
+        lock (heightMapGate)
+        {
+            if (sharedHeightMapValues is not null && sharedHeightMapValues.TryGetTarget(out var current))
+            {
+                return current;
+            }
+
+            var values = ReadHeightMapValues();
+            sharedHeightMapValues = new WeakReference<double[]>(values);
+            return values;
+        }
     }
 
     /// <summary>
@@ -170,14 +204,6 @@ public sealed class C3DHeightGrid
     /// C3D zero and non-finite samples are represented as <see cref="double.NaN"/>,
     /// which is the declared missing-value contract at the inspection boundary.
     /// </summary>
-    private double[]? sharedHeightMapValues;
-
-    /// <summary>
-    /// 이 불변 snapshot의 높이 값을 한 번만 만들어 돌려준다. 2.8M 셀이면 22MB라 탭마다 새로 만들면 느리다.
-    /// 호출자는 배열을 수정하면 안 된다. 수정이 필요하면 <see cref="ReadHeightMapValues"/>를 쓴다.
-    /// </summary>
-    public ReadOnlyMemory<double> GetSharedHeightMapValues() => sharedHeightMapValues ??= ReadHeightMapValues();
-
     public double[] ReadHeightMapValues()
     {
         if (signedDeltaFrame is not null) return signedDeltaFrame.DisplayValues.ToArray();
@@ -218,6 +244,7 @@ public sealed class C3DHeightGrid
                 Mean,
                 CancellationToken.None,
                 progress: null,
+                validCount: ValidSampleCount,
                 zeroIsMissing: !IsSignedDelta);
         var pointsMilliseconds = Stopwatch.GetElapsedTime(pointsStart).TotalMilliseconds;
         var loadPerformance = LoadPerformance with
@@ -268,7 +295,7 @@ public sealed class C3DHeightGrid
         if (!summary.Success) throw new InvalidDataException(summary.Message);
         var stride = CalculatePointStride(samples.Length, maxRenderedPoints);
         var points = stride == 0 ? [] : CreatePoints(samples, frame.Width, frame.Height, stride, (float)frame.DefaultDisplayMinimum,
-            (float)frame.DefaultDisplayMaximum, frame.Mean, CancellationToken.None, null, zeroIsMissing: false);
+            (float)frame.DefaultDisplayMaximum, frame.Mean, CancellationToken.None, null, summary.ValidSampleCount, zeroIsMissing: false);
         return new C3DHeightGrid(frame.SourcePath, 0, frame.SourceContentSha256, frame.Width, frame.Height,
             summary.ValidSampleCount, summary.ZeroSampleCount, (float)frame.Minimum, (float)frame.Maximum, frame.Mean,
             C3DHeightDistribution.Create(summary), new(0, 0, 0, 0, Stopwatch.GetElapsedTime(start).TotalMilliseconds), stride, points, samples, frame);
@@ -286,26 +313,45 @@ public sealed class C3DHeightGrid
         var totalStart = Stopwatch.GetTimestamp();
         cancellationToken.ThrowIfCancellationRequested();
         progress?.Report(0.0);
-        using var reader = new BinaryReader(File.OpenRead(path));
-        var layout = C3DSourceTopology.ReadAndValidate(reader.BaseStream);
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            bufferSize: 1, FileOptions.SequentialScan);
+        Span<byte> header = stackalloc byte[8];
+        var layout = C3DSourceTopology.ReadAndValidate(stream, header);
         var width = layout.Width;
         var height = layout.Height;
         var sampleCount = layout.SampleCount;
 
+        // Decode directly into the immutable grid. Hash the exact wire bytes, including NaN payloads,
+        // before any endian conversion. Keep the original 16,384-cell cancellation cadence.
+        const int blockCells = 16 * 1024;
         var samples = new float[sampleCount];
         var readStart = Stopwatch.GetTimestamp();
-        for (var i = 0; i < samples.Length; i++)
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(header);
+        long hashTicks = Stopwatch.GetTimestamp() - readStart;
+        for (var i = 0; i < sampleCount; i += blockCells)
         {
-            if ((i & 0x3fff) == 0)
+            cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report(5.0 + 60.0 * i / sampleCount);
+            var block = samples.AsSpan(i);
+            if (block.Length > blockCells) block = block[..blockCells];
+            var bytes = MemoryMarshal.AsBytes(block);
+            stream.ReadExactly(bytes);
+            var hashStart = Stopwatch.GetTimestamp();
+            hash.AppendData(bytes);
+            hashTicks += Stopwatch.GetTimestamp() - hashStart;
+            if (!BitConverter.IsLittleEndian)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report(5.0 + 60.0 * i / Math.Max(1, samples.Length));
+                var bits = MemoryMarshal.Cast<float, int>(block);
+                BinaryPrimitives.ReverseEndianness(bits, bits);
             }
-
-            var value = reader.ReadSingle();
-            samples[i] = value;
         }
-        var readMilliseconds = Stopwatch.GetElapsedTime(readStart).TotalMilliseconds;
+        cancellationToken.ThrowIfCancellationRequested();
+        var finishStart = Stopwatch.GetTimestamp();
+        var contentSha256 = Convert.ToHexString(hash.GetHashAndReset());
+        hashTicks += Stopwatch.GetTimestamp() - finishStart;
+        var hashMilliseconds = hashTicks * 1000d / Stopwatch.Frequency;
+        var readMilliseconds = Stopwatch.GetElapsedTime(readStart).TotalMilliseconds - hashMilliseconds;
         progress?.Report(65.0);
         var distributionStart = Stopwatch.GetTimestamp();
         var summary = new HeightGridSummaryTool().Execute(
@@ -333,16 +379,11 @@ public sealed class C3DHeightGrid
         var pointsStart = Stopwatch.GetTimestamp();
         var points = pointStride == 0
             ? []
-            : CreatePoints(samples, width, height, pointStride, min, max, mean, cancellationToken, progress);
+            : CreatePoints(samples, width, height, pointStride, min, max, mean, cancellationToken, progress, validCount);
         var pointsMilliseconds = Stopwatch.GetElapsedTime(pointsStart).TotalMilliseconds;
         cancellationToken.ThrowIfCancellationRequested();
         progress?.Report(96.0);
-        var sourceByteLength = reader.BaseStream.Length;
-        reader.BaseStream.Position = 0;
-        var hashStart = Stopwatch.GetTimestamp();
-        var contentSha256 = Convert.ToHexString(SHA256.HashData(reader.BaseStream));
-        var hashMilliseconds = Stopwatch.GetElapsedTime(hashStart).TotalMilliseconds;
-        cancellationToken.ThrowIfCancellationRequested();
+        var sourceByteLength = layout.ExpectedByteLength;
         var loadPerformance = new C3DHeightGridLoadPerformance(
             readMilliseconds,
             distributionMilliseconds,
@@ -379,9 +420,13 @@ public sealed class C3DHeightGrid
         double mean,
         CancellationToken cancellationToken,
         IProgress<double>? progress,
+        int validCount,
         bool zeroIsMissing = true)
     {
+        // Reserve only the normal preview budget. A sparse full-resolution export may have few points.
+        var sampledCells = (1 + (width - 1) / stride) * (1 + (height - 1) / stride);
         var points = new List<HeightGridPoint>();
+        if (sampledCells <= 55_000) points.EnsureCapacity(Math.Min(sampledCells, validCount));
         var progressRowInterval = Math.Max(stride, height / 32);
         for (var row = 0; row < height; row += stride)
         {

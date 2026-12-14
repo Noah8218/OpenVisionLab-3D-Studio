@@ -54,7 +54,7 @@
                     BorderBrush="{DynamicResource ThreeD.DividerBrush}"
                     BorderThickness="1"
                     CornerRadius="3"
-                    AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.DisplayedOutputs.CurrentViewerArtifactAccessible, Korean='현재 뷰어 결과', English='Current viewer artifact'}">
+                    AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.DisplayedOutputs.CurrentViewerArtifactAccessible, Korean='현재 Viewer 결과', English='Current viewer artifact'}">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock FontSize="12"
                                FontWeight="Normal"
@@ -150,16 +150,16 @@
                                                    Icon="{ui:SymbolIcon Eye24}"
                                                    Command="{Binding DataContext.ShowDisplayedOutputInViewerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                    CommandParameter="{Binding}"
-                                                   ToolTip="{i18n:ThreeDText Key=ThreeD.Workbench.DisplayedOutputs.ShowInViewerTip, Korean='C3D는 기본 3D 뷰어에, signed-delta는 Height Image에 표시합니다.', English='Show C3D in the main 3D Viewer or signed-delta in Height Image'}"
+                                                   ToolTip="{i18n:ThreeDText Key=ThreeD.Workbench.DisplayedOutputs.ShowInViewerTip, Korean='C3D는 3D Viewer, signed-delta는 Height Image에 표시', English='C3D in 3D Viewer, signed-delta in Height Image'}"
                                                    Visibility="{Binding CanShowInViewer, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                   AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.DisplayedOutputs.ShowInViewerAction, Korean='결과를 뷰어에 표시', English='Show output in Viewer'}" />
+                                                   AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.DisplayedOutputs.ShowInViewerAction, Korean='결과를 Viewer에 표시', English='Show output in Viewer'}" />
                                         <ui:Button Margin="5,0,0,0"
                                                    Padding="7,3"
                                                    Content="{Binding DataContext.Localization.PinToCompare, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                    Icon="{ui:SymbolIcon Document24}"
                                                    Command="{Binding DataContext.PinDisplayedOutputToCompareCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                    CommandParameter="{Binding}"
-                                                   ToolTip="{i18n:ThreeDText Key=ThreeD.Workbench.DisplayedOutputs.PinToCompareTip, Korean='기존 C3D 결과를 비어 있는 첫 번째 비교 슬롯에 고정합니다.', English='Pin the existing C3D artifact to the first empty comparison slot'}"
+                                                   ToolTip="{i18n:ThreeDText Key=ThreeD.Workbench.DisplayedOutputs.PinToCompareTip, Korean='첫 빈 비교 슬롯에 C3D 결과 고정', English='Pin C3D result to the first free comparison slot'}"
                                                    Visibility="{Binding CanPinToCompare, Converter={StaticResource BoolToVisibilityConverter}}"
                                                    AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.DisplayedOutputs.PinToCompareAction, Korean='기존 C3D 결과를 비교에 고정', English='Pin existing C3D output to comparison'}" />
                                         <ui:Button Margin="5,0,0,0"
@@ -168,9 +168,9 @@
                                                    Icon="{ui:SymbolIcon FlowchartCircle24}"
                                                    Command="{Binding DataContext.FocusDisplayedOutputStepCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                    CommandParameter="{Binding}"
-                                                   ToolTip="{i18n:ThreeDText Key=ThreeD.Workbench.DisplayedOutputs.FocusStepTip, Korean='해당 도구로 이동', English='Go to tool'}"
+                                                   ToolTip="{i18n:ThreeDText Key=ThreeD.Workbench.DisplayedOutputs.FocusStepTip, Korean='해당 Tool로 이동', English='Go to tool'}"
                                                    Visibility="{Binding CanFocusStep, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                   AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.DisplayedOutputs.FocusStepAction, Korean='도구 선택', English='Select tool'}" />
+                                                   AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.DisplayedOutputs.FocusStepAction, Korean='Tool 선택', English='Select tool'}" />
                                     </StackPanel>
                                 </Grid>
                             </Border>

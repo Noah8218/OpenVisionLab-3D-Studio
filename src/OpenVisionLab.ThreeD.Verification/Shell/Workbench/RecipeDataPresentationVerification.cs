@@ -71,9 +71,9 @@ internal static class RecipeDataPresentationVerification
         var wrong = Item("gallery.wrong", "HeightField", new string('a', 64), "HeightField", "다른 입력의 출력");
         wrong.UpdatePresentation(true, false, string.Empty, false, "Different input", string.Empty);
         var evidence = Item("gallery.measurement", "Measurement", frame.SourceContentSha256, "Measurement", "숫자 결과");
-        var filtered = Item("gallery.filtered", "FilteredHeightField", outputFrame.SourceContentSha256, "FilteredHeightField", "필터 높이 맵", step: outputStep);
+        var filtered = Item("gallery.filtered", "FilteredHeightField", outputFrame.SourceContentSha256, "FilteredHeightField", "필터 Height Map", step: outputStep);
         filtered.UpdatePresentation(true, false, string.Empty, false, "Published filtered input", string.Empty);
-        var leveled = Item("gallery.leveled", "LeveledHeightField + LevelingTransform + LevelFrame", frame.SourceContentSha256, "LeveledHeightField", "수평 높이 맵");
+        var leveled = Item("gallery.leveled", "LeveledHeightField + LevelingTransform + LevelFrame", frame.SourceContentSha256, "LeveledHeightField", "수평 Height Map");
         leveled.UpdatePresentation(true, false, string.Empty, false, "Published leveled input", string.Empty);
         var declared = Item("gallery.declared", "FilteredHeightField", string.Empty, "DeclaredOutput", "실행 전 필터 높이 맵", "Declared");
         declared.UpdatePresentation(false, false, string.Empty, false, "No current output", string.Empty);

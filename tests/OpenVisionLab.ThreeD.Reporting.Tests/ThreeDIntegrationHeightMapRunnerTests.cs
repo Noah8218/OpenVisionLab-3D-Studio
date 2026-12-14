@@ -1,14 +1,24 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using OpenVisionLab.Integration.Contracts;
+using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Reporting.Integration;
+using OpenVisionLab.ThreeD.Reporting.RunRecords;
+using OpenVisionLab.ThreeD.Tools;
 using Xunit;
 
 namespace OpenVisionLab.ThreeD.Reporting.Tests;
 
 public sealed class ThreeDIntegrationHeightMapRunnerTests
 {
+    private const int RegisteredSize = 9;
+    private const double BoundaryPeakMm = 8;
+    private const double BoundaryInvalidRatio = 1.0 / 49;
+    private static readonly C3DRegisteredHeightRecipe RegisteredRecipe = new(
+        "frame-registered-height", 1, 1, BoundaryPeakMm, BoundaryInvalidRatio);
+
     [Fact]
     public void RunAcceptedHeightMapHandoff_MaterializesC3dAndPreservesPassAndNg()
     {
@@ -171,6 +181,178 @@ public sealed class ThreeDIntegrationHeightMapRunnerTests
                 IntegrationTransactionLayout.ResultFileName)));
     }
 
+    [Fact]
+    public void RegisteredHeightMeasure_Accepts65536CellsAndRejects65537()
+    {
+        var supported = C3DHeightFieldSnapshot.CreateForVerification("supported", 256, 256,
+            Enumerable.Repeat(3.0, 65536).ToArray(), "mm", RegisteredRecipe.FrameId);
+        var oversized = C3DHeightFieldSnapshot.CreateForVerification("oversized", 65537, 1,
+            Enumerable.Repeat(3.0, 65537).ToArray(), "mm", RegisteredRecipe.FrameId);
+        var token = TestContext.Current.CancellationToken;
+
+        Assert.Equal(new RegisteredHeightMeasurement(null, 0, 0, "NoTopSurface"), RegisteredRecipe.Measure(supported, token));
+        Assert.Throws<InvalidDataException>(() => RegisteredRecipe.Measure(oversized, token));
+    }
+
+    [Theory]
+    [InlineData("µm", "frame-registered-height")]
+    [InlineData("mm", "frame-other")]
+    public void RegisteredHeightMeasure_RejectsUnitOrFrameMismatch(string unit, string frameId)
+    {
+        var snapshot = C3DHeightFieldSnapshot.CreateForVerification("mismatch", RegisteredSize, RegisteredSize,
+            RegisteredSurface(), unit, frameId);
+
+        Assert.Throws<InvalidDataException>(() => RegisteredRecipe.Measure(snapshot, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void RegisteredHeightMeasure_OnlyHeightAboveThreeExpandsTheTopSurfaceToTheFrameEdge()
+    {
+        var values = RegisteredSurface();
+        var edge = 4 * RegisteredSize;
+        values[edge] = 3;
+        var allowed = MeasureRegisteredSurface(values, RegisteredRecipe);
+
+        values[edge] = MathF.BitIncrement(3f);
+        var touchesFrame = MeasureRegisteredSurface(values, RegisteredRecipe);
+
+        Assert.Equal(new RegisteredHeightMeasurement(BoundaryPeakMm, 49, 1, "Measured"), allowed);
+        Assert.Equal(new RegisteredHeightMeasurement(null, 56, 1, "SurfaceTouchesFrameBoundary"), touchesFrame);
+    }
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void RegisteredHeightMeasure_UsesOnlyInteriorForFitAndCountsAllMissingCellsInsideBounds(double missing)
+    {
+        var values = RegisteredSurface();
+        values[0] = missing;
+        values[2 * RegisteredSize + 2] = missing;
+        values[2 * RegisteredSize + 4] = 50;
+        values[4 * RegisteredSize + 2] = 50;
+        values[4 * RegisteredSize + 6] = 50;
+        values[6 * RegisteredSize + 4] = 50;
+        var snapshot = CreateRegisteredSnapshot(values);
+        var token = TestContext.Current.CancellationToken;
+        Assert.True(double.IsNaN(snapshot.Values.Span[2 * RegisteredSize + 2]));
+
+        var allowed = RegisteredRecipe.Measure(snapshot, token);
+        var lowerLimit = RegisteredRecipe with { MaxInvalidRatio = Math.BitDecrement(BoundaryInvalidRatio) };
+        var refused = lowerLimit.Measure(snapshot, token);
+
+        Assert.Equal(new RegisteredHeightMeasurement(BoundaryPeakMm, 49, 1, "Measured"), allowed);
+        Assert.Equal(BoundaryInvalidRatio, allowed.InvalidRatio);
+        Assert.Equal(new RegisteredHeightMeasurement(null, 49, 1, "RoiInvalidRatioExceeded"), refused);
+    }
+
+    [Fact]
+    public void RegisteredHeightMeasure_DoesNotReportAPlaneWhenLargeDerivedOriginCoalescesCoordinates()
+    {
+        using var fixture = new HeightMapExchangeFixture();
+        var raw = CreateRegisteredSnapshot(RegisteredSurface());
+        var path = Path.Combine(fixture.Root, "derived-height-source.c3d");
+        raw.SaveC3D(path);
+        const int origin = 1 << 29;
+        var derived = C3DHeightFieldSnapshot.LoadDerivedVerified(path, "derived", raw.Unit, raw.FrameId,
+            raw.ByteLength, raw.ContentSha256, raw.RootSourceSha256, raw.Width, raw.Height, origin, origin, "derived-test");
+
+        Assert.Equal(new RegisteredHeightMeasurement(null, 49, 1, "NoMeasuredPlane"),
+            RegisteredRecipe.Measure(derived, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(IntegrationInspectionOutcome.Pass, IntegrationInspectionDisposition.Pass, ResultStatus.Pass)]
+    [InlineData(IntegrationInspectionOutcome.Ng, IntegrationInspectionDisposition.Fail, ResultStatus.Fail)]
+    [InlineData(IntegrationInspectionOutcome.NotMeasured, IntegrationInspectionDisposition.Indeterminate, ResultStatus.Warning)]
+    public void RunAcceptedRegisteredHeightHandoff_PersistsExactMeasurementAndDisposition(
+        IntegrationInspectionOutcome outcome, IntegrationInspectionDisposition disposition, ResultStatus runStatus)
+    {
+        using var fixture = new HeightMapExchangeFixture(RegisteredSize, RegisteredSize);
+        var recipe = RegisteredRecipe with
+        {
+            MaxResidualMm = outcome == IntegrationInspectionOutcome.Ng ? Math.BitDecrement(BoundaryPeakMm) : BoundaryPeakMm,
+            MaxInvalidRatio = outcome == IntegrationInspectionOutcome.NotMeasured ? Math.BitDecrement(BoundaryInvalidRatio) : BoundaryInvalidRatio
+        };
+        var handoff = fixture.CreateHandoff($"registered-{outcome}", RegisteredSurface(), registeredRecipe: recipe);
+        fixture.Accept(handoff);
+        var published = ThreeDIntegrationHeightMapRunner.RunAcceptedHandoffFromRecipe(
+            fixture.Root, handoff.TransactionId, HeightMapExchangeFixture.Consumer, TestContext.Current.CancellationToken);
+        var persisted = ThreeDIntegrationV2Exchange.ReadResult(fixture.Root, handoff.TransactionId);
+
+        Assert.Equal(outcome, published.Outcome);
+        Assert.Equal(outcome, persisted.Outcome);
+        Assert.Equal(IntegrationRunCorrelation.FromContext(handoff.Context), persisted.Correlation);
+        Assert.Contains(new IntegrationMetric("metric.0.invalidRatio", BoundaryInvalidRatio, "ratio"), persisted.Metrics);
+        var notMeasured = outcome == IntegrationInspectionOutcome.NotMeasured;
+        if (notMeasured)
+        {
+            Assert.DoesNotContain(persisted.Metrics, metric => metric.Name.Contains("peakResidualMm", StringComparison.Ordinal));
+        }
+        else
+        {
+            Assert.Contains(new IntegrationMetric("metric.1.peakResidualMm", BoundaryPeakMm, "mm"), persisted.Metrics);
+        }
+
+        Assert.NotNull(persisted.RunRecord);
+        var transactionDirectory = fixture.TransactionDirectory(handoff);
+        var recordPath = Path.Combine(transactionDirectory, persisted.RunRecord.RelativePath);
+        var runRecord = InspectionRunRecordJson.Read(recordPath);
+        Assert.Equal(runStatus, runRecord.Status);
+        Assert.Equal(handoff.Context.InputSha256, runRecord.Source.Sha256);
+        Assert.Equal(handoff.Context.RecipeSha256, runRecord.Recipe.Sha256);
+        Assert.Equal(notMeasured ? 1 : 2, runRecord.Metrics.Count);
+        using var projected = ThreeDIntegrationRunRecordPublication.Create(
+            recordPath, Path.Combine(fixture.Root, "disposition-projection"), handoff.Context);
+        Assert.Equal(disposition, projected.Disposition);
+
+        var evidence = Assert.Single(persisted.Evidence);
+        Assert.Equal("calibrated-height-measurement", evidence.Role);
+        Assert.Equal("artifacts/calibrated-height-measurement.json", evidence.RelativePath);
+        var evidenceBytes = File.ReadAllBytes(Path.Combine(transactionDirectory, evidence.RelativePath));
+        Assert.Equal(evidence.ByteLength, evidenceBytes.LongLength);
+        Assert.Equal(evidence.Sha256, Convert.ToHexString(SHA256.HashData(evidenceBytes)));
+        using var evidenceJson = JsonDocument.Parse(evidenceBytes);
+        var data = evidenceJson.RootElement;
+        Assert.Equal(C3DRegisteredHeightRecipe.Method, data.GetProperty("method").GetString());
+        Assert.Equal(handoff.TransactionId, data.GetProperty("transactionId").GetGuid());
+        Assert.Equal(handoff.Context.CameraId, data.GetProperty("cameraId").GetString());
+        Assert.Equal(handoff.Context.AcquisitionId, data.GetProperty("acquisitionId").GetString());
+        Assert.Equal(handoff.Context.InputSha256, data.GetProperty("inputSha256").GetString());
+        Assert.Equal(handoff.Context.RecipeSha256, data.GetProperty("recipeSha256").GetString());
+        Assert.Equal("mm", data.GetProperty("unit").GetString());
+        Assert.Equal(recipe.PitchXmm, data.GetProperty("pitchXmm").GetDouble());
+        Assert.Equal(recipe.PitchYmm, data.GetProperty("pitchYmm").GetDouble());
+        Assert.Equal(recipe.MaxResidualMm, data.GetProperty("maxResidualMm").GetDouble());
+        Assert.Equal(recipe.MaxInvalidRatio, data.GetProperty("maxInvalidRatio").GetDouble());
+        Assert.Equal(BoundaryInvalidRatio, data.GetProperty("invalidRatio").GetDouble());
+        Assert.Equal(49, data.GetProperty("roiCount").GetInt32());
+        Assert.Equal(1, data.GetProperty("invalidCount").GetInt32());
+        Assert.Equal(notMeasured ? "RoiInvalidRatioExceeded" : "Measured", data.GetProperty("reason").GetString());
+        Assert.Equal(notMeasured ? (double?)null : BoundaryPeakMm,
+            data.GetProperty("peakResidualMm").ValueKind == JsonValueKind.Null ? (double?)null : data.GetProperty("peakResidualMm").GetDouble());
+    }
+
+    private static double[] RegisteredSurface()
+    {
+        var values = Enumerable.Repeat(1.0, RegisteredSize * RegisteredSize).ToArray();
+        for (var row = 1; row <= 7; row++)
+        for (var column = 1; column <= 7; column++)
+        {
+            values[row * RegisteredSize + column] = 10;
+        }
+        // The interior 3x3 has a horizontal least-squares plane at 11 mm and an 8 mm peak residual.
+        values[4 * RegisteredSize + 4] = 19;
+        values[2 * RegisteredSize + 2] = double.NaN;
+        return values;
+    }
+
+    private static C3DHeightFieldSnapshot CreateRegisteredSnapshot(double[] values) =>
+        C3DHeightFieldSnapshot.CreateForVerification("registered", RegisteredSize, RegisteredSize, values, "mm", RegisteredRecipe.FrameId);
+
+    private static RegisteredHeightMeasurement MeasureRegisteredSurface(double[] values, C3DRegisteredHeightRecipe recipe) =>
+        recipe.Measure(CreateRegisteredSnapshot(values), TestContext.Current.CancellationToken);
+
     private static void RunCancelledHeightMapHandoff(
         string exchangeRoot,
         Guid transactionId,
@@ -192,22 +374,25 @@ public sealed class ThreeDIntegrationHeightMapRunnerTests
             new string('3', 40),
             IntegrationSourceState.Clean);
 
-        public HeightMapExchangeFixture()
+        public HeightMapExchangeFixture(int sourceWidth = 3, int sourceHeight = 3)
         {
             Root = ReportingTestRoot.Create("integration-heightmap-runner");
+            SourceWidth = sourceWidth;
+            SourceHeight = sourceHeight;
         }
 
         public string Root { get; }
 
-        public int SourceWidth => 3;
+        public int SourceWidth { get; }
 
-        public int SourceHeight => 3;
+        public int SourceHeight { get; }
 
         public IntegrationHandoffV2 CreateHandoff(
             string caseName,
             IReadOnlyList<double> values,
             bool writeValidRecipe = false,
-            string? recipeFrameId = null)
+            string? recipeFrameId = null,
+            C3DRegisteredHeightRecipe? registeredRecipe = null)
         {
             var transactionId = Guid.NewGuid();
             string transactionDirectory = Path.Combine(
@@ -222,11 +407,11 @@ public sealed class ThreeDIntegrationHeightMapRunnerTests
             string sourcePath = Path.Combine(
                 artifactsDirectory,
                 "inspection-source.c3d");
-            string frameId = $"frame-{caseName}";
+            string frameId = registeredRecipe?.FrameId ?? $"frame-{caseName}";
             C3DHeightFieldSnapshot.CreateForVerification(
                     $"source-{caseName}",
-                    3,
-                    3,
+                    SourceWidth,
+                    SourceHeight,
                     values,
                     "mm",
                     frameId)
@@ -234,7 +419,22 @@ public sealed class ThreeDIntegrationHeightMapRunnerTests
             string recipePath = Path.Combine(
                 artifactsDirectory,
                 "inspection-recipe.json");
-            string recipeJson = writeValidRecipe
+            string recipeJson = registeredRecipe is not null
+                ? JsonSerializer.Serialize(new
+                {
+                    recipeType = C3DRegisteredHeightRecipe.RecipeType,
+                    source = new { unit = "mm" },
+                    step = new { unit = "mm", frameId },
+                    registeredHeight = new
+                    {
+                        method = C3DRegisteredHeightRecipe.Method,
+                        pitchXmm = registeredRecipe.PitchXmm,
+                        pitchYmm = registeredRecipe.PitchYmm,
+                        maxResidualMm = registeredRecipe.MaxResidualMm,
+                        maxInvalidRatio = registeredRecipe.MaxInvalidRatio
+                    }
+                })
+                : writeValidRecipe
                 ? $$"""
                   {
                     "recipeType": "c3d-warpage",

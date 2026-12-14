@@ -290,7 +290,7 @@ public sealed record ToolWorkbenchFlowInputItem(
     C3DHeightImageDisplayFrame? PreviewFrame = null, ToolRecipeSelection? Selection = null, string? EntityName = null)
 {
     public string Label => Contract.Contains("PointSet", StringComparison.Ordinal) ? ThreeDLocalization.Shared.Resolve("ThreeD.Flow.Points", "선택 점", "Selected points")
-        : Contract.Contains("HeightField", StringComparison.Ordinal) ? ThreeDLocalization.Shared.Resolve("ThreeD.Flow.Height", "높이 맵", "Height map")
+        : Contract.Contains("HeightField", StringComparison.Ordinal) ? ThreeDLocalization.Shared.Resolve("ThreeD.Flow.Height", "Height Map", "Height map")
         : Contract.Contains("GridRectangle", StringComparison.Ordinal) ? ContractDisplay
         : Contract.Contains("LineFeature", StringComparison.Ordinal) ? ThreeDLocalization.Shared.Resolve("ThreeD.Flow.Line", "직선", "Line") + $" {Index + 1}"
         : ThreeDLocalization.Shared.Resolve("ThreeD.Flow.Input", "입력", "Input") + $" {Index + 1}";
@@ -434,7 +434,7 @@ public sealed class ToolWorkbenchPipelineStepItem : INotifyPropertyChanged
             var inputs = FlowInputs;
             if (inputs.Count <= 1) return inputs.FirstOrDefault()?.ContractDisplay ?? InputContractDisplay;
             var label = inputs[0].Contract.Contains("HeightField", StringComparison.Ordinal)
-                ? ThreeDLocalization.Shared.Resolve("ThreeD.Flow.HeightMap", "높이 맵", "Height map") : inputs[0].Label;
+                ? ThreeDLocalization.Shared.Resolve("ThreeD.Flow.HeightMap", "Height Map", "Height map") : inputs[0].Label;
             return $"{label} +{inputs.Count - 1}";
         }
     }

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -13,6 +14,14 @@ public static class InspectionRunRecordJson
         NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
         Converters = { new JsonStringEnumConverter() },
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
+
+    // Evidence reports cannot accept an omitted numeric value as a measured zero.
+    private static readonly JsonSerializerOptions EvidenceOptions = new(Options)
+    {
+        AllowDuplicateProperties = false,
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true
     };
 
     public static void Write(string path, InspectionRunRecord record)
@@ -50,7 +59,33 @@ public static class InspectionRunRecordJson
         }
     }
 
-    public static InspectionRunRecord Read(string path)
+    public static InspectionRunRecord Read(string path) => Read(path, Options);
+
+    public static InspectionRunRecord ReadEvidence(string path) => Read(path, EvidenceOptions);
+
+    internal static InspectionRunRecord ReadConfirmed(string path, InspectionRunRecord selected, out string hash)
+    {
+        var saved = ReadEvidence(path, out hash);
+        if (saved.WorkflowKind != RunRecordWorkflowKind.Inspection || saved.RecordedAtUtc == default
+            || !JsonSerializer.SerializeToUtf8Bytes(saved, Options).AsSpan()
+                .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(selected, Options)))
+            throw new InvalidDataException("The saved inspection differs from the selected record.");
+        return saved;
+    }
+
+    internal static InspectionRunRecord ReadEvidence(string path, out string runRecordSha256)
+    {
+        // Pin the exact bytes being projected, even if the file is replaced during the query.
+        var bytes = File.ReadAllBytes(path);
+        runRecordSha256 = Convert.ToHexString(SHA256.HashData(bytes));
+        using var stream = new MemoryStream(bytes, writable: false);
+        var record = JsonSerializer.Deserialize<InspectionRunRecord>(stream, EvidenceOptions)
+            ?? throw new InvalidDataException("Run Record JSON contains null.");
+        Validate(record);
+        return record;
+    }
+
+    private static InspectionRunRecord Read(string path, JsonSerializerOptions options)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var fullPath = Path.GetFullPath(path);
@@ -61,7 +96,7 @@ public static class InspectionRunRecordJson
 
         var record = JsonSerializer.Deserialize<InspectionRunRecord>(
                          File.ReadAllText(fullPath, Encoding.UTF8),
-                         Options)
+                         options)
                      ?? throw new InvalidDataException("Run Record JSON contains null.");
         Validate(record);
         return record;
@@ -115,7 +150,11 @@ public static class InspectionRunRecordJson
         }
 
         if (record.Steps is { } steps
-            && steps.Any(step => step is null || !step.TryValidateEvidence(out _)))
+            && steps.Any(step => step is null || !step.TryValidateEvidence(out _)
+                || step.AppliedMeasurementRoi is { } applied
+                && (!applied.Matches(step, record.Source)
+                    || record.SourceQualityEvidence?.Report?.Grid is { } grid
+                        && (grid.Width != applied.GridWidth || grid.Height != applied.GridHeight))))
         {
             throw new InvalidDataException(
                 "Run Record contains invalid semantic algorithm or SDK evidence.");

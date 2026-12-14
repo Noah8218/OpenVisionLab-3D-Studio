@@ -286,10 +286,15 @@ internal sealed class ShellWorkbenchSourceLoadCoordinator : IDisposable
                 "The Viewer source identity is unavailable or does not match the requested C3D path.");
         }
 
-        viewModel.Workbench.SetC3DSourceFromLoadedViewer(path, sourceBinding, markDirty);
-        if (markDirty)
+        // Draw the applied and selected ROIs together, before recording the binding duration.
+        using (ViewerRenderBatch.Begin())
         {
-            viewModel.ClearCurrentRunEvidenceForRecipeContext();
+            using var lease = viewer.TryAcquireSourceReadLease();
+            viewModel.Workbench.SetC3DSourceFromLoadedViewer(path, sourceBinding, markDirty, lease);
+            if (markDirty)
+            {
+                viewModel.ClearCurrentRunEvidenceForRecipeContext();
+            }
         }
 
         LastWorkbenchSourceBindingMilliseconds =
@@ -356,8 +361,8 @@ internal sealed class ShellWorkbenchSourceLoadCoordinator : IDisposable
         var englishSubject = string.IsNullOrWhiteSpace(format) ? "This file" : $"The {format} file";
         return ThreeDLocalization.Shared.Resolve(
             "ThreeD.Dialog.LoadSource.UnsupportedFormat",
-            $"{koreanSubject} 3D 입력 형식으로 지원하지 않습니다. C3D, GLB, STL, LAS, LAZ 파일을 선택하세요.",
-            $"{englishSubject} is not supported as a 3D input. Choose C3D, GLB, STL, LAS, or LAZ.");
+            $"{koreanSubject} 지원하지 않는 3D 입력 형식 · C3D, GLB, STL, LAS, LAZ만 허용",
+            $"{englishSubject} is unsupported. Use C3D, GLB, STL, LAS or LAZ.");
     }
 }
 

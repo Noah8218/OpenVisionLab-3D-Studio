@@ -89,8 +89,8 @@ public sealed record VisionSdkInspectionEvaluation(
 public static class VisionSdkHeightMapInspection
 {
     public const string PackageId = "OpenVisionLab.Vision3D";
-    public const string PackageVersion = "3.3.0-rc.1.integration.20261102.138";
-    public const string PackageSourceCommit = "a550fadeec5b35103d1288743aa6746e4e4a60a2";
+    public const string PackageVersion = "3.6.0";
+    public const string PackageSourceCommit = "aaff82a0564cbf6de49e78daac99866edc280466";
 
     public static string PackageAssemblyName => typeof(SdkHeightMap3D).Assembly.GetName().Name ?? string.Empty;
 

@@ -90,7 +90,7 @@ $actualRelativePaths = @(
             -not $_.FullName.Equals($manifestPath, [System.StringComparison]::OrdinalIgnoreCase)
         } |
         ForEach-Object {
-            [System.IO.Path]::GetRelativePath($bundlePath, $_.FullName).Replace('\', '/')
+            $_.FullName.Substring($bundleRoot.Length).Replace('\', '/')
         })
 $unmanifestedPaths = @($actualRelativePaths | Where-Object { -not $manifestPaths.Contains($_) })
 $missingManifestPaths = @($manifestFiles | Where-Object { -not $actualRelativePaths.Contains([string]$_.name) })

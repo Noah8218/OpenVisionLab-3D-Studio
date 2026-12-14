@@ -25,7 +25,7 @@
                     </StackPanel>
                     <Border Grid.Column="1"
                             Style="{DynamicResource ThreeD.DockPanelStatusCardStyle}"
-                            ToolTip="{i18n:ThreeDText Key=ThreeD.Workbench.RunLog.ApplicationDiagnosticsTip, Korean='Workbench의 애플리케이션 진단 정보는 읽기 전용입니다.', English='Application diagnostics are read-only in the workbench.'}"
+                            ToolTip="{i18n:ThreeDText Key=ThreeD.Workbench.RunLog.ApplicationDiagnosticsTip, Korean='애플리케이션 진단 정보 · 읽기 전용', English='Application diagnostics (read-only)'}"
                             AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.RunLog.ApplicationDiagnosticsAction, Korean='읽기 전용 애플리케이션 진단 정보', English='Read-only application diagnostics'}">
                         <StackPanel Orientation="Horizontal">
                             <ui:SymbolIcon Width="13" Height="13" Margin="0,0,4,0" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Symbol="Document24" />
@@ -66,7 +66,7 @@
                     </StackPanel>
                     <Border Grid.Column="1"
                             Style="{DynamicResource ThreeD.DockPanelStatusCardStyle}"
-                            ToolTip="{i18n:ThreeDText Key=ThreeD.Workbench.RunLog.SessionActivityTip, Korean='도구 설정·실행 기록', English='Tool settings and execution log'}"
+                            ToolTip="{i18n:ThreeDText Key=ThreeD.Workbench.RunLog.SessionActivityTip, Korean='Tool 설정·실행 기록', English='Tool settings and execution log'}"
                             AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.RunLog.SessionActivityAction, Korean='작업 기록', English='Activity log'}">
                         <StackPanel Orientation="Horizontal">
                             <ui:SymbolIcon Width="13" Height="13" Margin="0,0,4,0" Foreground="{DynamicResource ThreeD.InfoBrush}" Symbol="History24" />

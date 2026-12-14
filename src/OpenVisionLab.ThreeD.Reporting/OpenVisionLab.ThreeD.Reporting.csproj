@@ -19,4 +19,8 @@
     <ProjectReference Include="..\OpenVisionLab.ThreeD.Tools\OpenVisionLab.ThreeD.Tools.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="RunRecords/FilterPairForm.html" LogicalName="FilterPairForm.html" />
+  </ItemGroup>
+
 </Project>

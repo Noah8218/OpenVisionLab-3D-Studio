@@ -1,7 +1,12 @@
 using System.IO;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
+using OpenVisionLab.ThreeD.Tools;
 
 namespace OpenVisionLab.ThreeD.Verification.Shell.Workbench;
 
@@ -206,7 +211,11 @@ internal static class ValidationSetDefinitionOwnerVerification
                 && legacy.Samples[0].EffectiveExpectation == ToolRecipeValidationExpectation.Ok
                 && legacy.Samples[1].EffectiveExpectation == ToolRecipeValidationExpectation.Ng
                 && legacy.Samples[2].EffectiveExpectation == ToolRecipeValidationExpectation.Unset
-                && legacy.Samples[2].EffectiveUsage == ToolRecipeValidationUsage.HeldOut, "schema1.0 read; schema2.0 normalized");
+                && legacy.Samples[2].EffectiveUsage == ToolRecipeValidationUsage.HeldOut
+                && legacy.Samples.All(sample => sample.ExpectedSourceSha256 is null)
+                && legacy.Samples.All(sample => sample.Lineage is null)
+                && !File.ReadAllText(legacyPath).Contains("expectedSourceSha256", StringComparison.Ordinal), "schema1.0 read; schema2.0 normalized; nullable pin stays absent");
+            VerifyPinEditsAndPersistence(root, document, Check);
             var documentFactoryCallsBeforeClear = documentFactoryCalls;
             owner.ClearDefinition();
             Check(
@@ -240,6 +249,84 @@ internal static class ValidationSetDefinitionOwnerVerification
         Directory.CreateDirectory(Path.GetDirectoryName(fullReportPath)!);
         File.WriteAllLines(fullReportPath, lines);
         return success;
+    }
+
+    private static void VerifyPinEditsAndPersistence(string root, ToolRecipeDocument document, Action<string, bool, string> check)
+    {
+        var pinnedPath = Path.Combine(root, "not-loaded-pinned.C3D");
+        var unpinnedPath = Path.Combine(root, "not-loaded-unpinned.C3D");
+        var recipePath = Path.Combine(root, "pinned-definition.ov3d-recipe.json");
+        var copiedRecipe = Path.Combine(root, "pinned-definition-copied.ov3d-recipe.json");
+        var pin = new string('c', 64);
+        var ancestor = new string('d', 64);
+        var lineage = new ToolRecipeValidationSampleLineage(" specimen-17 ", " lot-11 ", $" {ancestor} ");
+        ToolRecipeValidationSetDefinitionStore.SaveForRecipe(recipePath, new ToolRecipeValidationSetDefinition(
+            ToolRecipeValidationSetDefinition.CurrentSchemaVersion, document.Name, document.Source.ContentSha256!,
+            [new ToolRecipeValidationSampleDefinition(1, pinnedPath, ToolRecipeValidationSampleRole.Good) { ExpectedSourceSha256 = pin, Lineage = lineage },
+                new(2, unpinnedPath, ToolRecipeValidationSampleRole.Bad)]));
+        var owner = new ToolWorkbenchValidationSetDefinitionOwner(() => document, () => document.Name,
+            (_, english) => english, _ => { }, _ => { });
+        var loaded = owner.LoadForRecipe(recipePath, document);
+        var bad = owner.SetSelectedSampleRole(owner.Samples[0], "Bad")!;
+        var test = owner.SetSelectedSampleRole(bad, "HeldOut")!;
+        owner.SetValidationSetSources([unpinnedPath, pinnedPath]);
+        owner.SaveForRecipe(copiedRecipe);
+        var saved = ToolRecipeValidationSetDefinitionStore.LoadForRecipe(copiedRecipe)!;
+        check("T-V01b role and usage edits, reorder, and save-as preserve the existing pin without opening source files",
+            loaded && test.ExpectedSourceSha256 == pin && !File.Exists(pinnedPath) && !File.Exists(unpinnedPath)
+            && saved.Samples[0].ExpectedSourceSha256 is null
+            && saved.Samples[1].SourcePath == pinnedPath && saved.Samples[1].ExpectedSourceSha256 == pin
+            && saved.Samples[1].EffectiveExpectation == ToolRecipeValidationExpectation.Ng && saved.Samples[1].EffectiveUsage == ToolRecipeValidationUsage.HeldOut
+            && !owner.IsValidationSetDefinitionDirty,
+            $"copied={copiedRecipe};order={saved.Samples[1].Order};pin={saved.Samples[1].ExpectedSourceSha256}");
+        check("T-V02 declared lineage survives pending load, role/use edits, reorder and save-as without opening inputs",
+            test.Lineage == lineage.Normalize() && saved.Samples[1].Lineage == lineage.Normalize()
+            && saved.Samples[0].Lineage is null && owner.Samples.All(sample => sample.Status == "Pending" && sample.Steps.Count == 0)
+            && !File.Exists(pinnedPath) && !File.Exists(unpinnedPath),
+            $"specimen={saved.Samples[1].Lineage?.SpecimenId};lot={saved.Samples[1].Lineage?.LotId};root={saved.Samples[1].Lineage?.RootSourceSha256}");
+
+        var manifest = ToolRecipeValidationSetDefinitionStore.GetPathForRecipe(copiedRecipe);
+        var bytesBefore = File.ReadAllBytes(manifest);
+        var rejectedSave = false;
+        try
+        {
+            ToolRecipeValidationSetDefinitionStore.SaveForRecipe(copiedRecipe, saved with
+            { Samples = [saved.Samples[0], saved.Samples[1] with { ExpectedSourceSha256 = new string('z', 64) }] });
+        }
+        catch (InvalidDataException exception) { rejectedSave = exception.Message.Contains("expectedSourceSha256", StringComparison.Ordinal); }
+        var malformedRecipe = Path.Combine(root, "malformed-pinned-definition.ov3d-recipe.json");
+        File.WriteAllText(ToolRecipeValidationSetDefinitionStore.GetPathForRecipe(malformedRecipe),
+            File.ReadAllText(manifest).Replace(pin, "bad-length", StringComparison.Ordinal));
+        var rejectedLoad = false;
+        try { _ = ToolRecipeValidationSetDefinitionStore.LoadForRecipe(malformedRecipe); }
+        catch (InvalidDataException exception) { rejectedLoad = exception.Message.Contains("expectedSourceSha256", StringComparison.Ordinal); }
+        check("T-V01b invalid expected SHA is rejected on load and save while the prior manifest remains byte-identical",
+            rejectedSave && rejectedLoad && bytesBefore.SequenceEqual(File.ReadAllBytes(manifest)),
+            $"saveRejected={rejectedSave};loadRejected={rejectedLoad}");
+        var rejectedLineage = 0;
+        foreach (var invalid in new[] { new ToolRecipeValidationSampleLineage("  "), new(LotId: "lot\nvalue"), new(RootSourceSha256: pin[..63]) })
+        {
+            try
+            {
+                ToolRecipeValidationSetDefinitionStore.SaveForRecipe(copiedRecipe, saved with
+                { Samples = [saved.Samples[0], saved.Samples[1] with { Lineage = invalid }] });
+            }
+            catch (InvalidDataException exception) when (exception.Message.Contains("lineage.", StringComparison.Ordinal)) { rejectedLineage++; }
+        }
+        var malformedLineageRecipe = Path.Combine(root, "malformed-lineage.ov3d-recipe.json");
+        File.WriteAllText(ToolRecipeValidationSetDefinitionStore.GetPathForRecipe(malformedLineageRecipe),
+            File.ReadAllText(manifest).Replace("specimen-17", "  ", StringComparison.Ordinal));
+        var rejectedLineageLoad = false;
+        try { _ = ToolRecipeValidationSetDefinitionStore.LoadForRecipe(malformedLineageRecipe); }
+        catch (InvalidDataException exception) { rejectedLineageLoad = exception.Message.Contains("lineage.specimenId", StringComparison.Ordinal); }
+        check("T-V02 malformed declared lineage is rejected on load and save without rewriting the prior manifest",
+            rejectedLineage == 3 && rejectedLineageLoad && bytesBefore.SequenceEqual(File.ReadAllBytes(manifest)),
+            $"rejectedSaves={rejectedLineage};rejectedLoad={rejectedLineageLoad}");
+
+        owner.SetValidationSetSources([unpinnedPath]);
+        owner.SetValidationSetSources([unpinnedPath, pinnedPath]);
+        check("T-V01b removing and re-adding a path starts a new unpinned row", owner.Samples[1].ExpectedSourceSha256 is null,
+            $"path={owner.Samples[1].SourcePath};pin={owner.Samples[1].ExpectedSourceSha256}");
     }
 
 
@@ -301,6 +388,12 @@ internal static class ValidationSetDefinitionOwnerVerification
                 ValidationSetMetricRow[] metrics = [new("Height", finite ? "4" : "—", "raw-height", status, status, finite ? 4 : null), new("LowerLimit", lower.ToString(System.Globalization.CultureInfo.InvariantCulture), "raw-height", "", "", lower), new("UpperLimit", upper.ToString(System.Globalization.CultureInfo.InvariantCulture), "raw-height", "", "", upper)];
                 var row = new ValidationSetSampleRow(order, paths[0], role, status, status, "isolated recorded result", "", status == "Pending" ? [] : [new(1, "step.matrix", "Matrix", status, status, "", metrics, [])]) { Expectation = expectation, Usage = usage };
                 rows.Add(row);
+                if (status == "Pending")
+                {
+                    var decision = expectation == ToolRecipeValidationExpectation.Unset ? "—" : expectation == ToolRecipeValidationExpectation.Ok ? "OK" : "NG";
+                    var purpose = usage == ToolRecipeValidationUsage.HeldOut ? "Test" : "Tuning 샘플 수";
+                    Check($"{expectation}/{usage} decision and purpose stay distinct", row.RoleText == $"{decision} · {purpose}", row.RoleText);
+                }
                 var mismatch = expectation != ToolRecipeValidationExpectation.Unset && (status == "Error" || expectation == ToolRecipeValidationExpectation.Ok && status == "Fail" || expectation == ToolRecipeValidationExpectation.Ng && status == "Pass");
                 Check($"{expectation}/{usage}/{status} comparison eligibility", row.IsMismatch == mismatch, $"agreement={row.Agreement};mismatch={row.IsMismatch}");
                 executionRows.Add(new(order, sourcePath, binding.ContentSha256, role, Enum.Parse<ResultStatus>(status == "Pending" ? "Warning" : status), "recorded", TimeSpan.Zero,
@@ -333,7 +426,19 @@ internal static class ValidationSetDefinitionOwnerVerification
             Check("completeness candidate observations exclude every unset sample", completeness.Count == 24 && completeness.All(item => knownOrders.Contains(item.SampleOrder)), $"observations={completeness.Count}");
             var selection = new ToolRecipeSelection("selection.matrix", "Matrix region", ToolRecipeSelectionKinds.GridRectangle, document.Source.Id, document.Source.FrameId, binding, new(0, 0, 2, 2), null, null);
             var regionDocument = document with { Selections = [selection], Steps = [new("step.matrix", "thickness", "Matrix", 1, [document.Source.Id, selection.Id], "output.matrix", [])] };
-            var region = OpenVisionLab.ThreeD.Tools.ToolRecipeLabeledEvidenceAnalyzer.CollectObservations(regionDocument, result);
+            var unconfirmed = OpenVisionLab.ThreeD.Tools.ToolRecipeLabeledEvidenceAnalyzer.CollectObservations(regionDocument, result);
+            Check("T-V01d a recorded SHA without execution evidence retains only the existing step observations",
+                unconfirmed.SequenceEqual(observed), $"steps={observed.Count};observations={unconfirmed.Count}");
+            var quality = C3DSourceQualityAnalyzer.Create(C3DHeightFieldSnapshot.LoadIdentified(
+                sourcePath, document.Source.Id, document.Source.Unit, document.Source.FrameId));
+            var confirmed = result with
+            {
+                Samples = executionRows.Select(row => row with
+                {
+                    Execution = new(row.Status, row.Message, row.Duration, row.SourceContentSha256, quality, regionDocument, [])
+                }).ToArray()
+            };
+            var region = OpenVisionLab.ThreeD.Tools.ToolRecipeLabeledEvidenceAnalyzer.CollectObservations(regionDocument, confirmed);
             Check("region observations exclude every unset sample regardless of use", region.Where(item => item.Scope == ToolRecipeEvidenceScope.RegionMetric).All(item => rows[item.SampleOrder - 1].HasExpectation)
                 && region.Count(item => item.Scope == ToolRecipeEvidenceScope.RegionMetric) == 32, $"region observations={region.Count(item => item.Scope == ToolRecipeEvidenceScope.RegionMetric)};existing SDK result consumed, arithmetic not tested");
         }
@@ -374,6 +479,7 @@ internal static class ValidationSetDefinitionOwnerVerification
             var recipeBefore = File.ReadAllBytes(recipePath);
             var definitionBefore = File.ReadAllBytes(definitionPath);
             var identityBefore = workbench.RecipeSession.SavedSha256;
+            VerifyFirstSave(root, recipePath, definitionPath, Check);
             workbench.RecipeName += " updated";
             workbench.SelectedValidationSetSample = workbench.ValidationSetSamples.Single();
             workbench.SetValidationSampleRoleCommand.Execute("Bad");
@@ -443,10 +549,97 @@ internal static class ValidationSetDefinitionOwnerVerification
     }
 
 
+    private static void VerifyFirstSave(string root, string existingPath, string definitionPath, Action<string, bool, string> check)
+    {
+        var bundle = Directory.CreateDirectory(Path.Combine(root, "first-save")).FullName;
+        var source = Path.Combine(bundle, "source.C3D");
+        C3DHeightFieldSnapshot.CreateForVerification("source.c3d.height-map", 4, 4,
+            [10, 10, 10, 10, 10, 10, 10, 10, 15, 15, 15, 15, 15, 15, 15, 15]).SaveC3D(source);
+        var original = File.ReadAllBytes(existingPath);
+        var definition = File.ReadAllBytes(definitionPath);
+        bool ExistingPairUntouched() => original.SequenceEqual(File.ReadAllBytes(existingPath))
+            && definition.SequenceEqual(File.ReadAllBytes(definitionPath));
+        using var clean = new ToolWorkbenchViewModel(Path.Combine(root, "clean-recent.json"));
+        clean.SetC3DSource(source, markDirty: false);
+        var originalName = clean.RecipeName;
+        using (var locked = new FileStream(existingPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var refused = !clean.TrySaveTeachingRecipe(existingPath, out var reason);
+            check("T-W04 a locked primary leaves the clean untitled session and existing pair untouched",
+                refused && originalName == ToolWorkbenchRecipeSession.DefaultName && clean.RecipeName == originalName
+                && !clean.IsDirty && clean.RecipePath is null && clean.RecipeSession.SavedSha256 is null && ExistingPairUntouched(),
+                $"name={clean.RecipeName};dirty={clean.IsDirty};reason={reason}");
+        }
+        clean.RecipeName = "Explicit name";
+        var explicitPath = Path.Combine(bundle, "different.ov3d-recipe.json");
+        check("T-W04 an explicit name survives the first successful save under another filename",
+            clean.TrySaveTeachingRecipe(explicitPath, out var message) && ToolRecipeDocumentStore.Load(explicitPath).Name == "Explicit name"
+            && clean.RecipeName == "Explicit name" && clean.ExecutionLog.Count == 0, message);
+
+        using var draft = new ToolWorkbenchViewModel(Path.Combine(root, "draft-recent.json"));
+        draft.SetC3DSource(source);
+        if (!draft.TryApplyFirstRecipeStarter(ToolWorkbenchViewModel.ThicknessFirstRecipeStarterId, out message))
+            throw new InvalidOperationException(message);
+        draft.SetValidationSetSources([source]);
+        draft.SelectedValidationSetSample = draft.ValidationSetSamples.Single();
+        draft.SetValidationSampleRoleCommand.Execute("Bad");
+        var sample = draft.ValidationSetSamples.Single();
+        var pin = ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(source).ContentSha256;
+        sample.ExpectedSourceSha256 = pin;
+        var step = draft.PipelineSteps.Single();
+        bool DraftUntouched() => draft.RecipeName == originalName && draft.RecipePath is null && draft.RecipeSession.SavedSha256 is null
+            && draft.IsDirty && draft.IsValidationSetDefinitionDirty && !draft.IsRecipeSaving && draft.Source.Path == source
+            && ReferenceEquals(draft.SelectedPipelineStep, step) && ReferenceEquals(draft.ValidationSetSamples.Single(), sample)
+            && sample.IsBad && sample.ExpectedSourceSha256 == pin && draft.ExecutionLog.Count == 0;
+        var requests = 0;
+        draft.SaveTeachingRecipeAsRequested += (_, _) => requests++; // Cancel supplies no destination.
+        var beforeCancel = Directory.GetFiles(bundle);
+        draft.SaveTeachingRecipeAsCommand.Execute(null);
+        check("T-W04 cancelling at the Save As request leaves the draft and files intact",
+            requests == 1 && DraftUntouched() && ExistingPairUntouched() && beforeCancel.SequenceEqual(Directory.GetFiles(bundle)),
+            $"requests={requests};name={draft.RecipeName};steps={draft.PipelineSteps.Count}");
+        using (var locked = new FileStream(definitionPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var refused = !draft.TrySaveTeachingRecipe(existingPath, out message);
+            check("T-W04 a locked definition restores both targets and keeps the untitled draft and sample pin",
+                refused && DraftUntouched() && ExistingPairUntouched(), $"name={draft.RecipeName};pair={ExistingPairUntouched()};reason={message}");
+        }
+        var retry = Path.Combine(bundle, "retry.v2.ov3d-recipe.json");
+        if (!draft.TrySaveTeachingRecipe(retry, out message)) throw new InvalidOperationException(message);
+        var stored = ToolRecipeDocumentStore.Load(retry, out var recipeHash);
+        var manifest = ToolRecipeValidationSetDefinitionStore.LoadForRecipe(retry)!;
+        check("T-W04 a new destination supplies the name to both files only after success",
+            draft.RecipeName == "retry.v2" && stored.Name == draft.RecipeName && manifest.RecipeName == stored.Name
+            && draft.RecipePath == retry && draft.RecipeSession.SavedSha256 == recipeHash && manifest.RecipeContentSha256 == recipeHash
+            && stored.Source.Path == Path.GetFileName(source) && stored.Steps.Single().Id == step.Id && manifest.Samples.Single().ExpectedSourceSha256 == pin
+            && !draft.IsDirty && !draft.IsValidationSetDefinitionDirty && draft.ExecutionLog.Count == 0 && ExistingPairUntouched(),
+            $"session={draft.RecipeName};recipe={stored.Name};manifest={manifest.RecipeName};pin={manifest.Samples.Single().ExpectedSourceSha256}");
+        var moved = Directory.CreateDirectory(Path.Combine(root, "relocated")).FullName;
+        foreach (var file in new[] { source, retry, ToolRecipeValidationSetDefinitionStore.GetPathForRecipe(retry) })
+            File.Copy(file, Path.Combine(moved, Path.GetFileName(file)));
+        var copied = Path.Combine(moved, Path.GetFileName(retry));
+        var copiedSource = Path.Combine(moved, Path.GetFileName(source));
+        using var reopened = new ToolWorkbenchViewModel(Path.Combine(root, "moved-recent.json"));
+        check("T-W04 reopening a relocated copy resolves both relative paths without running",
+            reopened.TryOpenTeachingRecipe(copied, out message) && reopened.Source.Path == copiedSource && reopened.IsSourceReadyForRecipe
+            && reopened.ValidationSetSamples.Single() is { IsBad: true, Status: "Pending" } row && row.SourcePath == copiedSource
+            && row.ExpectedSourceSha256 == pin && reopened.PipelineSteps.Single().Id == step.Id && reopened.ExecutionLog.Count == 0,
+            $"{message};source={reopened.Source.Path}");
+        var copiedDefinition = ToolRecipeValidationSetDefinitionStore.GetPathForRecipe(copied);
+        var copiedBytes = File.ReadAllBytes(copiedDefinition);
+        reopened.RecipeName = "Pending rename";
+        File.AppendAllText(copied, " ");
+        var external = File.ReadAllBytes(copied);
+        check("T-W04 an external recipe edit rejects a dirty save before either target is replaced",
+            !reopened.TrySaveTeachingRecipe(copied, out message) && reopened.IsDirty && reopened.RecipeName == "Pending rename"
+            && reopened.RecipeSession.SavedSha256 == recipeHash && external.SequenceEqual(File.ReadAllBytes(copied))
+            && copiedBytes.SequenceEqual(File.ReadAllBytes(copiedDefinition)) && reopened.ExecutionLog.Count == 0, message);
+    }
+
     public static bool VerifyRecipeOpenPreservation(string reportPath, out string summary)
     {
         var root = Path.GetDirectoryName(Path.GetFullPath(reportPath))!;
-        var lines = new List<string> { "Boundary|Production recipe Open; isolated malformed/locked sidecars; no UI or SDK numerical acceptance." };
+        var lines = new List<string> { "Boundary|Production recipe Open; isolated malformed/locked sidecars; bundled synthetic recipe and replay compatibility; no desktop or physical accuracy claim." };
         var total = 0;
         var passed = 0;
         void Check(string name, bool condition, string detail)
@@ -514,11 +707,203 @@ internal static class ValidationSetDefinitionOwnerVerification
                     && !workbench.HasPendingStepParameterChanges && !workbench.IsOrderedRunRunning && !workbench.IsSelectedStepPreviewRunning
                     && workbench.RunLog.All(entry => entry.Category is not ("Run" or "Preview" or "Publish")), message);
             }
+            VerifyArchivedCouponRecipes(root, Check);
         }
         catch (Exception exception) { Check("unexpected exception", false, exception.ToString()); }
         summary = $"RecipeOpenPreservation|pass={passed == total}|checks={passed}/{total}";
         File.WriteAllLines(reportPath, lines.Append(summary));
         return passed == total;
+    }
+
+    private static void VerifyArchivedCouponRecipes(string root, Action<string, bool, string> check)
+    {
+        var package = FindCouponPackage();
+        var caseRoot = Path.Combine(root, $"thickness-coupon-compatibility-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(caseRoot);
+        var manifestPath = CopyPackageFile("ground-truth.json");
+        using var manifest = JsonDocument.Parse(File.ReadAllBytes(manifestPath));
+        var declaredSource = manifest.RootElement.GetProperty("source");
+        var sourceName = declaredSource.GetProperty("path").GetString()!;
+        var sourcePath = CopyPackageFile(sourceName);
+        var sourceSha = HashFile(sourcePath);
+        var sourceLength = new FileInfo(sourcePath).Length;
+        var sourceUnit = declaredSource.GetProperty("unit").GetString()!;
+        var sourceFrame = declaredSource.GetProperty("frameId").GetString()!;
+        check("archived coupon C3D matches the declared source SHA and dimensions",
+            sourceSha == declaredSource.GetProperty("contentSha256").GetString()
+            && sourceLength == declaredSource.GetProperty("byteLength").GetInt64()
+            && ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(sourcePath) is { GridWidth: 1280, GridHeight: 840 },
+            $"sha256={sourceSha};bytes={sourceLength};unit={sourceUnit};frame={sourceFrame};copy={sourcePath}");
+
+        var cases = new[]
+        {
+            (Version: "1.4", File: "oriented-box-demo.ov3d-recipe.json", Mode: "box"),
+            (Version: "1.5", File: "inspection-recipe.ov3d-recipe.json", Mode: "thickness"),
+            (Version: "1.5", File: "warpage-demo.ov3d-recipe.json", Mode: "warpage"),
+            (Version: "1.6", File: "grid-circle-demo.ov3d-recipe.json", Mode: "circle")
+        };
+        string? executableRecipe = null;
+        foreach (var (version, file, mode) in cases)
+        {
+            var archivedPath = CopyPackageFile(file);
+            var originalSha = HashFile(archivedPath);
+            var document = ToolRecipeDocumentStore.Load(archivedPath);
+            var savedPath = Path.Combine(caseRoot, $"round-trip-{file}");
+            ToolRecipeDocumentStore.SaveNew(savedPath, document);
+            var reopened = ToolRecipeDocumentStore.Load(savedPath, out var savedSha);
+            var preservedDocument = JsonSerializer.Serialize(document) == JsonSerializer.Serialize(reopened);
+            check($"{version} {mode} Load/SaveNew/Load preserves selections, input identity, units and conditions",
+                document.SchemaVersion == version && reopened.SchemaVersion == version && preservedDocument
+                && reopened.Source.ContentSha256 == sourceSha && reopened.Source.Path == sourceName
+                && reopened.Source.ByteLength == sourceLength && reopened.Source.Unit == sourceUnit && reopened.Source.FrameId == sourceFrame
+                && reopened.Source is { GridWidth: 1280, GridHeight: 840 }
+                && (reopened.Selections ?? []).All(selection => selection.SourceBinding.ContentSha256 == sourceSha
+                    && selection.FrameId == sourceFrame && selection.RootSourceId == reopened.Source.Id)
+                && HashFile(archivedPath) == originalSha && HashFile(savedPath) == savedSha,
+                $"recipeSha={originalSha};savedSha={savedSha};selections={reopened.Selections?.Count};saved={savedPath}");
+
+            var initialRun = ToolRecipeOrderedGraphExecution.Execute(document, sourcePath);
+            var reopenedRun = ToolRecipeOrderedGraphExecution.Execute(reopened, sourcePath);
+            if (mode is "box" or "circle")
+            {
+                var selection = reopened.Selections?.Single();
+                var expectedGeometry = mode == "box"
+                    ? selection?.OrientedBox3D is { Center: { X: 640, Y: 110, Z: 420 }, HalfExtents: { X: 260, Y: 24, Z: 130 },
+                        AxisX: { X: 1, Y: 0, Z: 0 }, AxisY: { X: 0, Y: 1, Z: 0 }, AxisZ: { X: 0, Y: 0, Z: 1 } }
+                    : selection?.GridCircle is { CenterRow: 420, CenterColumn: 640, Radius: 180 };
+                check($"{version} {mode} preserves authored geometry and rejects ordered inspection before measuring",
+                    expectedGeometry && initialRun.Status == ResultStatus.Error && reopenedRun.Status == ResultStatus.Error
+                    && initialRun.Message == reopenedRun.Message && reopenedRun.Message.Contains("No executable typed adapter", StringComparison.Ordinal)
+                    && initialRun.Steps.Count == 0 && reopenedRun.Steps.Count == 0,
+                    $"tool={document.Steps.Single().ToolId};status={reopenedRun.Status};reason={reopenedRun.Message}");
+            }
+            else
+            {
+                var (expected, details) = mode == "thickness"
+                    ? MatchThicknessTruth(document, reopenedRun, manifest.RootElement.GetProperty("measurements"))
+                    : MatchWarpageTruth(reopenedRun);
+                check($"{version} {mode} explicit replay keeps full-precision metrics and published ground-truth outcome",
+                    expected && initialRun.SourceContentSha256 == sourceSha && reopenedRun.SourceContentSha256 == sourceSha
+                    && initialRun.ReboundDocument.Source.FrameId == sourceFrame && reopenedRun.ReboundDocument.Source.FrameId == sourceFrame
+                    && initialRun.ReboundDocument.Source.Unit == sourceUnit && reopenedRun.ReboundDocument.Source.Unit == sourceUnit
+                    && initialRun.Status == reopenedRun.Status && Metrics(initialRun).SequenceEqual(Metrics(reopenedRun)),
+                    $"status={reopenedRun.Status};sourceSha={reopenedRun.SourceContentSha256};{details}");
+                if (mode == "thickness") executableRecipe = archivedPath;
+            }
+        }
+
+        var validPath = executableRecipe ?? throw new InvalidDataException("No executable legacy Thickness recipe was checked.");
+        var validSha = HashFile(validPath);
+        using var workbench = new ToolWorkbenchViewModel(Path.Combine(caseRoot, "legacy-recent.json"));
+        if (!workbench.TryOpenTeachingRecipe(validPath, out var openingMessage))
+            throw new InvalidDataException(openingMessage);
+        foreach (var fault in new[] { "future-schema", "unknown-required-step-field", "missing-source-frame" })
+        {
+            var json = JsonNode.Parse(File.ReadAllBytes(validPath))!;
+            switch (fault)
+            {
+                case "future-schema": json["schemaVersion"] = "99.0"; break;
+                case "unknown-required-step-field": json["steps"]![0]!["requiredFutureCompensation"] = 1; break;
+                case "missing-source-frame": json["source"]!.AsObject().Remove("frameId"); break;
+            }
+
+            var invalidPath = Path.Combine(caseRoot, $"{fault}.ov3d-recipe.json");
+            File.WriteAllText(invalidPath, json.ToJsonString());
+            var invalidSha = HashFile(invalidPath);
+            var opened = workbench.TryOpenTeachingRecipe(invalidPath, out var reason);
+            check($"{fault} is rejected and leaves the original session and all inputs intact",
+                !opened && !string.IsNullOrWhiteSpace(reason) && workbench.RecipePath == validPath
+                && workbench.RecipeSession.SavedSha256 == validSha
+                && workbench.SourceSession.SourceBinding?.ContentSha256 == sourceSha && HashFile(validPath) == validSha
+                && HashFile(invalidPath) == invalidSha && HashFile(sourcePath) == sourceSha
+                && workbench.RunLog.All(entry => entry.Category is not ("Preview" or "Run" or "Publish")),
+                $"inputSha={invalidSha};retainedSha={validSha};reason={reason}");
+        }
+
+        check("valid archived recipe still reopens after all rejected inputs",
+            workbench.TryOpenTeachingRecipe(validPath, out var recovered) && workbench.SourceSession.SourceBinding?.ContentSha256 == sourceSha
+            && !workbench.IsOrderedRunRunning && HashFile(validPath) == validSha && HashFile(sourcePath) == sourceSha,
+            recovered);
+
+        string CopyPackageFile(string name)
+        {
+            var original = Path.Combine(package, name);
+            var copy = Path.Combine(caseRoot, name);
+            var originalSha = HashFile(original);
+            File.Copy(original, copy, overwrite: false);
+            if (HashFile(copy) != originalSha || HashFile(original) != originalSha)
+                throw new InvalidDataException($"Archived sample copy must preserve the original SHA-256: {name}");
+            return copy;
+        }
+    }
+
+    private static (bool Passed, string Detail) MatchThicknessTruth(
+        ToolRecipeDocument document, ToolRecipeOrderedGraphExecutionResult result, JsonElement truth)
+    {
+        if (result.Status != ResultStatus.Pass || result.Steps.Count != truth.GetArrayLength() || document.Selections is null)
+            return (false, result.Message);
+
+        var selections = document.Selections.ToDictionary(selection => selection.Id, StringComparer.Ordinal);
+        var matched = true;
+        var means = new List<string>();
+        for (var index = 0; index < result.Steps.Count; index++)
+        {
+            var pad = truth[index];
+            var outcome = result.Steps[index];
+            var step = document.Steps[index];
+            var measured = outcome.Result.Metrics.Single(metric => metric.Name == "Mean");
+            var limits = pad.GetProperty("acceptance");
+            matched &= outcome.Result.Status == ResultStatus.Pass && measured.Unit == "raw-height"
+                && Math.Abs(measured.Value - pad.GetProperty("expectedSignedSeparation").GetDouble()) < 0.0001
+                && ReadNumber(step, "MinimumThickness") == limits.GetProperty("minimum").GetDouble()
+                && ReadNumber(step, "MaximumThickness") == limits.GetProperty("maximum").GetDouble()
+                && selections[step.InputEntityIds[1]].GridRectangle == Rectangle(pad.GetProperty("referenceRoi"))
+                && selections[step.InputEntityIds[2]].GridRectangle == Rectangle(pad.GetProperty("measurementRoi"));
+            means.Add(measured.Value.ToString("R", CultureInfo.InvariantCulture));
+        }
+        return (matched, $"Mean={string.Join(',', means)} raw-height;ground-truth ROI and limits checked for {means.Count} pads");
+
+        static double ReadNumber(ToolRecipeStep step, string name) =>
+            double.Parse(step.Parameters.Single(parameter => parameter.Name == name).Value, CultureInfo.InvariantCulture);
+        static ToolRecipeGridRectangle Rectangle(JsonElement roi) => new(
+            roi.GetProperty("row").GetInt32(), roi.GetProperty("column").GetInt32(),
+            roi.GetProperty("rowCount").GetInt32(), roi.GetProperty("columnCount").GetInt32());
+    }
+
+    private static (bool Passed, string Detail) MatchWarpageTruth(ToolRecipeOrderedGraphExecutionResult result)
+    {
+        if (result.Steps.Count != 2) return (false, result.Message);
+        var plateau = result.Steps[0];
+        var across = result.Steps[1];
+        var plateauPv = plateau.Result.Metrics.Single(metric => metric.Name == "PeakToValley");
+        var acrossPv = across.Result.Metrics.Single(metric => metric.Name == "PeakToValley");
+        return (result.Status == ResultStatus.Fail && plateau.Result.Status == ResultStatus.Pass && across.Result.Status == ResultStatus.Fail
+            && plateauPv.Unit == "raw-height" && acrossPv.Unit == "raw-height"
+            && plateauPv.Value <= 5 && acrossPv.Value > 5,
+            FormattableString.Invariant($"plateauPV={plateauPv.Value:R};acrossStepPV={acrossPv.Value:R} raw-height;fixture PV/RMS limits 5/2"));
+    }
+
+    private static IEnumerable<(int Order, string Step, string Tool, string Output, string? Hash, ResultStatus Status,
+        string Metric, MetricKind Kind, long ValueBits, string Unit, ResultStatus? MetricStatus)> Metrics(
+        ToolRecipeOrderedGraphExecutionResult run) =>
+        run.Steps.SelectMany(step => step.Result.Metrics.Select(metric => (step.Order, step.StepId, step.ToolId, step.OutputEntityId,
+            step.OutputContentSha256, step.Result.Status, metric.Name, metric.Kind, BitConverter.DoubleToInt64Bits(metric.Value), metric.Unit, metric.Status)));
+
+    private static string FindCouponPackage()
+    {
+        for (var directory = new DirectoryInfo(Environment.CurrentDirectory); directory is not null; directory = directory.Parent)
+        {
+            var package = Path.Combine(directory.FullName, "3D", "Samples", "ThicknessCouponV1");
+            if (File.Exists(Path.Combine(package, "ground-truth.json"))) return package;
+        }
+
+        throw new DirectoryNotFoundException("Run this verification from the repository containing 3D/Samples/ThicknessCouponV1.");
+    }
+
+    private static string HashFile(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream));
     }
 
     private static ToolRecipeDocument CreateDocument(

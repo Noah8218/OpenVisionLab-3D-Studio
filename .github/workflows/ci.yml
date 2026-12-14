@@ -28,6 +28,7 @@ jobs:
         shell: pwsh
         run: |
           & .\scripts\verify-vision-sdk-package.ps1
+          & .\scripts\verify-vision2d-package.ps1
           & .\scripts\verify-wpg-package.ps1
           & .\scripts\verify-integration-contracts-package.ps1
 

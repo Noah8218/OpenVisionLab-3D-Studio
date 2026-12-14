@@ -218,7 +218,7 @@ internal static class ToolWorkbenchDockingVerification
                 else
                 {
                     Check(tag + " leaves all supported choices unselected", choices is not null && choices.Items.Count == 3 && choices.SelectedIndex == -1, $"selection={choices?.SelectedValue};editor={editor.Text}");
-                    Check(tag + " explains the invalid saved choice beside the field", FindVisualDescendants<TextBlock>(editor).Any(text => text.IsVisible && text.Text == "3·5·7 중에서 선택하세요."), "visible inline instruction, not a tooltip");
+                    Check(tag + " explains the invalid saved choice beside the field", FindVisualDescendants<TextBlock>(editor).Any(text => text.IsVisible && text.Text == "허용값 3, 5, 7"), "visible inline instruction, not a tooltip");
                 }
                 WpfScreenshotCapture.Save(WpfScreenshotCapture.Capture(view).Bitmap, Path.Combine(root, tag + "-before.png"));
                 Check(tag + " rejects invalid Apply without replacing stored parameters", !workbench.TryApplySelectedStepParameterDraft(out message)
@@ -239,7 +239,7 @@ internal static class ToolWorkbenchDockingVerification
                     && workbench.SelectedPipelineStep!.Parameters.Single(parameter => parameter.Name == key).Value == "5" && !workbench.HasPendingStepParameterChanges && workbench.IsDirty
                     && workbench.RunLog.All(item => item.Category is not ("Preview" or "Publish" or "Run")), message);
                 Settle();editor = Editor();
-                Check(tag + " recovery clears the inline choice warning", !FindVisualDescendants<TextBlock>(editor).Any(text => text.IsVisible && text.Text == "3·5·7 중에서 선택하세요."), $"editor={editor.Text}");
+                Check(tag + " recovery clears the inline choice warning", !FindVisualDescendants<TextBlock>(editor).Any(text => text.IsVisible && text.Text == "허용값 3, 5, 7"), $"editor={editor.Text}");
                 WpfScreenshotCapture.Save(WpfScreenshotCapture.Capture(view).Bitmap, Path.Combine(root, tag + "-recovered.png"));
                 host.Content = null;Settle();
             }
@@ -761,7 +761,7 @@ internal static class ToolWorkbenchDockingVerification
             Check("quality workspace returns through existing selection", !vm.IsSourceQualityWorkspaceVisible && ReferenceEquals(vm.SelectedPipelineStep, first) && !vm.IsDirty, first.Id);
             var calibrationBadge = (Button)view.FindName("SourceCalibrationBadge");
             var calibrationText = (TextBlock)view.FindName("SourceCalibrationText");
-            Check("unasserted calibration stays unknown rather than calibrated", calibrationText.Text == "교정 정보 미확인"
+            Check("unasserted calibration stays unknown rather than calibrated", calibrationText.Text == "Calibration —"
                 && vm.SourceQuality.MeasurementState != nameof(HeightMeasurementEvidenceState.CalibratedPhysical), vm.SourceQuality.MeasurementState);
             Check("calibration badge uses the existing quality command and accessible label", ReferenceEquals(calibrationBadge.Command, vm.SelectSourceQualityCommand)
                 && AutomationProperties.GetName(calibrationBadge) == calibrationText.Text && calibrationBadge.IsEnabled, AutomationProperties.GetName(calibrationBadge));
@@ -770,13 +770,13 @@ internal static class ToolWorkbenchDockingVerification
             var calibrationEvidence = HeightMeasurementEvidence.CalibratedPhysical("sensor-flow", "calibration-flow", calibrationSnapshot.FrameId, "Isolated verification calibration record.", DateTimeOffset.UtcNow.AddHours(1));
             vm.SourceQuality.SetReportForVerification(C3DSourceQualityAnalyzer.Create(calibrationSnapshot, measurementEvidence: calibrationEvidence, sourceSensorId: "sensor-flow"));
             Settle(262);
-            Check("asserted calibration renders evidence label and source identities", calibrationText.Text == "교정 근거 있음"
+            Check("asserted calibration renders evidence label and source identities", calibrationText.Text == "Calibration 기록 있음"
                 && AutomationProperties.GetHelpText(calibrationBadge).Contains("calibration-flow", StringComparison.Ordinal)
                 && AutomationProperties.GetHelpText(calibrationBadge).Contains("sensor-flow", StringComparison.Ordinal), calibrationText.Text);
             Capture("flow-calibration-evidence-262");
             vm.SourceQuality.SetReportForVerification(originalQualityReport);
             Settle(262);
-            Check("calibration recovery restores unknown without recipe writes or execution", calibrationText.Text == "교정 정보 미확인"
+            Check("calibration recovery restores unknown without recipe writes or execution", calibrationText.Text == "Calibration —"
                 && !vm.IsDirty && vm.RunLog.Count(log => log.Category is "Preview" or "Publish" or "Run") == actions, calibrationText.Text);
             foreach (var calibrationWidth in new[] { 262d, 330d })
             {
@@ -927,8 +927,17 @@ internal static class ToolWorkbenchDockingVerification
             first.ToolName = "긴 도구 이름 — Reference and measurement ROI with multiple inputs and preserved raw-height units";
             first.UpdateResultPresentation("8.123456789 raw-height", "표시 검증용 결과", true, false);
             Settle(262);
-            var names = FindVisualDescendants<TextBlock>(item).Where(text => HasVisiblePresentationPath(text) && text.Text == first.ToolName).ToArray();
-            Check("long name wraps and remains available", names.Length == 1 && names[0].TextWrapping == TextWrapping.Wrap && names[0].ActualHeight > 25, $"name={names.FirstOrDefault()?.ActualWidth}x{names.FirstOrDefault()?.ActualHeight}");
+            bool HasCompleteName(TextBlock title) => Behaviors.WordBoundaryWrapBehavior.GetText(title) == first.ToolName
+                && AutomationProperties.GetName(title) == first.ToolName && Equals(title.ToolTip, first.ToolName)
+                && title.TextWrapping == TextWrapping.Wrap && title.TextTrimming == TextTrimming.None
+                && string.Concat(title.Inlines.Select(inline => inline switch
+                {
+                    Run run => run.Text,
+                    InlineUIContainer { Child: TextBlock { IsVisible: true, ActualWidth: > 0, ActualHeight: > 0 } word } => word.Text,
+                    _ => string.Empty
+                })) == first.ToolName;
+            var names = FindVisualDescendants<TextBlock>(item).Where(text => text.Name == "FlowHeaderName" && HasVisiblePresentationPath(text)).ToArray();
+            Check("long name wraps and remains available", names.Length == 1 && HasCompleteName(names[0]) && names[0].ActualHeight > 25, $"name={names.FirstOrDefault()?.ActualWidth}x{names.FirstOrDefault()?.ActualHeight}");
             Check("long title receives a full header row", names.Length == 1 && names[0].ActualWidth >= 140, $"titleWidth={names.FirstOrDefault()?.ActualWidth};card={view.FlowCardWidth}");
             Check("result value and unit use existing projection", FindVisualDescendants<TextBlock>(item).Any(text => text.Text == "8.12 raw-height" && text.TextWrapping == TextWrapping.Wrap)
                 && first.ResultValueSummary == "8.123456789 raw-height", first.ResultValueSummary);
@@ -936,7 +945,7 @@ internal static class ToolWorkbenchDockingVerification
             details.IsExpanded = false;
             Settle(262);
             Check("long compound folded name and value grow without trimming", item.ActualHeight > 68
-                && FindVisualDescendants<TextBlock>(item).Any(text => HasVisiblePresentationPath(text) && text.Text == first.ToolName && text.TextTrimming == TextTrimming.None)
+                && FindVisualDescendants<TextBlock>(item).Any(text => text.Name == "FlowHeaderName" && HasVisiblePresentationPath(text) && HasCompleteName(text))
                 && FindVisualDescendants<TextBlock>(item).Any(text => HasVisiblePresentationPath(text) && text.Text == "8.12 raw-height")
                 && first.ResultValueSummary == "8.123456789 raw-height", $"height={item.ActualHeight};value={first.ResultValueSummary}");
             Capture("flow-long-compound-collapsed");
@@ -1214,7 +1223,7 @@ internal static class ToolWorkbenchDockingVerification
                     $"view={results.ActualWidth}x{results.ActualHeight};body={body.ActualWidth}x{body.ActualHeight}");
                 Check($"Activity keeps the saved default layout at {width}", dock.CapturePresentationState() == beforeProfile, "No temporary layout written to the profile.");
                 Check("Execution-empty guidance follows the execution list", FindVisualDescendants<TextBlock>(results).Any(text => text.IsVisible
-                    && text.Text == shell.Localization.Resolve("ThreeD.Drawer.ExecutionLogEmpty", "이 작업에서 아직 실행하지 않았습니다.", "Nothing has been run in this task yet.")), "Ordinary startup log is nonempty.");
+                    && text.Text == shell.Localization.Resolve("ThreeD.Drawer.ExecutionLogEmpty", "실행 기록 없음", "No runs for this task")), "Ordinary startup log is nonempty.");
                 ShellWindowNativeInterop.AppendWindowMonitorEvidence(host, reportPath + ".monitors.txt");
                 results.SetSection(ResultsWorkspaceSection.RunRecord);
                 Settle();
@@ -1447,7 +1456,7 @@ internal static class ToolWorkbenchDockingVerification
                 var runBounds = executionRun.TransformToAncestor(executionBar).TransformBounds(new Rect(executionRun.RenderSize));
                 Check($"v3 inspection long saved identity and empty actions fit the {inspectionWidth:0}px bar",
                     executionBar.IsVisible && executionBar.ActualHeight == 44 && ownerPathWorkbench.HasValidateStageComposition && basisBounds.Right <= remainingBounds.Left && remainingBounds.Right <= runBounds.Left && runBounds.Right <= executionBar.ActualWidth
-                    && executionBasis.Text == Path.GetFileName(inspectionRecipePath) && executionBasis.TextTrimming == TextTrimming.CharacterEllipsis
+                    && File.Exists(inspectionRecipePath) && executionBasis.Text == "검사기준-장착방향과표면상태를확인하는긴저장레시피-012345678901234567890123456789" && executionBasis.TextTrimming == TextTrimming.CharacterEllipsis
                     && !executionRun.IsEnabled && executionScope.IsEnabled && executionReadiness.Text == executionQueue.RecipeReadinessText
                     && executionProgress.Width == (inspectionWidth == 1280 ? 110 : 180)
                     && new FrameworkElement[] { executionRun, executionScope }.SelectMany(FindVisualDescendants<TextBlock>).Where(label => label.IsVisible).All(label => label.ActualWidth + label.Margin.Left + label.Margin.Right >= label.DesiredSize.Width - 0.1),
@@ -1463,6 +1472,7 @@ internal static class ToolWorkbenchDockingVerification
                     && filterChoices.Length == 1 && filterChoices.All(control => control.ActualHeight == 28)
                     && FileListControl<Grid>("InspectionQueueSummaryProgress").Children.Cast<Border>().All(segment => segment.Visibility == Visibility.Collapsed)
                     && DistributionMatches(executionQueue) && executionQueue.PassRateText == "—%"
+                    && FileListControl<TextBlock>("InspectionQueueCounts").Text == "대기"
                     && RateLabelText().EndsWith("—%", StringComparison.Ordinal)
                     && FileListControl<CheckBox>("InspectionCheckAllVisible").IsEnabled == false,
                     $"header={listHeader.ActualWidth}x{listHeader.ActualHeight};origin={listHeader.TransformToAncestor(inspectionPane).TransformBounds(new Rect(listHeader.RenderSize)).Top};outer={listOuterHeader.ActualHeight};search={listSearch.ActualWidth};filters={filterChoices.Length};footerEnabled={FileListControl<CheckBox>("InspectionCheckAllVisible").IsEnabled}"
@@ -1490,7 +1500,7 @@ internal static class ToolWorkbenchDockingVerification
                     Check($"v3 unsaved teaching and existing Save remain readable beside inspection actions in {inspectionLanguage}",
                         unsavedTeaching.IsVisible && saveTeaching.IsVisible && ReferenceEquals(saveTeaching.Command, inspectionShell.Workbench.SaveTeachingRecipeCommand)
                         && saveBounds.Right <= remainingBounds.Left && runBounds.Right <= executionBar.ActualWidth
-                        && executionBasis.Text == Path.GetFileName(inspectionRecipePath) && !executionQueue.IsRunning
+                        && File.Exists(inspectionRecipePath) && executionBasis.Text == "검사기준-장착방향과표면상태를확인하는긴저장레시피-012345678901234567890123456789" && !executionQueue.IsRunning
                         && FindVisualDescendants<TextBlock>(unsavedTeaching).Where(label => label.IsVisible).All(label => label.ActualWidth + label.Margin.Left + label.Margin.Right >= label.DesiredSize.Width - 0.1),
                         $"save={saveBounds};remaining={remainingBounds};run={runBounds};bar={executionBar.ActualWidth}");
                     WpfScreenshotCapture.Save(WpfScreenshotCapture.Capture(ownerPathWorkbench).Bitmap, Path.ChangeExtension(reportPath, $".d20-unsaved-{inspectionLanguage}-1280.png"));
@@ -1521,7 +1531,9 @@ internal static class ToolWorkbenchDockingVerification
             var listPopup = FindVisualDescendants<Popup>(listMore).First(popup => popup.IsOpen);
             var listActions = listMore.Items.OfType<MenuItem>().ToArray();
             Check("v3 inspection additional menu exposes existing actions and native auto hide without execution",
-                listPopup.Child is { IsVisible: true } && listActions.Length == 15 && listActions.All(item => item.Command is not null)
+                listPopup.Child is { IsVisible: true } && listActions.Length == 17 && listActions.All(item => item.Command is not null)
+                && listActions.Single(item => AutomationProperties.GetAutomationId(item) == "InspectionExportHistory").Command == executionQueue.ExportReportCommand
+                && listActions.Single(item => AutomationProperties.GetAutomationId(item) == "InspectionExportGroup").Command == executionQueue.ExportReportCommand
                 && listActions.Single(item => AutomationProperties.GetAutomationId(item) == "OpenInspectionResultsButton").Command == inspectionShell.SelectWorkspaceCommand
                 && !executionQueue.IsRunning && inspectionShell.Workbench.Source.Path == listSourceBefore,
                 $"popup={listPopup.IsOpen};actions={listActions.Length};running={executionQueue.IsRunning}");
@@ -1588,8 +1600,10 @@ internal static class ToolWorkbenchDockingVerification
                 var listFooter = FileListControl<CheckBox>("InspectionCheckAllVisible");
                 Check("v3 English compact list captions and selected path remain reachable without execution", infoCaption.IsVisible && infoCaption.TextWrapping == TextWrapping.Wrap
                     && infoCaption.ActualHeight >= infoCaption.DesiredSize.Height - 1 && listFooter.IsVisible
-                    && FindVisualDescendants<TextBlock>(fileListView).Where(label => AutomationProperties.GetAutomationId(label) == "InspectionQueueFileSummary").All(label => label.Text == "Untested · Waiting for explicit Run.")
-                    && FileListControl<TextBlock>("InspectionSelectedStatusSummary").Text == "Untested · Waiting for explicit Run."
+                    && FindVisualDescendants<TextBlock>(fileListView).Where(label => AutomationProperties.GetAutomationId(label) == "InspectionQueueFileSummary").All(label => !label.IsVisible)
+                    && FindVisualDescendants<TextBlock>(fileListView).Count(label => label.IsVisible && AutomationProperties.GetAutomationId(label) == "InspectionQueueFileStatus" && label.Text == "Untested") == 2
+                    && FileListControl<TextBlock>("InspectionSelectedStatusSummary").Text == "Untested"
+                    && FileListControl<TextBlock>("InspectionQueueCounts").Text == "Not started"
                     && ReferenceEquals(executionQueue.SelectedSample, executionQueue.Samples[1]) && !executionQueue.IsRunning,
                     $"caption={infoCaption.ActualWidth}x{infoCaption.ActualHeight};desired={infoCaption.DesiredSize};footer={listFooter.ActualWidth}");
                 WpfScreenshotCapture.Save(WpfScreenshotCapture.Capture(ownerPathWorkbench).Bitmap, Path.ChangeExtension(reportPath, ".d21-long-details-English-1280.png"));
@@ -1671,6 +1685,7 @@ internal static class ToolWorkbenchDockingVerification
                 ownerPathHost.UpdateLayout();
                 Check("v3 central checked Run is guarded and displays actual progress and Stop",
                     executionQueue.IsRunning && !executionRun.IsVisible && executionStop.IsVisible && executionStop.IsEnabled
+                    && FileListControl<TextBlock>("InspectionQueueCounts").Text == $"검사 중 {executionQueue.ProcessedCount} / 128"
                     && !executionQueue.RunCheckedCommand.CanExecute(null) && !executionQueue.RunRemainingCommand.CanExecute(null)
                     && executionProgressText.Text == executionQueue.ProgressText && ReferenceEquals(executionRun.Command, executionQueue.RunScopeCommand),
                     $"running={executionQueue.IsRunning};stop={executionStop.IsEnabled};progress={executionProgressText.Text}");
@@ -1684,6 +1699,7 @@ internal static class ToolWorkbenchDockingVerification
                 WaitInspectionIdle();
                 Check("v3 central Stop restores actual canceled state and enabled explicit actions",
                     executionQueue.CancelledCount > 0 && executionRun.IsVisible && executionRun.IsEnabled && !executionStop.IsVisible
+                    && FileListControl<TextBlock>("InspectionQueueCounts").Text == $"검사 중지 {executionQueue.ProcessedCount} / 128"
                     && inspectionShell.Workbench.Source.Path == executionSourceBefore && inspectionShell.Workbench.IsDirty == executionDirtyBefore
                     && executionProgressText.Text == executionQueue.ProgressText && executionQueue.RemainingCount > 0,
                     $"cancelled={executionQueue.CancelledCount};remaining={executionQueue.RemainingCount};summary={executionQueue.SummaryText}");
@@ -1696,11 +1712,12 @@ internal static class ToolWorkbenchDockingVerification
                 Check("v3 explicit central checked Run recovers to real saved results and completion progress",
                     executionQueue.PassCount == 2 && executionQueue.ErrorCount == 0 && executionQueue.RemainingCount == 0 && executionProgress.Value == 100
                     && executionQueue.Samples.All(item => item.CanOpenCurrentRunRecord && File.Exists(item.RunRecordPath))
-                    && executionBasis.Text == Path.GetFileName(inspectionRecipePath) && executionRun.IsEnabled && executionScope.IsEnabled,
+                    && File.Exists(inspectionRecipePath) && executionBasis.Text == "검사기준-장착방향과표면상태를확인하는긴저장레시피-012345678901234567890123456789" && executionRun.IsEnabled && executionScope.IsEnabled,
                     $"pass={executionQueue.PassCount};error={executionQueue.ErrorCount};progress={executionProgress.Value};basis={executionBasis.Text}");
                 SettleFileList();
                 var elapsedLabels = FindVisualDescendants<TextBlock>(fileListView).Where(label => AutomationProperties.GetAutomationId(label) == "InspectionQueueFileElapsed").ToArray();
                 Check("D23 actual SDK records render their file elapsed and full OK rate", DistributionMatches(executionQueue) && executionQueue.PassRateText == "100.0%"
+                    && executionQueue.SummaryText.Length == 0
                     && elapsedLabels.Length == 2 && elapsedLabels.All(label => label.Text == ((InspectionQueueSampleItem)label.DataContext).ElapsedText
                         && ((InspectionQueueSampleItem)label.DataContext).ElapsedMilliseconds == ((InspectionQueueSampleItem)label.DataContext).Record!.ElapsedMilliseconds)
                     && RateLabelText().EndsWith("100.0%", StringComparison.Ordinal), executionQueue.CountsText);
@@ -1939,9 +1956,59 @@ internal static class ToolWorkbenchDockingVerification
                 {
                     var d24Step = d24Records[0].Record.Steps![0] with { ToolId = "thickness", ToolName = "Thickness", SemanticFingerprint = new string('a', 64), Status = ResultStatus.Pass, Message = "Recorded fixture", Metrics =
                     [new("Mean", MetricKind.Length, 8.125, "mm", ResultStatus.Pass), new("LowerLimit", MetricKind.Length, 7.75, "mm", null), new("UpperLimit", MetricKind.Length, 8.25, "mm", null)] };
-                    var d24FixtureA = d24Records[0].Record with { Steps = [d24Step] };
-                    var d24FixtureB = d24Records[1].Record with { Status = ResultStatus.Fail, Steps = [d24Step with { Metrics =
+                    var d24FixtureA = d24Records[0].Record with { Status = ResultStatus.Pass, Steps = [d24Step] };
+                    var d24FixtureB = d24Records[1].Record with { Status = ResultStatus.Fail, Steps = [d24Step with { Status = ResultStatus.Fail, Metrics =
                     [new("Mean", MetricKind.Length, 8.5, "mm", ResultStatus.Fail), new("LowerLimit", MetricKind.Length, 7.75, "mm", null), new("UpperLimit", MetricKind.Length, 8.25, "mm", null)] }] };
+                    var originalLanguage = OpenVisionLanguageService.CurrentLanguage;
+                    var resizeMode = ownerPathHost.ResizeMode;
+                    var priorSelection = executionQueue.SelectedSample;
+                    try
+                    {
+                        ownerPathHost.ResizeMode = ResizeMode.NoResize;
+                        d24Records[0].Sample.SetRecord(d24FixtureA with { Status = ResultStatus.Fail, Steps = d24FixtureB.Steps }, d24Records[0].Path);
+                        d24Records[1].Sample.SetRecord(d24FixtureB, d24Records[1].Path);
+                        executionQueue.SelectedSample = d24Records[1].Sample;
+                        executionQueue.SetStatusFilterCommand.Execute("Fail");
+                        foreach (var language in new[] { OpenVisionLanguage.Korean, OpenVisionLanguage.English })
+                        foreach (var width in new[] { 1280, 1920 })
+                        {
+                            OpenVisionLanguageService.SetLanguage(language, save: false);
+                            executionQueue.RefreshResultPresentation();
+                            ownerPathHost.Width = width;
+                            ownerPathHost.Height = width == 1280 ? 760 : 1040;
+                            SettleFileList(completeTransitions: true);
+                            var title = FileListControl<Border>("InspectionQueueHeader");
+                            var duplicateCount = FindVisualDescendants<TextBlock>(title).Any(text => text.IsVisible && text.Text == "2");
+                            var notice = FindVisualDescendants<TextBlock>(fileListView).Single(text => AutomationProperties.GetAutomationId(text) == "InspectionQueueSummary");
+                            var count = FileListControl<TextBlock>("InspectionQueueCounts").Text;
+                            var fail = FileListControl<RadioButton>("InspectionFilterFail");
+                            var badge = string.Concat(((TextBlock)fail.Content).Inlines.OfType<Run>().Select(run => run.Text));
+                            var rowDetails = FindVisualDescendants<TextBlock>(fileListView)
+                                .Where(text => text.IsVisible && AutomationProperties.GetAutomationId(text) == "InspectionQueueFileSummary").ToArray();
+                            Check($"Queue replacement and filter show completion without duplicate totals or a stale verdict at {width} {language}",
+                                !duplicateCount && !notice.IsVisible && executionQueue.SummaryText.Length == 0
+                                && rowDetails.Length == 2 && rowDetails.All(text => text.Text == (language == OpenVisionLanguage.Korean ? "1단계" : "1 step"))
+                                && count == (language == OpenVisionLanguage.Korean ? "검사 완료" : "Complete")
+                                && AutomationProperties.GetHelpText(FileListControl<TextBlock>("InspectionQueueCounts")) == executionQueue.ProcessingSummaryText
+                                && executionQueue.ProcessingSummaryText.Contains("2/2", StringComparison.Ordinal)
+                                && badge == (language == OpenVisionLanguage.Korean ? "NG 2" : "Fail 2")
+                                && fail.IsChecked == true && executionQueue.VisibleSamples.Count == 2 && executionQueue.FailCount == 2
+                                && executionQueue.PassCount == 0 && RateLabelText().EndsWith("0.0%", StringComparison.Ordinal)
+                                && DistributionMatches(executionQueue) && !executionQueue.IsRunning,
+                                $"duplicateCount={duplicateCount};count={count};rate={RateLabelText()};badge={badge};notice={notice.Text};rows={string.Join(",", rowDetails.Select(text => text.Text))}");
+                            ShellWindowNativeInterop.AppendWindowMonitorEvidence(ownerPathHost, monitorReportPath);
+                            WpfScreenshotCapture.Save(WpfScreenshotCapture.Capture(ownerPathWorkbench).Bitmap,
+                                Path.ChangeExtension(reportPath, $".queue-{language}-{width}.png"));
+                        }
+                    }
+                    finally
+                    {
+                        ownerPathHost.ResizeMode = resizeMode;
+                        OpenVisionLanguageService.SetLanguage(originalLanguage, save: false);
+                        executionQueue.SetStatusFilterCommand.Execute("All");
+                        executionQueue.SelectedSample = priorSelection;
+                        executionQueue.RefreshResultPresentation();
+                    }
                     d24Records[0].Sample.SetRecord(d24FixtureA, d24Records[0].Path);
                     d24Records[1].Sample.SetRecord(d24FixtureB, d24Records[1].Path);
                     foreach (var width in new[] { 1280d, 1920d })
@@ -1996,10 +2063,14 @@ internal static class ToolWorkbenchDockingVerification
                     var warningPlot = settingsPlots.Single(plot => plot.Summary!.Points[0].Status == ResultStatus.Warning);
                     Check("D24 separate settings retain visible identities and a recorded Warning marker", resultSummaryGrid.Items.Count == 2
                         && settingsPlots.All(plot => plot.Summary!.HasMultipleSettings)
-                        && FindVisualDescendants<TextBlock>(resultSummaryGrid).Any(label => label.IsVisible && label.Text == new string('b',10))
+                        && settingsPlots.Any(plot => plot.Summary!.SettingsIdentity == new string('b', 64))
+                        && settingsPlots.Select(plot => plot.Summary!.DisplayCondition).Distinct().Count() == 2
+                        && settingsPlots.All(plot => FindVisualDescendants<TextBlock>(resultSummaryGrid)
+                            .Any(label => label.IsVisible && label.Text == plot.Summary!.DisplayCondition))
+                        && !FindVisualDescendants<TextBlock>(resultSummaryGrid).Any(label => label.IsVisible && label.Text == new string('b', 10))
                         && VisualTreeHelper.GetDrawing(warningPlot).Children.OfType<GeometryDrawing>().Any(shape => shape.Geometry is StreamGeometry
                             && ((SolidColorBrush)shape.Brush).Color == ((SolidColorBrush)warningPlot.FindResource("ThreeD.WarningBrush")).Color)
-                        && warningPlot.Summary!.PassCount == 0 && !executionQueue.IsRunning, "settings a/b visible;Warning stays Warning");
+                        && warningPlot.Summary!.PassCount == 0 && !executionQueue.IsRunning, "settings identities preserved, distinct display aliases, Warning stays Warning");
                     WpfScreenshotCapture.Save(WpfScreenshotCapture.Capture(ownerPathWorkbench).Bitmap, Path.ChangeExtension(reportPath, ".d24-warning-settings-1280.png"));
                     d24Records[1].Sample.SetRecord(d24FixtureB, d24Records[1].Path);
                     executionQueue.SearchText = "no-visible-files";
@@ -2033,18 +2104,21 @@ internal static class ToolWorkbenchDockingVerification
                     SettleFileList(completeTransitions: true);
                     var summaryFiles = FileListControl<ItemsControl>("InspectionSummaryFileValues");
                     Check("D24 actual row details expose full file values, saved range and settings without Run", summaryFiles.Items.Count == 2
-                        && FileListControl<TextBlock>("InspectionSummarySettings").Text == new string('a', 64)
-                        && FindVisualDescendants<TextBlock>(summaryFiles).Any(label => label.Text == d24Records[1].Sample.SourcePath && label.TextWrapping == TextWrapping.Wrap)
+                        && resultSummaryGrid.SelectedItem is InspectionQueueMeasurementSummary chosen
+                        && chosen.SettingsIdentity == new string('a', 64)
+                        && FileListControl<TextBlock>("InspectionSummarySettings").Text == chosen.DisplayCondition
+                        && !chosen.DisplayCondition.Contains(chosen.SettingsIdentity, StringComparison.Ordinal)
+                        && FindVisualDescendants<TextBlock>(summaryFiles).Any(label => Equals(label.ToolTip, d24Records[1].Sample.SourcePath) && label.Text == d24Records[1].Sample.FileName)
                         && FindVisualDescendants<TextBlock>(summaryFiles).Any(label => label.Text == "8.5") && !executionQueue.IsRunning, $"files={summaryFiles.Items.Count};details={summaryDetails.IsExpanded}");
                     WpfScreenshotCapture.Save(WpfScreenshotCapture.Capture(ownerPathWorkbench).Bitmap, Path.ChangeExtension(reportPath, ".d24-details-1280.png"));
                     var summaryScroller = FindVisualDescendants<ScrollViewer>(resultSummaryGrid).First();
                     summaryScroller.ScrollToBottom();
                     SettleFileList(completeTransitions: true);
-                    var lastSummaryPath = FindVisualDescendants<TextBlock>(summaryFiles).Single(label => label.Text == d24Records[1].Sample.SourcePath);
+                    var lastSummaryPath = FindVisualDescendants<TextBlock>(summaryFiles).Single(label => Equals(label.ToolTip, d24Records[1].Sample.SourcePath));
                     var lastPathBounds = lastSummaryPath.TransformToAncestor(resultSummaryGrid).TransformBounds(new Rect(lastSummaryPath.RenderSize));
                     Check("D24 expanded details reach the final file without introducing horizontal overflow", summaryScroller.ExtentWidth <= summaryScroller.ViewportWidth + 1
-                        && summaryScroller.VerticalOffset > 0 && lastPathBounds.Top >= 0 && lastPathBounds.Bottom <= resultSummaryGrid.ActualHeight
-                        && lastSummaryPath.TextWrapping == TextWrapping.Wrap && !executionQueue.IsRunning,
+                        && (summaryScroller.ScrollableHeight <= 0 || summaryScroller.VerticalOffset > 0) && lastPathBounds.Top >= 0 && lastPathBounds.Bottom <= resultSummaryGrid.ActualHeight
+                        && lastSummaryPath.TextTrimming == TextTrimming.CharacterEllipsis && !executionQueue.IsRunning,
                         $"extent={summaryScroller.ExtentWidth}x{summaryScroller.ExtentHeight};viewport={summaryScroller.ViewportWidth}x{summaryScroller.ViewportHeight};lastPath={lastPathBounds}");
                     WpfScreenshotCapture.Save(WpfScreenshotCapture.Capture(ownerPathWorkbench).Bitmap, Path.ChangeExtension(reportPath, ".d24-details-bottom-1280.png"));
                     summaryDetails.IsExpanded = false;
@@ -2077,8 +2151,12 @@ internal static class ToolWorkbenchDockingVerification
                     && d24Records.All(saved => ReferenceEquals(saved.Record, saved.Sample.Record)) && !executionQueue.IsRunning, "original Record identities restored");
                 WpfScreenshotCapture.Save(WpfScreenshotCapture.Capture(ownerPathWorkbench).Bitmap, Path.ChangeExtension(reportPath, ".d24-fixture-record-recovery-1280.png"));
                 SelectResultsTab(2);
-                Check("v3 records tab shows complete input identity and uses the original record and CSV commands", FileListControl<TextBlock>("InspectionRecordInputPath").Text == executionQueue.SelectedSample!.SourcePath
-                    && FileListControl<TextBlock>("InspectionRecordInputIdentity").Text == executionQueue.SelectedSample.InputSha256
+                Check("v3 records tab shows the input name and retains its original path and identity", FileListControl<TextBlock>("InspectionRecordInputPath").Text == executionQueue.SelectedSample!.FileName
+                    && executionQueue.SelectedSample.InputSha256 == executionQueue.SelectedSample.Record?.Source.Sha256
+                    && Equals(FileListControl<TextBlock>("InspectionRecordInputPath").ToolTip, executionQueue.SelectedSample.SourcePath)
+                    && AutomationProperties.GetHelpText(FileListControl<TextBlock>("InspectionRecordInputPath")) == executionQueue.SelectedSample.SourcePath
+                    && !FindVisualDescendants<TextBlock>(resultsTabs).Any(text => text.IsVisible && text.Text == executionQueue.SelectedSample.SourcePath)
+                    && !FindVisualDescendants<TextBlock>(resultsTabs).Any(text => text.IsVisible && text.Text == executionQueue.SelectedSample.InputSha256)
                     && FileListControl<ButtonBase>("InspectionResultsExportCsv").Command == executionQueue.ExportCsvCommand
                     && FileListControl<ButtonBase>("InspectionOpenRunRecord").Command == executionQueue.OpenRunRecordCommand && !executionQueue.IsRunning,
                     $"path={executionQueue.SelectedSample.SourcePath};identity={executionQueue.SelectedSample.InputSha256};tab={resultsTabs.SelectedIndex}");
@@ -2123,7 +2201,7 @@ internal static class ToolWorkbenchDockingVerification
                 Check("v3 changed saved basis disables central execution and retains the existing recorded identity",
                     !executionRun.IsEnabled && executionScope.IsEnabled && ReferenceEquals(firstCompletedRecord, executionQueue.Samples[0].Record)
                     && executionReadiness.Text == executionQueue.RecipeReadinessText
-                    && (executionReadiness.Text.Contains("바뀌었습니다", StringComparison.Ordinal) || executionReadiness.Text.Contains("changed", StringComparison.OrdinalIgnoreCase)),
+                    && (executionReadiness.Text == "레시피 변경 · 새 검사 목록 필요" || executionReadiness.Text.Contains("changed", StringComparison.OrdinalIgnoreCase)),
                     executionReadiness.Text);
                 File.WriteAllBytes(inspectionRecipePath, inspectionRecipeBytes);
                 executionQueue.RefreshCommands();
@@ -2167,6 +2245,8 @@ internal static class ToolWorkbenchDockingVerification
                 SettleFileList();
                 var statusLabels = FindVisualDescendants<TextBlock>(fileListView).Where(label => AutomationProperties.GetAutomationId(label) == "InspectionQueueFileStatus").ToArray();
                 Check("v3 file rows keep Pass, NG, Warning and actual Error captions and semantic colors distinct", executionQueue.ProcessedCount == 5 && statusLabels.Length == 5
+                    && FileListControl<RadioButton>("InspectionFilterWarning").IsVisible && FileListControl<RadioButton>("InspectionFilterError").IsVisible
+                    && executionQueue.WarningCount == 1 && executionQueue.ErrorCount == 1
                     && DistributionMatches(executionQueue) && executionQueue.PassRateText == "40.0%"
                     && statusLabels.All(label => label.Text == ((InspectionQueueSampleItem)label.DataContext).StateText)
                     && statusLabels.Where(label => ((InspectionQueueSampleItem)label.DataContext).State == InspectionQueueItemState.Fail).All(label => ReferenceEquals(label.Foreground, fileListView.FindResource("ThreeD.FailBrush")))
@@ -2197,7 +2277,7 @@ internal static class ToolWorkbenchDockingVerification
                     var rateBounds = rateLabel.TransformToAncestor(summaryCard).TransformBounds(new Rect(rateLabel.RenderSize));
                     Check($"D23 all seven state proportions and fixed denominator render without overlap at {d23Width:0}px", DistributionMatches(executionQueue)
                         && executionQueue.AllCount == 8 && executionQueue.ProcessedCount == 5 && executionQueue.PassRateText == "40.0%"
-                        && countLabel.Text == executionQueue.ProcessedCountText && RateLabelText().EndsWith("40.0%", StringComparison.Ordinal)
+                        && countLabel.Text == "검사 중 5 / 8" && RateLabelText().EndsWith("40.0%", StringComparison.Ordinal)
                         && countBounds.Right <= rateBounds.Left && rateBounds.Right <= summaryCard.ActualWidth
                         && !executionQueue.IsRunning && !inspectionShell.Workbench.IsOrderedRunRunning,
                         $"count={countLabel.Text};rate={RateLabelText()};columns={string.Join(',', distribution.ColumnDefinitions.Select(column => column.ActualWidth))};countBounds={countBounds};rateBounds={rateBounds}");
@@ -2225,7 +2305,7 @@ internal static class ToolWorkbenchDockingVerification
                 {
                     OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.English, save: false);
                     SettleFileList(completeTransitions: true);
-                    Check("D23 English captions retain the same whole-queue values", FileListControl<TextBlock>("InspectionQueueCounts").Text == "Inspected 5 / 8"
+                    Check("D23 English captions retain the same whole-queue values", FileListControl<TextBlock>("InspectionQueueCounts").Text == "Inspecting 5 / 8"
                         && RateLabelText() == "OK rate 40.0%" && executionQueue.PassRateText == "40.0%"
                         && DistributionMatches(executionQueue), FileListControl<TextBlock>("InspectionQueueCounts").Text);
                     WpfScreenshotCapture.Save(WpfScreenshotCapture.Capture(ownerPathWorkbench).Bitmap, Path.ChangeExtension(reportPath, ".d23-English-filtered-1280.png"));
@@ -2304,6 +2384,9 @@ internal static class ToolWorkbenchDockingVerification
                 var calculationBeforeRetry = saveFailureShell.Workbench.CurrentOrderedRunResult;
                 Check("v3 real record-save failure retains calculation, exposes retry and blocks central Run",
                     saveQueue.HasPendingRecordSave && calculatedRecord is not null && saveQueue.Samples[0].Steps.Count == 1
+                    && !string.IsNullOrWhiteSpace(saveQueue.SummaryText)
+                    && FindVisualDescendants<TextBlock>(recordSaveBanner).Any(label => label.IsVisible && label.Text == saveQueue.SummaryText)
+                    && !FindVisualDescendants<TextBlock>(saveQueueView).Any(label => label.IsVisible && AutomationProperties.GetAutomationId(label) == "InspectionQueueSummary")
                     && saveQueue.Samples[1].State == InspectionQueueItemState.Untested && recordSaveBanner.IsVisible && retryRecordSave.IsEnabled
                     && !executionRun.IsEnabled && executionScope.IsEnabled && executionReadiness.Text == saveQueue.RecipeReadinessText,
                     $"pending={saveQueue.HasPendingRecordSave};record={calculatedRecord?.RunId};ready={executionReadiness.Text}");
@@ -2315,6 +2398,7 @@ internal static class ToolWorkbenchDockingVerification
                 SettleFileList();
                 var pendingElapsedText = saveQueue.Samples[0].ElapsedText;
                 Check("D23 actual record save failure retains measured time and the existing Error denominator", saveQueue.Samples[0].ElapsedMilliseconds == calculatedRecord!.ElapsedMilliseconds
+                    && FileListControl<TextBlock>("InspectionQueueCounts").Text == "기록 미저장"
                     && pendingElapsedText != "—" && saveQueue.PassRateText == "0.0%" && DistributionMatches(saveQueue)
                     && FindVisualDescendants<TextBlock>(saveQueueView).Single(label => AutomationProperties.GetAutomationId(label) == "InspectionQueueFileElapsed"
                         && ReferenceEquals(label.DataContext, saveQueue.Samples[0])).Text == pendingElapsedText, pendingElapsedText);
@@ -2335,6 +2419,7 @@ internal static class ToolWorkbenchDockingVerification
                     $"pending={saveQueue.HasPendingRecordSave};remaining={saveQueue.RemainingCount};record={saveQueue.Samples[0].RunRecordPath}");
                 SettleFileList();
                 Check("D23 save-only recovery preserves file time and updates OK share without a new Run", saveQueue.Samples[0].ElapsedText == pendingElapsedText
+                    && FileListControl<TextBlock>("InspectionQueueCounts").Text == "처리 1 / 2"
                     && ReferenceEquals(calculatedRecord, saveQueue.Samples[0].Record) && saveQueue.PassRateText == "100.0%" && DistributionMatches(saveQueue)
                     && saveQueue.ProcessedCount == 1 && saveQueue.UntestedCount == 1 && !saveQueue.IsRunning, saveQueue.CountsText);
                 WpfScreenshotCapture.Save(WpfScreenshotCapture.Capture(ownerPathWorkbench).Bitmap, Path.ChangeExtension(reportPath, ".d23-save-only-timing-1280.png"));
@@ -5478,8 +5563,8 @@ internal static class ToolWorkbenchDockingVerification
                 ownerPathShell.Workbench.ValidationSetAllCount == 0 && boundaryRun.IsVisible && !boundaryRun.IsEnabled
                 && !boundaryCancel.IsVisible && boundarySummary.Text == ownerPathShell.Workbench.ValidationSetRunBasisText
                 && boundarySummary.Text == (OpenVisionLanguageService.CurrentLanguage == OpenVisionLanguage.Korean
-                    ? "C3D 샘플을 추가하고 정답(OK/NG)을 지정하세요."
-                    : "Add C3D samples and assign expected roles.")
+                    ? "C3D 샘플 없음"
+                    : "No C3D samples")
                 && !ownerPathShell.Workbench.IsValidationSetRunning,
                 $"count={ownerPathShell.Workbench.ValidationSetAllCount};enabled={boundaryRun.IsEnabled};summary={boundarySummary.Text}");
             WpfScreenshotCapture.Save(WpfScreenshotCapture.Capture(ownerPathWorkbench).Bitmap,
@@ -5990,6 +6075,21 @@ internal static class ToolWorkbenchDockingVerification
                         && (GetTargetTypeLocalName(ancestor) is "ComboBox" or "ComboBoxItem")))
                     .Select(element => (owner.Path, Template: element)))
                 .ToArray();
+            // Keep focus and Tab order on the field. VerifyFieldPresentation exercises its F1 route.
+            bool UsesParameterEditorFocus(string path, XElement? button)
+            {
+                XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+                return Path.GetRelativePath(repositoryRoot, path) == Path.Combine("src", "OpenVisionLab.ThreeD.Shell", "PropertyGrid", "RecipeStepPropertyGridHost.xaml")
+                    && button?.Name.LocalName == "Button" && button.Attribute(x + "Name")?.Value == "ParameterHelpButton"
+                    && button.Attribute("AutomationProperties.AutomationId")?.Value == "ParameterHelp"
+                    && button.Attribute("AutomationProperties.AcceleratorKey")?.Value == "F1"
+                    && button.Attribute("Focusable")?.Value == "False" && button.Attribute("IsTabStop")?.Value == "False"
+                    && button.Ancestors().FirstOrDefault(element => element.Name.LocalName == "ControlTemplate") is { } field
+                    && field.Attribute(x + "Key")?.Value == "CompactParameterFieldTemplate"
+                    && field.Descendants().Any(element => element.Name.LocalName == "PropertyEditorContentPresenter"
+                        && element.Attribute(x + "Name")?.Value == "ParameterEditorPresenter");
+            }
+
             var incompleteButtonTemplates = appButtonTemplates
                 .Select(owner =>
                 {
@@ -6022,7 +6122,8 @@ internal static class ToolWorkbenchDockingVerification
                     if (!states.Contains("IsMouseOver") && !states.Contains("behaviors:PointerHoverBehavior.IsHovered")) missing.Add("hover");
                     if (!states.Contains("IsPressed")) missing.Add("pressed");
                     if (!states.Contains("IsKeyboardFocused")
-                        && !states.Contains("IsKeyboardFocusWithin") && !hasFocusVisual) missing.Add("focus");
+                        && !states.Contains("IsKeyboardFocusWithin") && !hasFocusVisual
+                        && !UsesParameterEditorFocus(owner.Path, control)) missing.Add("focus");
                     if (!states.Contains("IsEnabled")) missing.Add("disabled");
                     if ((GetTargetTypeLocalName(owner.Template) is "ToggleButton" or "RadioButton")
                         && !states.Contains("IsChecked")) missing.Add("checked");
@@ -6122,14 +6223,23 @@ internal static class ToolWorkbenchDockingVerification
                 "OpenVisionLab.ThreeD.Shell",
                 "Themes",
                 "OpenVisionThreeDTheme.xaml"));
+            var footer = XDocument.Parse(advancedXaml).Descendants().Single(element =>
+                (string?)element.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml")) == "StudioBottomStatus");
+            var footerXml = footer.ToString();
             Check(
-                "v3 Shell declares the source compact/wide footer heights with operation and actual input status",
-                advancedXaml.Contains("x:Name=\"StudioBottomStatus\"", StringComparison.Ordinal)
-                && advancedXaml.Contains("<Setter Property=\"Height\" Value=\"24\" />", StringComparison.Ordinal)
-                && advancedXaml.Contains("<Setter Property=\"Height\" Value=\"22\" />", StringComparison.Ordinal)
-                && advancedXaml.Contains("Text=\"{Binding Workbench.SourceContractSummary}\"", StringComparison.Ordinal)
-                && advancedXaml.Contains("Text=\"{Binding StatusText, Converter={StaticResource ViewerRuntimeTextConverter}}\"", StringComparison.Ordinal),
-                "Source footer 24/22; actual operation, declared input contract, and recipe state bindings present");
+                "Shell footer keeps operation and warnings only, with input units in the data pane",
+                footerXml.Contains("<Setter Property=\"Height\" Value=\"24\" />", StringComparison.Ordinal)
+                && footerXml.Contains("<Setter Property=\"Height\" Value=\"22\" />", StringComparison.Ordinal)
+                && footer.Descendants().Count(element => element.Name.LocalName == "ColumnDefinition") == 2
+                && !footerXml.Contains("SourceContractSummary", StringComparison.Ordinal)
+                && !footerXml.Contains("LocalizedRecipeStateSummary", StringComparison.Ordinal)
+                && footerXml.Contains("Text=\"{Binding Workbench.RecipeValidationNotice}\"", StringComparison.Ordinal)
+                && footerXml.Contains("<Trigger Property=\"Text\" Value=\"\">", StringComparison.Ordinal)
+                && footerXml.Contains("<Setter Property=\"Visibility\" Value=\"Collapsed\" />", StringComparison.Ordinal)
+                && footerXml.Contains("Text=\"{Binding StatusText, Converter={StaticResource ViewerRuntimeTextConverter}}\"", StringComparison.Ordinal)
+                && xamlDocuments.Any(file => Path.GetFileName(file.Path) == "RecipeDataView.xaml"
+                    && file.Document.Descendants().Any(element => (string?)element.Attribute("Text") == "{Binding SourceContractSummary}")),
+                "24/22px, two footer columns, source details available separately");
             var dockXaml = File.ReadAllText(Path.Combine(
                 repositoryRoot,
                 "src",

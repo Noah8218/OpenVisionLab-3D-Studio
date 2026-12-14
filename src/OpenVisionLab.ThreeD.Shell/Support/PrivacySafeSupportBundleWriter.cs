@@ -261,6 +261,18 @@ internal static partial class PrivacySafeSupportBundleWriter
                 SourceQuality = record.SourceQualityEvidence?.State.ToString() ?? "Unavailable",
                 CurrentResult = "Available"
             },
+            Review = new
+            {
+                AllowedEntries = payloads.Select(payload => payload.Name).Append("manifest.json").ToArray(),
+                Checks = new[]
+                {
+                    "Compare the ZIP entry names to AllowedEntries and reject duplicates or extra entries.",
+                    "Compare every uncompressed payload length and SHA-256 to Payloads.",
+                    "Check the stored result against recorded limits and available source quality. Missing evidence stays unavailable."
+                },
+                ReplayAvailable = false,
+                ReplayLimit = "Source bytes and private fields are omitted. Repeating the inspection requires separately authorized originals and matching software."
+            },
             DefaultOmissions = new[]
             {
                 "Raw source, point-cloud, mesh, image, and other acquisition bytes",
@@ -311,6 +323,19 @@ internal static partial class PrivacySafeSupportBundleWriter
         }
 
         root["Name"] = Omitted;
+        foreach (var key in new[] { "Description", "InspectionTarget", "Category" })
+            if (root.ContainsKey(key)) root[key] = Omitted;
+        if (root["Steps"] is JsonArray steps)
+        {
+            foreach (var step in steps.OfType<JsonObject>())
+            {
+                if (step["Group"] is JsonObject group) group["Name"] = Omitted;
+                if (step["Parameters"] is not JsonArray parameters) continue;
+                foreach (var parameter in parameters.OfType<JsonObject>())
+                    if (parameter["Name"]?.GetValue<string>().EndsWith("Path", StringComparison.OrdinalIgnoreCase) == true)
+                        parameter["Value"] = OmittedPath;
+            }
+        }
         if (root["Source"] is JsonObject source)
         {
             source["Name"] = Omitted;
@@ -368,7 +393,8 @@ internal static partial class PrivacySafeSupportBundleWriter
                     if (property.Value is JsonValue value
                         && value.TryGetValue<string>(out var text))
                     {
-                        jsonObject[property.Key] = RedactSensitiveText(text);
+                        jsonObject[property.Key] = property.Key is "ToolName" or "Label" or "Evidence" or "LimitationNotes"
+                            ? Omitted : RedactSensitiveText(text);
                         continue;
                     }
 
@@ -393,6 +419,7 @@ internal static partial class PrivacySafeSupportBundleWriter
 
         var redacted = WindowsAbsolutePathRegex().Replace(value, OmittedPath);
         redacted = UnixPrivatePathRegex().Replace(redacted, OmittedPath);
+        redacted = ArtifactFileNameRegex().Replace(redacted, OmittedPath);
         foreach (var token in GetPrivateTokens())
         {
             redacted = redacted.Replace(token, Omitted, StringComparison.OrdinalIgnoreCase);
@@ -445,6 +472,9 @@ internal static partial class PrivacySafeSupportBundleWriter
 
     [GeneratedRegex(@"(?i)(?<![a-z0-9])/(?:home|users|mnt|tmp)/[^|;\r\n\""']+")]
     private static partial Regex UnixPrivatePathRegex();
+
+    [GeneratedRegex(@"(?i)[^|;\r\n""'<>]*\.(?:c3d|json|ply|stl|obj|glb|laz|las|png|tiff?|bmp|jpe?g|csv|txt|html?)\b")]
+    private static partial Regex ArtifactFileNameRegex();
 
     private sealed record SupportPayload(string Name, byte[] Bytes);
 }

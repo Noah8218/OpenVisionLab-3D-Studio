@@ -34,7 +34,7 @@ internal sealed class C3DTextureImage
         var sha256 = Convert.ToHexString(SHA256.HashData(bytes));
         if (expectedSha256 is not null && !string.Equals(sha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The saved texture image has changed. Select the image again to confirm it.");
-        var decoded = TextureImageDecoder.DecodeBgra32(bytes, requireSingleFrame: true, maximumTextureDimension: int.MaxValue);
+        var decoded = TextureImageDecoder.DecodeBgra32(bytes, requireSingleFrame: true, maximumTextureDimension: int.MaxValue, requireTopLeftOrigin: true);
         return new(fullPath, sha256, decoded.Width, decoded.Height, decoded.Pixels);
     }
 

@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -27,6 +28,7 @@ internal static class ShellPerformanceMatrixSmoke
         string PathFor(string name) => input.GetProperty(name).GetString()!;
         var selectedGroups = input.TryGetProperty("groups", out var groupList)
             ? groupList.EnumerateArray().Select(item => item.GetString()!).ToHashSet(StringComparer.Ordinal) : null;
+        var isolateFirstInput = selectedGroups?.Contains("PF04-first") == true;
         bool Includes(string id) => selectedGroups is null || selectedGroups.Contains(id);
         int Repetitions(string name, int fallback) => input.TryGetProperty("repetitions", out var repeats)
             && repeats.TryGetProperty(name, out var count) ? count.GetInt32() : fallback;
@@ -61,11 +63,12 @@ internal static class ShellPerformanceMatrixSmoke
             }
             finally { CompositionTarget.Rendering -= rendered; }
         }
+        int ExecutionCount() => workbench.RunLog.Count(item => item.Category is "Preview" or "Publish" or "Run");
         string State() => JsonSerializer.Serialize(new
         {
             workbench.RecipePath, workbench.Source.Path, workbench.IsDirty, workbench.HasPendingStepParameterChanges,
             workbench.CurrentOrderedRunRecordPath,
-            executions = workbench.RunLog.Count(item => item.Category is "Preview" or "Publish" or "Run")
+            executions = ExecutionCount()
         });
         async Task UntilIdle(Func<bool> running)
         {
@@ -85,6 +88,20 @@ internal static class ShellPerformanceMatrixSmoke
             heartbeatGaps.Clear();lastTick = Stopwatch.GetTimestamp();
             var started = Stopwatch.StartNew();
             double? operationMilliseconds = null;
+            double? inputReadyMilliseconds = null;
+            int renderedFrames = 0;
+            double? firstRenderAfterOperationMs = null;
+            double lastRenderMs = 0;
+            double maximumRenderWaitMs = 0;
+            void CountFrame(object? sender, EventArgs args)
+            {
+                var now = started.Elapsed.TotalMilliseconds;
+                if (operationMilliseconds.HasValue) firstRenderAfterOperationMs ??= now;
+                maximumRenderWaitMs = Math.Max(maximumRenderWaitMs, now - lastRenderMs);
+                lastRenderMs = now;
+                renderedFrames++;
+            }
+            CompositionTarget.Rendering += CountFrame;
             string? error = null;
             bool passed;
             try
@@ -92,19 +109,32 @@ internal static class ShellPerformanceMatrixSmoke
                 await run();operationMilliseconds = started.Elapsed.TotalMilliseconds;
                 if (id == "PF03")
                     await dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background, cancellationToken).Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
-                await Settle();passed = expected();
+                await Settle();
+                passed = expected();
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 error = exception.ToString();passed = false;
             }
+            finally
+            {
+                CompositionTarget.Rendering -= CountFrame;
+            }
             started.Stop();
             var tailGap = Stopwatch.GetElapsedTime(lastTick).TotalMilliseconds;
+            if (id is "PF04" or "PF08-selection" || action is "open-initial-recipe" or "open-recipe-only")
+            {
+                var inputProbe = Stopwatch.StartNew();
+                await dispatcher.InvokeAsync(() => { }, DispatcherPriority.Input, cancellationToken)
+                    .Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+                inputReadyMilliseconds = started.Elapsed.TotalMilliseconds + inputProbe.Elapsed.TotalMilliseconds;
+            }
             process.Refresh();
             if (!passed) failures++;
             Write(new
             {
                 id, action, iteration, passed, elapsedMs = started.Elapsed.TotalMilliseconds,
+                inputReadyMs = inputReadyMilliseconds, renderedFrames, firstRenderAfterOperationMs, maximumRenderWaitMs,
                 operationMs = operationMilliseconds, presentationMs = operationMilliseconds is { } completed ? started.Elapsed.TotalMilliseconds - completed : (double?)null,
                 maximumDispatcherGapMs = Math.Max(tailGap, heartbeatGaps.Count == 0 ? 0 : heartbeatGaps.Max()),
                 dispatcherTicks = heartbeatGaps.Count, cpuMs = (process.TotalProcessorTime - cpuBefore).TotalMilliseconds,
@@ -123,11 +153,12 @@ internal static class ShellPerformanceMatrixSmoke
             if (!command.CanExecute(parameter)) throw new InvalidOperationException("The requested command is disabled in the current starting state.");
             command.Execute(parameter);
         }
-        async Task Open(string path)
+        async Task Open(string path, bool loadMedium = true)
         {
             Execute(shell.SelectWorkspaceCommand, ShellWorkspaceMode.Teach);
             if (!workbench.TryOpenTeachingRecipe(path, out var error)) throw new InvalidOperationException(error);
             if (workbench.PipelineSteps.FirstOrDefault() is { } firstStep) Execute(workbench.SelectPipelineStepCommand, firstStep.Id);
+            if (!loadMedium) return;
             if (!await context.WorkbenchLifecycle.LoadWorkbenchC3DSourceAsync(PathFor("medium"), showFailureDialog: false, cancellationToken: cancellationToken))
                 throw new InvalidOperationException("The owned medium fixture could not be loaded.");
             await Settle();
@@ -153,10 +184,25 @@ internal static class ShellPerformanceMatrixSmoke
                 method = "Actual Shell EXE, scripted bound commands/WPF controls; command-to-layout-and-next-WPF-frame, not Computer Use or photon latency.",
                 timingPolicy = "Descriptive timing; no new performance pass threshold. Input-priority16ms dispatcher heartbeat includes OS, GC and renderer work.",
                 dpi = VisualTreeHelper.GetDpi(context.Window).DpiScaleX, width = context.Window.ActualWidth, height = context.Window.ActualHeight,
-                initialSource = context.Viewer.CurrentC3DSourcePath
+                rendering = "WPF Rendering callbacks. Maximum wait includes action start to first callback. Physical frame drops and OS file cache state are unknown.",
+                processId = Environment.ProcessId, isolateFirstInput, initialSource = context.Viewer.CurrentC3DSourcePath
             });
-            await NavigateWorkspaces("empty");
-            await Measure("PF09", "open-initial-recipe", 0, () => Open(PathFor("recipe")), () => workbench.PipelineSteps.Count > 0);
+            if (isolateFirstInput)
+            {
+                if (selectedGroups!.Any(group => group is not ("PF04-first" or "PF08-selection"))
+                    || context.Viewer.CurrentC3DSourcePath is not null || context.Viewer.LastC3DSourceLoadPerformance is not null)
+                    throw new InvalidDataException("PF04-first requires an empty startup and only permits PF08-selection afterwards.");
+                await Measure("PF09", "open-recipe-only", 0, () => Open(PathFor("loadRecipe"), loadMedium: false),
+                    () => workbench.PipelineSteps.Count > 0 && context.Viewer.CurrentC3DSourcePath is null && ExecutionCount() == 0);
+                if (failures != 0 || context.Viewer.LastC3DSourceLoadPerformance is not null
+                    || input.GetProperty("sources").GetArrayLength() == 0 || Repetitions("load", 3) < 1)
+                    throw new InvalidDataException("PF04-first requires a recipe without a preloaded source and at least one input.");
+            }
+            else
+            {
+                await NavigateWorkspaces("empty");
+                await Measure("PF09", "open-initial-recipe", 0, () => Open(PathFor("recipe")), () => workbench.PipelineSteps.Count > 0);
+            }
             if (Includes("PF09"))
             {
                 await Measure("PF09", "recipe-center-open", 0, () => Action(context.WorkbenchLifecycle.ShowRecipeManagerWindow),
@@ -244,9 +290,122 @@ internal static class ShellPerformanceMatrixSmoke
                 }
             }
 
-            if (Includes("PF04"))
+            if (isolateFirstInput || Includes("PF04"))
             {
-                await Open(PathFor("loadRecipe"));
+                if (!isolateFirstInput) await Open(PathFor("loadRecipe"));
+                var viewport = (SharpGL.WPF.OpenGLControl)context.Viewer.FindName("Viewport");
+                var viewerState = (OpenVisionLab.ThreeD.Viewer.ViewModels.MainWindowViewModel)context.Viewer.DataContext;
+                var roi = workbench.HeightImageViewer.RoiWorkspace;
+                var executionsBeforeLoad = ExecutionCount();
+                var cameraFrames = input.TryGetProperty("cameraFrames", out var frames) ? frames.GetInt32() : 0;
+                if (cameraFrames != 0 && cameraFrames is < 3 or > 120)
+                    throw new InvalidDataException("cameraFrames must be 0 or 3 through 120.");
+
+                async Task ExerciseCamera(string sourceId, int iteration)
+                {
+                    var viewer = context.Viewer;
+                    var pane = workbench.MainViewerPane;
+                    var priorKind = pane.Kind;
+                    var saved = viewer.CaptureCameraState();
+                    var identity = State();
+                    var hash = workbench.SourceSession.SourceBinding?.ContentSha256;
+                    var selection = viewerState.SelectedTeachingSelectionId;
+                    var overlays = viewerState.AppliedTeachingSelections.ToArray();
+                    bool Unchanged() => State() == identity && !string.IsNullOrWhiteSpace(hash)
+                        && workbench.SourceSession.SourceBinding?.ContentSha256 == hash
+                        && workbench.ArtifactRegistry.FirstOrDefault()?.ContentSha256 == hash
+                        && viewerState.SelectedTeachingSelectionId == selection
+                        && overlays.SequenceEqual(viewerState.AppliedTeachingSelections);
+                    string? vendor = null, renderer = null;
+                    try
+                    {
+                        if (priorKind != ViewerPaneKind.ThreeD)
+                            Execute(pane.SetKindCommand, ViewerPaneKind.ThreeD);
+                        await Settle();
+                        if (!viewport.IsVisible || !viewerState.C3DSampleVisible || !await viewer.CompleteHeightDisplayFrameForSmokeAsync())
+                            throw new InvalidOperationException("A visible 3D grid is required for camera timings.");
+
+                        // Keep the load row untouched. The separate camera rows include an explicit GL fence
+                        // and WPF composition per step, not a physical display or hardware input measurement.
+                        foreach (var action in new[] { "rotate", "pan", "zoom" })
+                        {
+                            var start = viewer.CaptureCameraState();
+                            var end = start;
+                            var drawTimes = new List<double>();
+                            var completionMs = new List<double>();
+                            var clock = new Stopwatch();
+                            void Draw(object? sender, SharpGL.WPF.OpenGLRoutedEventArgs args)
+                            {
+                                drawTimes.Add(clock.Elapsed.TotalMilliseconds);
+                                if (vendor is null)
+                                {
+                                    args.OpenGL.MakeCurrent();
+                                    vendor = args.OpenGL.GetString(0x1F00);
+                                    renderer = args.OpenGL.GetString(0x1F01);
+                                }
+                            }
+                            await Measure("PF04-camera", sourceId + "/" + action, iteration, async () =>
+                            {
+                                viewport.OpenGLDraw += Draw;
+                                clock.Start();
+                                try
+                                {
+                                    for (var i = 0; i < cameraFrames; i++)
+                                    {
+                                        cancellationToken.ThrowIfCancellationRequested();
+                                        var previous = viewer.CaptureCameraState();
+                                        var beforeDraws = drawTimes.Count;
+                                        var began = Stopwatch.GetTimestamp();
+                                        switch (action)
+                                        {
+                                            case "rotate":
+                                                viewerState.ExitTopOrthographicForOrbit();
+                                                var camera = viewer.CaptureCameraState();
+                                                if (!viewer.TryApplyCameraState(camera with { YawDegrees = camera.YawDegrees + 1 }))
+                                                    throw new InvalidOperationException("Camera rotation rejected.");
+                                                break;
+                                            case "pan":
+                                                viewerState.Pan(0.01, 0, 0);
+                                                break;
+                                            case "zoom":
+                                                viewerState.ZoomCamera(0.99);
+                                                break;
+                                        }
+                                        if (!await viewer.CompleteHeightDisplayFrameForSmokeAsync() || drawTimes.Count == beforeDraws)
+                                            throw new InvalidOperationException("Missing OpenGL draw or composition.");
+                                        completionMs.Add(Stopwatch.GetElapsedTime(began).TotalMilliseconds);
+                                        end = viewer.CaptureCameraState();
+                                        if (end == previous) throw new InvalidOperationException("Camera did not move.");
+                                    }
+                                }
+                                finally
+                                {
+                                    viewport.OpenGLDraw -= Draw;
+                                    clock.Stop();
+                                }
+                            }, () => completionMs.Count == cameraFrames && end != start && Unchanged(),
+                            () => new
+                            {
+                                sourceHash = hash, vendor, renderer, cameraFrames, start, end,
+                                method = "Scripted camera; SharpGL draw callbacks; per-step completion includes GL.Finish and WPF composition.",
+                                firstDrawMs = drawTimes.Count == 0 ? (double?)null : drawTimes[0],
+                                draws = drawTimes.Count,
+                                drawIntervalsMs = drawTimes.Zip(drawTimes.Skip(1), (a, b) => b - a).ToArray(),
+                                completionMs
+                            });
+                        }
+                    }
+                    finally
+                    {
+                        var restored = viewer.TryApplyCameraState(saved);
+                        if (pane.Kind != priorKind) Execute(pane.SetKindCommand, priorKind);
+                        await Settle();
+                        var passed = restored && pane.Kind == priorKind && viewer.CaptureCameraState() == saved && Unchanged();
+                        if (!passed) failures++;
+                        Write(new { id = "PF04-restore", action = sourceId, iteration, passed, saved, actual = viewer.CaptureCameraState() });
+                    }
+                }
+                var firstInput = isolateFirstInput;
                 for (var iteration = 0; iteration < Repetitions("load", 3); iteration++)
                 foreach (var source in input.GetProperty("sources").EnumerateArray())
                 {
@@ -254,16 +413,68 @@ internal static class ShellPerformanceMatrixSmoke
                     var loaded = false;
                     string? immediatelyAfterLoad = null;
                     var alreadyActive = string.Equals(context.Viewer.CurrentC3DSourcePath, path, StringComparison.OrdinalIgnoreCase);
+                    var entityChanges = 0;
+                    var artifactChanges = 0;
+                    var runCommandChanges = 0;
+                    var draws = 0;
+                    var overlayChanges = 0;
+                    void CountDraw(object? sender, SharpGL.WPF.OpenGLRoutedEventArgs args) => draws++;
+                    void CountOverlay(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+                    {
+                        if (args.PropertyName == nameof(roi.VisibleOverlays)) overlayChanges++;
+                    }
+                    void CountEntities(object? sender, NotifyCollectionChangedEventArgs args) => entityChanges++;
+                    void CountArtifacts(object? sender, NotifyCollectionChangedEventArgs args) => artifactChanges++;
+                    void CountRunCommand(object? sender, EventArgs args) => runCommandChanges++;
                     await Measure("PF04", source.GetProperty("id").GetString()!, iteration,
                         async () =>
                         {
-                            loaded = await context.WorkbenchLifecycle.LoadWorkbenchC3DSourceAsync(path, showFailureDialog: false, cancellationToken: cancellationToken);
-                            immediatelyAfterLoad = context.Viewer.CurrentC3DSourcePath;
+                            viewport.OpenGLDraw += CountDraw;
+                            roi.PropertyChanged += CountOverlay;
+                            workbench.Entities.CollectionChanged += CountEntities;
+                            workbench.ArtifactRegistry.CollectionChanged += CountArtifacts;
+                            workbench.RunTeachingRecipeCommand.CanExecuteChanged += CountRunCommand;
+                            try
+                            {
+                                loaded = await context.WorkbenchLifecycle.LoadWorkbenchC3DSourceAsync(path, showFailureDialog: false, cancellationToken: cancellationToken);
+                                immediatelyAfterLoad = context.Viewer.CurrentC3DSourcePath;
+                            }
+                            finally
+                            {
+                                viewport.OpenGLDraw -= CountDraw;
+                                roi.PropertyChanged -= CountOverlay;
+                                workbench.Entities.CollectionChanged -= CountEntities;
+                                workbench.ArtifactRegistry.CollectionChanged -= CountArtifacts;
+                                workbench.RunTeachingRecipeCommand.CanExecuteChanged -= CountRunCommand;
+                            }
                         },
-                        () => loaded && !workbench.IsC3DSourceLoading && string.Equals(context.Viewer.CurrentC3DSourcePath, path, StringComparison.OrdinalIgnoreCase),
+                        () => loaded && !workbench.IsC3DSourceLoading && !workbench.IsOrderedRunRunning && ExecutionCount() == executionsBeforeLoad
+                            && string.Equals(context.Viewer.CurrentC3DSourcePath, path, StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(workbench.Source.Path, path, StringComparison.OrdinalIgnoreCase)
+                            && workbench.Entities.FirstOrDefault()?.Id == workbench.Source.Id
+                            && workbench.ArtifactRegistry.FirstOrDefault() is { NodeKind: "Source" } artifact
+                            && artifact.Id == workbench.Source.Id && artifact.ContentSha256 == workbench.SourceSession.SourceBinding?.ContentSha256,
                         () => new { bytes = source.GetProperty("bytes").GetInt64(), loaded, alreadyActive, immediatelyAfterLoad,
+                            firstInput, executions = ExecutionCount(), entityChanges, artifactChanges, runCommandChanges,
+                            workbenchBindingMs = context.WorkbenchLifecycle.LastWorkbenchSourceBindingMilliseconds,
+                            sourcePort = workbench.Source.Id, staleSelections = workbench.RecipeSession.SourceBindingErrors.Count,
+                            sourceHash = workbench.ArtifactRegistry.FirstOrDefault()?.ContentSha256,
+                            draws, overlayChanges, roiState = new
+                            {
+                                viewerState.SelectedTeachingSelectionId,
+                                visible = viewerState.AppliedTeachingSelections.Where(item => viewerState.IsTeachingSelectionDisplayed(item.Id)).Select(item => item.Id).ToArray(),
+                                active = roi.ActiveOverlay?.SelectionId, overlays = roi.VisibleOverlays.ToArray(),
+                                roi.IsMutationBlocked, roi.IsCaptureActive, workbench.CanEditRecipe,
+                                canRun = workbench.RunTeachingRecipeCommand.CanExecute(null),
+                                canApply = roi.ApplyCommand.CanExecute(null), canCancel = roi.CancelCommand.CanExecute(null)
+                            },
+                            workbench.LastRecipeValidationMilliseconds, workbench.LastRecipeEntityRebuildMilliseconds,
+                            workbench.LastRecipeExecutionStateMilliseconds, workbench.LastRecipeNotificationMilliseconds,
                             performance = alreadyActive || !loaded ? null : context.Viewer.LastC3DSourceLoadPerformance,
                             sourceState = workbench.LastC3DSourceStatePerformance });
+                    if (cameraFrames > 0 && loaded)
+                        await ExerciseCamera(source.GetProperty("id").GetString()!, iteration);
+                    firstInput = false;
                     if (source.TryGetProperty("texture", out var texture))
                     {
                         var attached = false;
@@ -347,6 +558,33 @@ internal static class ShellPerformanceMatrixSmoke
                 foreach (var sample in workbench.InspectionQueue.Samples)
                     await Measure("PF07", "queue-select/" + sample.FileName, iteration, () => Action(() => workbench.InspectionQueue.SelectedSample = sample),
                         () => ReferenceEquals(workbench.InspectionQueue.SelectedSample, sample) && !workbench.InspectionQueue.IsRunning);
+            }
+
+            // Opt in separately so the normal matrix does not change the validation sample list.
+            if (selectedGroups?.Contains("PF08-selection") == true)
+            {
+                Execute(shell.SelectWorkspaceCommand, ShellWorkspaceMode.Teach);
+                await Open(PathFor("recipe"));
+                workbench.SetValidationSetSources(input.GetProperty("batchSources").EnumerateArray().Select(item => item.GetString()!));
+                Execute(shell.SelectWorkspaceCommand, ShellWorkspaceMode.Validate);
+                await Settle();
+                var baseline = State();
+                var list = Descendants<ValidationSamplesView>(context.Workbench).Single(view => view.IsVisible).SamplesList;
+                if (!list.IsEnabled || !list.IsVisible) throw new InvalidOperationException("Validation sample list is not reachable.");
+                var samples = workbench.ValidationSetSamples.ToArray();
+                if (samples.Length < 2) throw new InvalidDataException("Sample selection requires two distinct inputs.");
+                for (var iteration = 0; iteration < Repetitions("sample", 5); iteration++)
+                foreach (var sample in samples)
+                {
+                    if (ReferenceEquals(sample, workbench.SelectedValidationSetSample)) continue;
+                    await Measure("PF08-selection", Path.GetFileName(sample.SourcePath), iteration,
+                        () => dispatcher.InvokeAsync(() => list.SetCurrentValue(Selector.SelectedItemProperty, sample),
+                            DispatcherPriority.Input, cancellationToken).Task,
+                        () => ReferenceEquals(list.SelectedItem, sample) && ReferenceEquals(workbench.SelectedValidationSetSample, sample)
+                            && string.Equals(context.Viewer.CurrentC3DSourcePath, sample.SourcePath, StringComparison.OrdinalIgnoreCase)
+                            && !workbench.IsValidationSetRunning && State() == baseline,
+                        () => new { selection = list.Name, sample.SourcePath, executions = ExecutionCount() });
+                }
             }
 
             if (Includes("PF08"))

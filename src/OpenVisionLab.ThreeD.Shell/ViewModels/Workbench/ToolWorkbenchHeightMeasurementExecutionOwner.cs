@@ -27,6 +27,7 @@ internal sealed class ToolWorkbenchHeightMeasurementExecutionOwner : IDisposable
     private readonly Action<string, string> appendLog;
     private readonly Action<ToolRecipeHeightMeasurementOutput?> updateCompletenessPresentation;
     private readonly Action onExecutionStateChanged;
+    private readonly Func<C3DSourceReadLease?>? getBindingLease;
     private readonly object previewStateGate = new();
     private readonly Dictionary<string, (ToolRecipeHeightMeasurementOutput Output, string Fingerprint, bool Published, IReadOnlyList<ToolRecipeParameter> Parameters)> completedResults = new(StringComparer.OrdinalIgnoreCase);
 
@@ -57,7 +58,8 @@ internal sealed class ToolWorkbenchHeightMeasurementExecutionOwner : IDisposable
         Action<ToolRecipeHeightMeasurementOutput?> updateCompletenessPresentation,
         Action onExecutionStateChanged,
         Func<string, C3DHeightFieldSnapshot?>? getPublishedGateDetection = null,
-        Func<string, C3DConnectedRegionArtifact?>? getPublishedGateRegion = null)
+        Func<string, C3DConnectedRegionArtifact?>? getPublishedGateRegion = null,
+        Func<C3DSourceReadLease?>? getBindingLease = null)
     {
         this.isSelectedStepMeasurement = isSelectedStepMeasurement;
         this.getSelectedPipelineStep = getSelectedPipelineStep;
@@ -74,6 +76,7 @@ internal sealed class ToolWorkbenchHeightMeasurementExecutionOwner : IDisposable
         this.onExecutionStateChanged = onExecutionStateChanged;
         this.getPublishedGateDetection = getPublishedGateDetection;
         this.getPublishedGateRegion = getPublishedGateRegion;
+        this.getBindingLease = getBindingLease;
     }
 
     public bool IsPreviewRunning => !IsDisposed && isPreviewRunning;
@@ -389,6 +392,13 @@ internal sealed class ToolWorkbenchHeightMeasurementExecutionOwner : IDisposable
                     ? Path.GetFullPath(document.Source.Path)
                     : Path.GetFullPath(Path.Combine(directory ?? Environment.CurrentDirectory, document.Source.Path));
                 context = JsonSerializer.Serialize(new { Document = document, StepId = step.Id, SourcePath = path });
+                if (getBindingLease?.Invoke() is { } lease && document.Source.GridWidth is int width && document.Source.GridHeight is int height
+                    && lease.Matches(path, document.Source.ContentSha256, width, height))
+                {
+                    var valid = ToolRecipeHeightMeasurementExecution.CheckViewerReadiness(document, step.Id, directory, lease, out message);
+                    lock (previewStateGate) readyRawMeasurement = valid && !IsDisposed ? (context, message) : null;
+                    return valid;
+                }
                 (string Context, string Message)? previous;
                 lock (previewStateGate) previous = readyRawMeasurement;
                 if (previous is { } ready && ready.Context == context)

@@ -61,7 +61,7 @@ public sealed record C3DWarpageRecipe(
             || string.IsNullOrWhiteSpace(step.SourceEntityId)
             || !step.SourceEntityId.Equals(recipe.Source.EntityId, StringComparison.Ordinal)
             || string.IsNullOrWhiteSpace(step.ReferenceId)
-            || !step.ReferenceMode.Equals(BestFitInspectionRoiReferenceMode, StringComparison.Ordinal)
+            || !string.Equals(step.ReferenceMode, BestFitInspectionRoiReferenceMode, StringComparison.Ordinal)
             || string.IsNullOrWhiteSpace(step.Unit)
             || string.IsNullOrWhiteSpace(step.FrameId)
             || step.MinimumValidSamples < 3)

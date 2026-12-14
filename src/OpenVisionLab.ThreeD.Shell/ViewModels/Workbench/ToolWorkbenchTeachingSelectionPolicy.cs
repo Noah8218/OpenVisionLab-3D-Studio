@@ -219,7 +219,7 @@ internal static class ToolWorkbenchTeachingSelectionPolicy
     {
         if (binding is null || binding.GridWidth <= 0 || binding.GridHeight <= 0)
         {
-            message = useKorean ? "영역의 원본 격자 정보를 확인할 수 없습니다." : "The selected ROI has no current source-grid identity.";
+            message = useKorean ? "원본 Grid 정보 없음" : "The selected ROI has no current source-grid identity.";
             return false;
         }
         if (rectangle.Row < 0
@@ -228,7 +228,7 @@ internal static class ToolWorkbenchTeachingSelectionPolicy
             || rectangle.ColumnCount <= 0)
         {
             message = useKorean
-                ? "시작 행과 열은 0 이상, 행 수와 열 수는 1 이상이어야 합니다."
+                ? "시작 행·열 ≥ 0, 행·열 수 ≥ 1"
                 : "Row and column must be zero or greater; width and height must be greater than zero.";
             return false;
         }
@@ -236,14 +236,14 @@ internal static class ToolWorkbenchTeachingSelectionPolicy
             || (long)rectangle.Column + rectangle.ColumnCount > binding.GridWidth)
         {
             message = useKorean
-                ? $"행 범위 0~{binding.GridHeight - 1}, 열 범위 0~{binding.GridWidth - 1} 안에 지정하세요."
-                : $"ROI must stay inside rows 0..{binding.GridHeight - 1} and columns 0..{binding.GridWidth - 1}.";
+                ? $"ROI 범위 · 행 0~{binding.GridHeight - 1}, 열 0~{binding.GridWidth - 1}"
+                : $"ROI bounds · Rows 0–{binding.GridHeight - 1}, columns 0–{binding.GridWidth - 1}";
             return false;
         }
         if (isCrossSectionDimensions
             && (rectangle.RowCount != 1 || rectangle.ColumnCount < 2))
         {
-            message = useKorean ? "단면 측정은 한 행과 두 열 이상을 지정하세요." : "Cross-section Dimensions requires one row and at least two columns.";
+            message = useKorean ? "단면 측정 조건 · 1행, 2열 이상" : "Cross-section requires 1 row and at least 2 columns";
             return false;
         }
 

@@ -423,11 +423,11 @@
                                Margin="0,0,0,4"
                                Padding="7,3"
                                Icon="{ui:SymbolIcon TargetArrow24}"
-                               ToolTip="{views:ThreeDText Key=ThreeD.Workspace.FocusSelectedTool, Korean='선택 도구로 이동', English='Go to selected tool'}"
+                               ToolTip="{views:ThreeDText Key=ThreeD.Workspace.FocusSelectedTool, Korean='선택 Tool로 이동', English='Go to selected tool'}"
                                Command="{Binding BringSelectedToolIntoViewCommand, ElementName=RecipeChainRoot}"
                                IsEnabled="{Binding HasSelectedPipelineStep}"
                                AutomationProperties.AutomationId="RecipeFlowFocusSelected"
-                               AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.FocusSelectedTool, Korean='선택 도구로 이동', English='Go to selected tool'}" />
+                               AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.FocusSelectedTool, Korean='선택 Tool로 이동', English='Go to selected tool'}" />
                 </WrapPanel>
             </Border>
                     </Popup>
@@ -444,7 +444,7 @@
                         </Grid>
                     <UniformGrid x:Name="FlowReadinessCaptions" Columns="6">
                         <StackPanel HorizontalAlignment="Center"><Border Style="{StaticResource FlowReadinessCircleStyle}" Tag="{Binding IsSourceReadyForRecipe}"><TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource ReadinessGlyph}" Tag="{Binding IsSourceReadyForRecipe}" /></Border><TextBlock Style="{StaticResource FlowReadinessCaptionStyle}" Text="{views:ThreeDText Key=ThreeD.Ready.Input, Korean='입력', English='Input'}" /></StackPanel>
-                        <StackPanel HorizontalAlignment="Center"><Border Style="{StaticResource FlowReadinessCircleStyle}"><TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="{Binding PipelineSteps.Count}" /></Border><TextBlock Style="{StaticResource FlowReadinessCaptionStyle}" Text="{views:ThreeDText Key=ThreeD.Ready.Tools, Korean='도구', English='Tools'}" /></StackPanel>
+                        <StackPanel HorizontalAlignment="Center"><Border Style="{StaticResource FlowReadinessCircleStyle}"><TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="{Binding PipelineSteps.Count}" /></Border><TextBlock Style="{StaticResource FlowReadinessCaptionStyle}" Text="{views:ThreeDText Key=ThreeD.Ready.Tools, Korean='Tool', English='Tools'}" /></StackPanel>
                         <StackPanel HorizontalAlignment="Center"><Border Style="{StaticResource FlowReadinessCircleStyle}" Tag="{Binding IsEnabled, ElementName=TeachingRunAllButton}"><TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource ReadinessGlyph}" Tag="{Binding IsEnabled, ElementName=TeachingRunAllButton}" /></Border><TextBlock Style="{StaticResource FlowReadinessCaptionStyle}" Text="{views:ThreeDText Key=ThreeD.Ready.Run, Korean='실행', English='Run'}" /></StackPanel>
                         <StackPanel HorizontalAlignment="Center"><Border><Border.Style><Style TargetType="Border" BasedOn="{StaticResource FlowReadinessCircleStyle}"><Setter Property="Tag" Value="{Binding SelectedPipelineStep.HasConfiguredAcceptanceLimits, FallbackValue=False}" /><Style.Triggers><DataTrigger Binding="{Binding SelectedPipelineStep.HasUnconfiguredAcceptanceLimits}" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource ThreeD.WarningBrush}" /></DataTrigger></Style.Triggers></Style></Border.Style><TextBlock x:Name="FlowJudgmentReadiness" HorizontalAlignment="Center" VerticalAlignment="Center" Tag="{Binding SelectedPipelineStep.HasConfiguredAcceptanceLimits, FallbackValue=False}"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource ReadinessGlyph}"><Style.Triggers><DataTrigger Binding="{Binding SelectedPipelineStep.HasUnconfiguredAcceptanceLimits}" Value="True"><Setter Property="Text" Value="!" /><Setter Property="Foreground" Value="{DynamicResource ThreeD.WarningBrush}" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Border><TextBlock Style="{StaticResource FlowReadinessCaptionStyle}" Text="{views:ThreeDText Key=ThreeD.Ready.Decision, Korean='판정', English='Judge'}" /></StackPanel>
                         <StackPanel HorizontalAlignment="Center"><Border Style="{StaticResource FlowReadinessCircleStyle}"><TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="{Binding ValidationSetSamples.Count}" /></Border><TextBlock Style="{StaticResource FlowReadinessCaptionStyle}" Text="{views:ThreeDText Key=ThreeD.Ready.Validate, Korean='검증', English='Verify'}" /></StackPanel>
@@ -473,7 +473,7 @@
                           Focusable="True"
                           PanningMode="Both"
                           AutomationProperties.AutomationId="RecipeFlowViewport"
-                          AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.FlowDiagram, Korean='도구 연결도', English='Tool flow diagram'}">
+                          AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.FlowDiagram, Korean='Tool 연결도', English='Tool flow diagram'}">
                 <Grid x:Name="FlowGraphSurface" Background="{StaticResource FlowGridBrush}"
                       MinWidth="192"
                       Width="{Binding ViewportWidth, ElementName=FlowGraphViewport}"
@@ -505,7 +505,7 @@
                             ClipToBounds="True"
                             IsHitTestVisible="False"
                             AutomationProperties.AutomationId="RecipeFlowConnections"
-                            AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.RecipeFlowConnections, Korean='저장된 도구 연결선', English='Saved tool connections'}" />
+                            AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.RecipeFlowConnections, Korean='저장된 Tool 연결선', English='Saved tool connections'}" />
 
                     <Canvas x:Name="FlowPortConnectionCanvas"
                             Grid.Row="0"
@@ -558,7 +558,7 @@
                             <WrapPanel x:Name="SourceEvidenceBadges">
                                 <Button x:Name="SourceQualityBadge" Margin="0,3,6,0" HorizontalAlignment="Left" Style="{StaticResource FlowSourceQualityBadgeStyle}" Command="{Binding SelectSourceQualityCommand}" ToolTip="{Binding Localization.OpenSourceQuality}" AutomationProperties.Name="{Binding Localization.OpenSourceQuality}">
                                     <TextBlock FontSize="12" Foreground="{DynamicResource ThreeD.WarningBrush}" TextWrapping="Wrap" ToolTip="{Binding SourceQuality.MissingValue}">
-                                        <Run Text="{views:ThreeDText Key=ThreeD.Source.Missing, Korean='결측 ', English='Missing '}" /><Run Text="{Binding SourceQuality.Report.Coverage.MissingRatio, Mode=OneWay, StringFormat={}{0:P1}}" />
+                                        <Run Text="{views:ThreeDText Key=ThreeD.Source.Missing, Korean='값 없음 ', English='Missing '}" /><Run Text="{Binding SourceQuality.Report.Coverage.MissingRatio, Mode=OneWay, StringFormat={}{0:P1}}" />
                                     </TextBlock>
                                 </Button>
                                 <Button x:Name="SourceCalibrationBadge" Margin="0,3,0,0" MaxWidth="{Binding ActualWidth, ElementName=SourceEvidenceBadges}" HorizontalAlignment="Left" Command="{Binding SelectSourceQualityCommand}" ToolTip="{Binding SourceQuality.MeasurementCalibrationSummary}" AutomationProperties.Name="{Binding Text, ElementName=SourceCalibrationText}" AutomationProperties.HelpText="{Binding SourceQuality.MeasurementCalibrationSummary}">
@@ -574,10 +574,10 @@
                                     <TextBlock x:Name="SourceCalibrationText" FontSize="12" TextWrapping="Wrap" TextTrimming="None" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
-                                                <Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Source.CalibrationUnknown, Korean='교정 정보 미확인', English='Calibration unknown'}" />
+                                                <Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Source.CalibrationUnknown, Korean='Calibration —', English='Calibration unknown'}" />
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding SourceQuality.MeasurementState}" Value="CalibratedPhysical">
-                                                        <Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Source.CalibrationEvidence, Korean='교정 근거 있음', English='Calibration evidence'}" />
+                                                        <Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Source.CalibrationEvidence, Korean='Calibration 기록 있음', English='Calibration evidence'}" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -810,8 +810,8 @@
                             <TextBlock FontSize="12" Text="{Binding ToolName}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.TextBrush}" />
                             <TextBlock Grid.Column="1" MaxWidth="75" Margin="5,0" FontSize="12" FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Typography.NumeralAlignment="Tabular" Text="{Binding ResultValueSummary, Converter={StaticResource MeasurementNumberTextConverter}}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.TextBrush}" />
                             <TextBlock Grid.Column="2" MaxWidth="55" FontSize="12" Text="{Binding FlowNodeStatusLabel}" TextWrapping="Wrap" VerticalAlignment="Center"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource ThreeD.SecondaryTextBrush}" /><Style.Triggers><DataTrigger Binding="{Binding FlowNodeStatusHasIssue}" Value="True"><Setter Property="Foreground" Value="{DynamicResource ThreeD.WarningBrush}" /></DataTrigger><DataTrigger Binding="{Binding FlowNodeStatusIsFailure}" Value="True"><Setter Property="Foreground" Value="{DynamicResource ThreeD.FailBrush}" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-                            <Button Grid.Column="3" Width="22" Height="22" Padding="0" Margin="0" Content="⋯" ToolTip="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='도구 메뉴', English='Tool menu'}"
-                                    AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='도구 메뉴', English='Tool menu'}"
+                            <Button Grid.Column="3" Width="22" Height="22" Padding="0" Margin="0" Content="⋯" ToolTip="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='Tool 메뉴', English='Tool menu'}"
+                                    AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='Tool 메뉴', English='Tool menu'}"
                                     Command="{Binding DataContext.SelectPipelineStepCommand, RelativeSource={RelativeSource AncestorType=workbench:RecipeChainView}}" CommandParameter="{Binding Id}"
                                     Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=workbench:RecipeChainView}}" Click="OnToolMenuClick">
                                 <Button.ContextMenu>
@@ -876,8 +876,8 @@
                                                 </Style.Triggers>
                                             </Style></TextBlock.Style>
                                         </TextBlock></Border>
-                            <Button x:Name="FlowHeaderMenuButton" Grid.Column="4" Width="22" Height="22" Padding="0" Margin="0" Content="⋯" ToolTip="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='도구 메뉴', English='Tool menu'}"
-                                    AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='도구 메뉴', English='Tool menu'}"
+                            <Button x:Name="FlowHeaderMenuButton" Grid.Column="4" Width="22" Height="22" Padding="0" Margin="0" Content="⋯" ToolTip="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='Tool 메뉴', English='Tool menu'}"
+                                    AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='Tool 메뉴', English='Tool menu'}"
                                     Command="{Binding DataContext.SelectPipelineStepCommand, RelativeSource={RelativeSource AncestorType=workbench:RecipeChainView}}" CommandParameter="{Binding Id}"
                                     Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=workbench:RecipeChainView}}" Click="OnToolMenuClick">
                                 <Button.ContextMenu>
@@ -956,8 +956,8 @@
                                     <TextBlock Grid.Column="2" MaxWidth="100" Margin="6,0,0,0" FontSize="12" FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Typography.NumeralAlignment="Tabular" Text="{Binding ResultValueSummary, Converter={StaticResource MeasurementNumberTextConverter}}" TextWrapping="Wrap" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.TextBrush}" />
                                 </Grid>
                             </Button>
-                            <Button x:Name="FlowExpandedMenuButton" Visibility="Collapsed" HorizontalAlignment="Right" Width="22" Height="22" Padding="0" Margin="0,0,8,2" Content="⋯" ToolTip="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='도구 메뉴', English='Tool menu'}"
-                                    AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='도구 메뉴', English='Tool menu'}"
+                            <Button x:Name="FlowExpandedMenuButton" Visibility="Collapsed" HorizontalAlignment="Right" Width="22" Height="22" Padding="0" Margin="0,0,8,2" Content="⋯" ToolTip="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='Tool 메뉴', English='Tool menu'}"
+                                    AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='Tool 메뉴', English='Tool menu'}"
                                     Command="{Binding DataContext.SelectPipelineStepCommand, RelativeSource={RelativeSource AncestorType=workbench:RecipeChainView}}" CommandParameter="{Binding Id}"
                                     Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=workbench:RecipeChainView}}" Click="OnToolMenuClick">
                                 <Button.ContextMenu>
@@ -1036,16 +1036,16 @@
             </ListBox.ItemTemplate>
             </ListBox>
                     <TextBlock Grid.Row="2" Margin="22,16,14,16" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
-                               Text="{views:ThreeDText Key=ThreeD.Flow.EmptyRecipe, Korean='검사 도구를 추가하세요.', English='Add an inspection tool.'}">
+                               Text="{views:ThreeDText Key=ThreeD.Flow.EmptyRecipe, Korean='Tool 없음', English='No tools'}">
                         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers>
                             <DataTrigger Binding="{Binding PipelineSteps.Count}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
                         </Style.Triggers></Style></TextBlock.Style>
                     </TextBlock>
                     <Button Grid.Row="3" Margin="22,12,14,16" Width="{Binding FlowCardWidth, ElementName=RecipeChainRoot}" HorizontalAlignment="Left"
                             MinHeight="30" Padding="8,4" Style="{StaticResource FlowAddButtonStyle}" Command="{Binding OpenToolLibraryCommand}"
-                            AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Flow.AddTool, Korean='도구 추가', English='Add tool'}" AutomationProperties.AutomationId="RecipeFlowAddAfterSteps"
+                            AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Flow.AddTool, Korean='Tool 추가', English='Add tool'}" AutomationProperties.AutomationId="RecipeFlowAddAfterSteps"
                             Visibility="{Binding IsTeachingMode, ElementName=RecipeChainRoot, Converter={StaticResource BoolToVisibilityConverter}}">
-                        <StackPanel Orientation="Horizontal"><ui:SymbolIcon Symbol="Add24" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" /><TextBlock FontSize="12" Text="{views:ThreeDText Key=ThreeD.Flow.AddTool, Korean='도구 추가', English='Add tool'}" /></StackPanel>
+                        <StackPanel Orientation="Horizontal"><ui:SymbolIcon Symbol="Add24" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" /><TextBlock FontSize="12" Text="{views:ThreeDText Key=ThreeD.Flow.AddTool, Korean='Tool 추가', English='Add tool'}" /></StackPanel>
                     </Button>
 
                 </Grid>
@@ -1054,7 +1054,7 @@
             <Border Grid.Row="5" Padding="10,6" Background="{DynamicResource ThreeD.DockHeaderBrush}" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThreeD.SoftDividerBrush}"
                     Visibility="{Binding IsTeachingMode, ElementName=RecipeChainRoot, Converter={StaticResource BoolToVisibilityConverter}}" AutomationProperties.AutomationId="FlowLegend">
                 <WrapPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,12,4"><TextBlock FontSize="12" Margin="0,0,5,0" Foreground="{DynamicResource ThreeD.AccentBrush}" Text="●" /><TextBlock FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Flow.Legend.Caption.Height, Korean='높이 맵', English='Height map'}" /></StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,12,4"><TextBlock FontSize="12" Margin="0,0,5,0" Foreground="{DynamicResource ThreeD.AccentBrush}" Text="●" /><TextBlock FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Flow.Legend.Caption.Height, Korean='Height Map', English='Height map'}" /></StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,12,4"><TextBlock FontSize="12" Margin="0,0,5,0" Foreground="{StaticResource FlowRegionBrush}" Text="■" /><TextBlock FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Flow.Legend.Caption.Region, Korean='영역', English='Region'}" /></StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,12,4"><TextBlock FontSize="12" Margin="0,0,5,0" Foreground="{StaticResource FlowDeviationBrush}" Text="●" /><TextBlock FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Flow.Legend.Caption.Deviation, Korean='편차 맵', English='Deviation map'}" /></StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,12,4"><TextBlock FontSize="12" Margin="0,0,5,0" Foreground="{DynamicResource ThreeD.TextBrush}" Text="◆" /><TextBlock FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Flow.Legend.Caption.Value, Korean='값', English='Value'}" /></StackPanel>
@@ -1170,7 +1170,7 @@
                         <ui:Button x:Name="TeachingRunAllButton" MinHeight="30" Padding="6,4" HorizontalAlignment="Stretch" Icon="{ui:SymbolIcon FastForward24}"
                                    Command="{Binding RunTeachingRecipeCommand}" ToolTip="Ctrl+F5" AutomationProperties.AutomationId="TeachingRunAllTools">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource ThreeD.TextBrush}" Text="{views:ThreeDText Key=ThreeD.Flow.RunAll, Korean='모든 도구 실행', English='Run all tools'}" />
+                                <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource ThreeD.TextBrush}" Text="{views:ThreeDText Key=ThreeD.Flow.RunAll, Korean='모든 Tool 실행', English='Run all tools'}" />
                                 <Border Margin="6,0,0,0" Padding="3,1" BorderBrush="{DynamicResource ThreeD.DividerBrush}" BorderThickness="1" CornerRadius="3"><TextBlock FontSize="12" FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="Ctrl+F5" /></Border>
                             </StackPanel>
                         </ui:Button>

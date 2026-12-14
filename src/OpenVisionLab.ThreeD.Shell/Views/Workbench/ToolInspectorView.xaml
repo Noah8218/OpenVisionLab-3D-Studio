@@ -632,7 +632,7 @@
                                           ItemsSource="{Binding AvailableCorrespondenceSourceEntityIds}"
                                           Text="{Binding CorrespondenceSourceEntityId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 <TextBlock Style="{DynamicResource ThreeD.FieldLabelTextStyle}"
-                                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.CorrespondenceInspector.ReferenceLandmarkId, Korean='기준 랜드마크 ID', English='Reference landmark ID'}" />
+                                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.CorrespondenceInspector.ReferenceLandmarkId, Korean='기준 Landmark ID', English='Reference landmark ID'}" />
                                 <TextBox Text="{Binding CorrespondenceReferenceLandmarkId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 <Grid Margin="0,7,0,0">
                                     <Grid.ColumnDefinitions>
@@ -695,11 +695,11 @@
                                     <Button Margin="0,0,5,5"
                                             Content="{Binding CorrespondenceCommitActionText}"
                                             Command="{Binding AddOrUpdateCorrespondenceRowCommand}"
-                                            AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.Correspondence.AddOrUpdateAccessibleName, Korean='랜드마크 대응 추가 또는 갱신', English='Add or update landmark correspondence'}" />
+                                            AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.Correspondence.AddOrUpdateAccessibleName, Korean='Landmark 대응 추가 또는 갱신', English='Add or update landmark correspondence'}" />
                                     <Button Margin="0,0,0,5"
                                             Content="{i18n:ThreeDText Key=ThreeD.Workbench.CorrespondenceInspector.RemoveRow, Korean='행 제거', English='Remove row'}"
                                             Command="{Binding RemoveSelectedCorrespondenceRowCommand}"
-                                            AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.Correspondence.RemoveAccessibleName, Korean='랜드마크 대응 제거', English='Remove landmark correspondence'}" />
+                                            AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.Correspondence.RemoveAccessibleName, Korean='Landmark 대응 제거', English='Remove landmark correspondence'}" />
                                 </WrapPanel>
                                 <TextBlock Margin="0,3,0,0"
                                            FontSize="12"
@@ -745,14 +745,14 @@
                                 <Button Margin="0,0,5,0"
                                         Content="{Binding Localization.Discard}"
                                         Command="{Binding DiscardSelectedStepParameterDraftCommand}"
-                                        AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.Parameters.DiscardDraftAccessibleName, Korean='선택 도구 설정값 변경 취소', English='Discard selected step parameter changes'}" />
+                                        AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.Parameters.DiscardDraftAccessibleName, Korean='선택 Tool 설정값 변경 취소', English='Discard selected step parameter changes'}" />
                                 <Button Content="{Binding Localization.ApplyParameters}"
                                         IsEnabled="{Binding HasPendingStepParameterChanges}"
                                         behaviors:CommitPropertyGridCommandBehavior.IsEnabled="True"
                                         behaviors:CommitPropertyGridCommandBehavior.PropertyGrid="{Binding ElementName=StepPropertyGrid}"
                                         behaviors:CommitPropertyGridCommandBehavior.Command="{Binding ApplySelectedStepParameterDraftCommand}"
                                         behaviors:CommitPropertyGridCommandBehavior.ErrorCommand="{Binding ReportParameterDraftCommitErrorCommand}"
-                                        AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.Parameters.ApplyDraftAccessibleName, Korean='검사 실행 없이 선택 도구 설정값 적용', English='Apply selected step parameters without running inspection'}" />
+                                        AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.Workbench.Parameters.ApplyDraftAccessibleName, Korean='검사 실행 없이 선택 Tool 설정값 적용', English='Apply selected step parameters without running inspection'}" />
                             </WrapPanel>
                         </StackPanel>
                     </Border>
@@ -791,7 +791,7 @@
                             Visibility="{Binding IsSelectedStepHeightThresholdBackgroundRemoval, Converter={StaticResource BoolToVisibilityConverter}}">
                         <StackPanel>
                             <TextBlock FontWeight="SemiBold"
-                                       Text="{i18n:ThreeDText Key=ThreeD.Workbench.ToolInspector.HeightThresholdEvidence, Korean='높이 임계값 실행 정보', English='Height-threshold execution evidence'}" />
+                                       Text="{i18n:ThreeDText Key=ThreeD.Workbench.ToolInspector.HeightThresholdEvidence, Korean='높이 Threshold 실행 정보', English='Height-threshold execution evidence'}" />
                             <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Text="{Binding HeightThresholdRuleSummary}" />
                             <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Text="{Binding HeightThresholdExecutionSummary}" />
                             <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" TextWrapping="Wrap" Text="{Binding HeightThresholdOutputSummary}" />
@@ -923,7 +923,7 @@
                     </Expander>
 
                     <Expander Margin="0,7,0,0"
-                              Header="{i18n:ThreeDText Key=ThreeD.Workbench.ToolInspector.Evidence, Korean='정보', English='Evidence'}"
+                              Header="{i18n:ThreeDText Key=ThreeD.Workbench.ToolInspector.Evidence, Korean='실행 정보', English='Evidence'}"
                               IsExpanded="True">
                         <Expander.Style>
                             <Style TargetType="Expander">
@@ -963,7 +963,7 @@
                                            FontSize="12"
                                            Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
                                            TextWrapping="Wrap"
-                                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.ToolInspector.NoEvidence, Korean='이 일반 티칭 단계에는 미리보기, 검사 또는 결과 정보가 없습니다.', English='No Preview, Run, or result evidence exists for this generic teaching step.'}" />
+                                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.ToolInspector.NoEvidence, Korean='미리보기·검사·결과 정보 없음', English='No preview, inspection or result data'}" />
                             </StackPanel>
                         </Border>
                     </Expander>

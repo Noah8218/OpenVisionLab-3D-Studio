@@ -73,8 +73,8 @@ public static class C3DSourceQualityAnalyzer
                 cellCount,
                 snapshot.ValidCount,
                 snapshot.MissingCount,
-                snapshot.ValidCount / (double)cellCount,
-                snapshot.MissingCount / (double)cellCount,
+                CalculateCoverageRatio(snapshot.ValidCount, cellCount),
+                CalculateCoverageRatio(snapshot.MissingCount, cellCount),
                 MissingSamplePolicy,
                 invalidCellMap.Identity),
             new SourceQualityHeightStatistics(
@@ -96,6 +96,20 @@ public static class C3DSourceQualityAnalyzer
             MeasurementEvidence = normalizedMeasurementEvidence
         };
     }
+
+    public static bool MatchesCoverageCountsAndRatios(C3DHeightFieldSnapshot snapshot, SourceQualityCoverage? coverage)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var cellCount = snapshot.Values.Length;
+        return coverage is not null
+            && coverage.SampleCount == cellCount
+            && coverage.ValidSampleCount == snapshot.ValidCount
+            && coverage.MissingSampleCount == snapshot.MissingCount
+            && coverage.ValidRatio == CalculateCoverageRatio(snapshot.ValidCount, cellCount)
+            && coverage.MissingRatio == CalculateCoverageRatio(snapshot.MissingCount, cellCount);
+    }
+
+    private static double CalculateCoverageRatio(long sampleCount, long cellCount) => sampleCount / (double)cellCount;
 
     private static SourceQualityDistribution CreateDistribution(
         IReadOnlyList<double> values,

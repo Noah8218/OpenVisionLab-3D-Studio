@@ -175,7 +175,7 @@ internal static class ToolHeightDifferenceEdgeWorkbenchVerification
             try
             {
                 OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.Korean, save: false);
-                Check("calculated feature results switch to Korean without losing their values", workbench.SelectedToolWorkspace.CurrentOutput is { Value: "4", Unit: "count", ResultStatus: "계산됨", ValueLabel: "검출 포인트", Reason: "에지 포인트를 계산했습니다." }
+                Check("calculated feature results switch to Korean without losing their values", workbench.SelectedToolWorkspace.CurrentOutput is { Value: "4", Unit: "count", ResultStatus: "계산됨", ValueLabel: "검출 포인트", Reason: "Edge 추출 완료" }
                     && workbench.TeachingResults.Where(item => item.Step.Id is "step.filter.01" or "step.edge.01").All(item => item.Status == "계산됨" && item.IsCurrent), workbench.SelectedToolWorkspace.CurrentOutput?.ResultStatus ?? "missing output");
                 OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.English, save: false);
                 Check("calculated feature results switch to English without rerunning", workbench.SelectedToolWorkspace.CurrentOutput is { Value: "4", Unit: "count", ResultStatus: "Calculated", ValueLabel: "Detected points", Reason: "Edge points calculated." }

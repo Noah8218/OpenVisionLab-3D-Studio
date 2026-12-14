@@ -13,6 +13,7 @@ internal sealed class WorkbenchViewerTeachingCoordinator : IDisposable
     private readonly ToolWorkbenchViewModel workbench;
     private readonly OpenVisionThreeDViewerControl viewer;
     private readonly Action collapseBottomPane;
+    private (string SourcePath, ViewerCameraState Camera)? beforeGridTeaching;
     private bool disposed;
 
     public WorkbenchViewerTeachingCoordinator(
@@ -140,7 +141,12 @@ internal sealed class WorkbenchViewerTeachingCoordinator : IDisposable
             or ToolRecipeSelectionKinds.GridCircle
             or ToolRecipeSelectionKinds.GridPolygon)
         {
-            viewer.UseTopView();
+            var camera = viewer.CaptureCameraState();
+            if (camera.ProjectionMode != ViewerProjectionMode.TopOrthographic && viewer.CurrentC3DSourcePath is { } path)
+            {
+                beforeGridTeaching = (path, camera);
+                viewer.UseTopView();
+            }
         }
 
         ApplyViewerTeachingCaptureState(viewer.TeachingCaptureSnapshot);
@@ -189,6 +195,15 @@ internal sealed class WorkbenchViewerTeachingCoordinator : IDisposable
         if (state.IsActive)
         {
             collapseBottomPane();
+        }
+        else if (beforeGridTeaching is { } previous)
+        {
+            beforeGridTeaching = null;
+            if (viewer.CaptureCameraState().ProjectionMode == ViewerProjectionMode.TopOrthographic
+                && string.Equals(previous.SourcePath, viewer.CurrentC3DSourcePath, StringComparison.OrdinalIgnoreCase))
+            {
+                viewer.TryApplyCameraState(previous.Camera);
+            }
         }
 
         UpdateWorkbenchCaptureState(state, state.Message);

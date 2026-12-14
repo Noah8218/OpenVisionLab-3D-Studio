@@ -23,7 +23,7 @@
       "origin": {
         "kind": "repository-project",
         "path": "src/OpenVisionLab.ThreeD.Viewer",
-        "version": "0.7.0-dev",
+        "version": "0.2.0-dev",
         "sourceCommit": "see viewer-dll-manifest.json gitCommit for each bundle"
       },
       "license": {
@@ -43,7 +43,7 @@
       "origin": {
         "kind": "repository-project",
         "path": "src/OpenVisionLab.Localization",
-        "version": "0.7.0-dev",
+        "version": "0.2.0-dev",
         "sourceCommit": "see viewer-dll-manifest.json gitCommit for each bundle"
       },
       "license": {
@@ -62,7 +62,7 @@
       "origin": {
         "kind": "repository-project",
         "path": "src/OpenVisionLab.ThreeD.Core",
-        "version": "0.7.0-dev",
+        "version": "0.2.0-dev",
         "sourceCommit": "see viewer-dll-manifest.json gitCommit for each bundle"
       },
       "license": {
@@ -81,7 +81,7 @@
       "origin": {
         "kind": "repository-project",
         "path": "src/OpenVisionLab.ThreeD.Data",
-        "version": "0.7.0-dev",
+        "version": "0.2.0-dev",
         "sourceCommit": "see viewer-dll-manifest.json gitCommit for each bundle"
       },
       "license": {
@@ -100,7 +100,7 @@
       "origin": {
         "kind": "repository-project",
         "path": "src/OpenVisionLab.ThreeD.Presentation",
-        "version": "0.7.0-dev",
+        "version": "0.2.0-dev",
         "sourceCommit": "see viewer-dll-manifest.json gitCommit for each bundle"
       },
       "license": {
@@ -119,7 +119,7 @@
       "origin": {
         "kind": "repository-project",
         "path": "src/OpenVisionLab.ThreeD.Tools",
-        "version": "0.7.0-dev",
+        "version": "0.2.0-dev",
         "sourceCommit": "see viewer-dll-manifest.json gitCommit for each bundle"
       },
       "license": {
@@ -138,11 +138,11 @@
       "origin": {
         "kind": "vendored-nuget-package",
         "packageId": "OpenVisionLab.Core",
-        "packageVersion": "3.0.1-dev.20260823.grid-diagnostics.1",
-        "packageSha256": "D06A8D7F9453DFAE8A12D6DE467FBE32F72CE5BDC6866E22E1D3608F2631E022",
-        "packageSha512": "sVhkk5RsEoPKHpjA/cGXI1sBp+vc/2wLMiIaylxOoSsUQO/K9WHOmHj4htguGi7Uj974ZgxJQfkI2iMYs8z51w==",
+        "packageVersion": "3.6.0",
+        "packageSha256": "FF9B2E32FF6DF640DFFFE7D6DCA1A3DE6799A921BBEA7FA7EDA516C589F70751",
+        "packageSha512": "bi0KiZvLNsy0VPoQp95eE3FRw5FXnXL2aR7GH7vQbDr8AST/m0sJHLX3aKVp+rJbCTJ1vyh/hEZbUcxpxaMs3Q==",
         "sourceRepository": "https://github.com/Noah8218/OpenVisionLab-Vision-SDK",
-        "sourceCommit": "8be38403d0d00698431d7ffa4de60a63289672c6"
+        "sourceCommit": "aaff82a0564cbf6de49e78daac99866edc280466"
       },
       "license": {
         "spdx": "MIT",
@@ -155,7 +155,6 @@
       ],
       "embeddedComponents": [
         "OpenCvSharp",
-        "OpenCvSharp.Blob",
         "OpenCV 4.3.0",
         "cvBlob"
       ]
@@ -166,11 +165,11 @@
       "origin": {
         "kind": "vendored-nuget-package",
         "packageId": "OpenVisionLab.Vision2D",
-        "packageVersion": "3.0.1-dev.20260823.grid-diagnostics.1",
-        "packageSha256": "01FF9B2056A29139351ED619E3E2C6F484E71E057CF16471076A336A3DA85E2F",
-        "packageSha512": "tBkoRTCn/o0pg1kUmOgJUJcdnDHuUiItBSC2bc7LypbTvjgX7bOAJHPo3QMSNSr/29Z2a2dYvz70a2zjJEq33A==",
+        "packageVersion": "3.6.0",
+        "packageSha256": "2826FAA4C32DFE884D7BADF0324B05F0A06CEC6AF206A66A61C8BDF4314FC031",
+        "packageSha512": "rW01+GLsbylPLCAYf4WtEa49La5I8gQinUKyw3EtR+km94U+FG5WLKCBdRcTR7A+hQ8afGSUA9vz0WUb23D0MQ==",
         "sourceRepository": "https://github.com/Noah8218/OpenVisionLab-Vision-SDK",
-        "sourceCommit": "8be38403d0d00698431d7ffa4de60a63289672c6"
+        "sourceCommit": "aaff82a0564cbf6de49e78daac99866edc280466"
       },
       "license": {
         "spdx": "MIT",
@@ -188,11 +187,11 @@
       "origin": {
         "kind": "vendored-nuget-package",
         "packageId": "OpenVisionLab.Vision3D",
-        "packageVersion": "3.3.0-dev.20261017.physical-edge-gap-flush.1",
-        "packageSha256": "941D301325485083C8DD54E71033DD8DE232E56C1B76EEDE95574EEE0B9327AB",
-        "packageSha512": "saLMOCtk3P4tm/Nmi7bh/VEHuLMSuwwCQ/JZS1Qe3YogYlmhpweVj/stxZOPFGpT2ZrdwsHjRUuHi+v5iI3fAg==",
+        "packageVersion": "3.6.0",
+        "packageSha256": "323C18B5D61F6A8910108B5FFF894BB980E46664C68430B9BAB86532CEA8DB05",
+        "packageSha512": "nEE4MSONLaAda/w27s4T/uIii1iQzgVTDt0Oc1LrZ2jpaQ0OlD9TAdawl3hWuAQ13rtHuAIKgdVZsvGiMgpn6w==",
         "sourceRepository": "https://github.com/Noah8218/OpenVisionLab-Vision-SDK",
-        "sourceCommit": "456eb2af7a62962144757d967538594fde79e481"
+        "sourceCommit": "aaff82a0564cbf6de49e78daac99866edc280466"
       },
       "license": {
         "spdx": "MIT",
@@ -210,11 +209,11 @@
       "origin": {
         "kind": "vendored-nuget-package",
         "packageId": "OpenVisionLab.Compute",
-        "packageVersion": "3.3.0-dev.20261017.physical-edge-gap-flush.1",
-        "packageSha256": "02E25FE1D9DC6CDF9A0295A1C575FDDFA107B40D123C82071113ABF7E78D1E51",
-        "packageSha512": "uLbG5GBzKRdgBSczZ7EP38IMd+YmPP5Zi79ukvMEJt0HpW1wwjyhfbQoRKXpekJ/cxSyljtwLnf3n8/u+fLbsg==",
+        "packageVersion": "3.6.0",
+        "packageSha256": "E1D6232018A67480FF89CC13C2970DA06149C9B7F584C60FD4E38B383E9E19A0",
+        "packageSha512": "G/8yK32aqDUg6P9eCz0KvK/BjR8I1hFl/MTVJLFQQn4qAVs0NS8qVx1moWiK08VTq4mmEEl0Gr3zxTJyI8jjvQ==",
         "sourceRepository": "https://github.com/Noah8218/OpenVisionLab-Vision-SDK",
-        "sourceCommit": "456eb2af7a62962144757d967538594fde79e481"
+        "sourceCommit": "aaff82a0564cbf6de49e78daac99866edc280466"
       },
       "license": {
         "spdx": "MIT",
@@ -231,7 +230,7 @@
       "delivery": "bundle",
       "origin": {
         "kind": "embedded-in-package",
-        "containerPackage": "OpenVisionLab.Core/3.0.1-dev.20260823.grid-diagnostics.1",
+        "containerPackage": "OpenVisionLab.Core/3.6.0",
         "sourceRepository": "https://github.com/shimat/opencvsharp",
         "sourceCommit": "daa955c6e0263a7ba201404e5aa72f4c1bd144ae",
         "assemblyInformationalVersion": "1.0.0+daa955c6e0263a7ba201404e5aa72f4c1bd144ae",
@@ -247,28 +246,6 @@
       ]
     },
     {
-      "id": "OpenCvSharp.Blob",
-      "delivery": "bundle",
-      "origin": {
-        "kind": "embedded-in-package",
-        "containerPackage": "OpenVisionLab.Core/3.0.1-dev.20260823.grid-diagnostics.1",
-        "sourceRepository": "https://github.com/shimat/opencvsharp",
-        "sourceCommit": "daa955c6e0263a7ba201404e5aa72f4c1bd144ae",
-        "sourcePath": "src/OpenCvSharp.Blob/ReadMe.txt",
-        "versionEvidence": "assembly 1.0.0+daa955c6e0263a7ba201404e5aa72f4c1bd144ae"
-      },
-      "license": {
-        "spdx": null,
-        "declaredText": "LGPL (version not specified in the embedded ReadMe.txt)",
-        "source": "https://github.com/shimat/opencvsharp/blob/daa955c6e0263a7ba201404e5aa72f4c1bd144ae/src/OpenCvSharp.Blob/ReadMe.txt",
-        "upstreamReference": "https://github.com/Steelskin/cvblob/blob/main/COPYING.LESSER",
-        "versionStatus": "requires legal confirmation before public redistribution"
-      },
-      "payloads": [
-        "OpenCvSharp.Blob.dll"
-      ]
-    },
-    {
       "id": "OpenCV 4.3.0",
       "delivery": "bundle",
       "origin": {
@@ -277,7 +254,7 @@
         "version": "4.3.0",
         "versionControl": "4.3.0-1-gd40fe356e3",
         "buildTimestamp": "2020-04-04T07:59:40Z",
-        "evidence": "native binary General configuration string; validate from the exact bundle before distribution",
+        "evidence": "native binary General configuration string; validate with verify-viewer-dll-attribution.ps1",
         "sourceRepository": "https://github.com/opencv/opencv",
         "sourceTag": "4.3.0"
       },
@@ -293,7 +270,7 @@
       "id": "cvBlob",
       "delivery": "bundle",
       "origin": {
-        "kind": "embedded-in-OpenCvSharp.Blob-and-native-wrapper",
+        "kind": "native-wrapper-review",
         "sourceEvidence": "OpenCvSharp.Blob ReadMe.txt states that the project wraps cvblob and is LGPL; original Google Code source is archived.",
         "sourceRepository": "https://github.com/Steelskin/cvblob",
         "sourceFiles": [
@@ -308,7 +285,6 @@
         "versionStatus": "requires legal confirmation before public redistribution"
       },
       "payloads": [
-        "OpenCvSharp.Blob.dll",
         "runtimes/win-x64/native/OpenCvSharpExtern.dll"
       ]
     },

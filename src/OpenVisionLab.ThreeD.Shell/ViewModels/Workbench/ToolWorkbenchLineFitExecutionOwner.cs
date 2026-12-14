@@ -306,7 +306,7 @@ internal sealed class ToolWorkbenchLineFitExecutionOwner : IDisposable
             return false;
         }
 
-        var publishedEdge = getPublishedEdge(step.InputEntityIds.Single());
+        var publishedEdge = step.InputEntityIds is [var inputId] ? getPublishedEdge(inputId) : null;
         return publishedEdge is not null
             && ToolRecipeLineFitExecution.TryPrepare(
                 createDocument(),
@@ -478,7 +478,7 @@ internal sealed class ToolWorkbenchLineFitExecutionOwner : IDisposable
                 || isPreviewStale)
             && !isPreviewRunning)
         {
-            var publishedEdge = getPublishedEdge(step.InputEntityIds.Single());
+            var publishedEdge = step.InputEntityIds is [var inputId] ? getPublishedEdge(inputId) : null;
             if (publishedEdge is null)
             {
                 step.State = "Waiting for upstream";

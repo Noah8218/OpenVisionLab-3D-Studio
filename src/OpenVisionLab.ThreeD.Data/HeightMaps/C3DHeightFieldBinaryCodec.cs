@@ -23,11 +23,9 @@ internal static class C3DHeightFieldBinaryCodec
             bufferSize: 64 * 1024,
             FileOptions.SequentialScan);
         var byteLength = stream.Length;
-        var layout = C3DSourceTopology.ReadAndValidate(stream);
-        cancellationToken.ThrowIfCancellationRequested();
         Span<byte> header = stackalloc byte[8];
-        stream.Position = 0;
-        stream.ReadExactly(header);
+        var layout = C3DSourceTopology.ReadAndValidate(stream, header);
+        cancellationToken.ThrowIfCancellationRequested();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(header);
         var values = new double[layout.SampleCount];

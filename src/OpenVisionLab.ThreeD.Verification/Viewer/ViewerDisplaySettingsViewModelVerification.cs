@@ -565,6 +565,7 @@ internal static class ViewerDisplaySettingsViewModelVerification
                 File.Exists(c3dCachePath),
                 Path.GetFullPath(c3dCachePath));
             var c3dCacheGrid = C3DHeightGrid.Load(c3dCachePath, maxRenderedPoints: 256);
+            VerifySourceCacheIdentity(reportPath, Check);
             var renderProxyCache = new C3DHeightGridRenderProxyCache();
             var cachedProxy = renderProxyCache.GetOrCreate(c3dCacheGrid);
             var reusedProxy = renderProxyCache.GetOrCreate(c3dCacheGrid);
@@ -1085,13 +1086,13 @@ internal static class ViewerDisplaySettingsViewModelVerification
                 "Ready: generated cube and point cloud loaded");
             Check(
                 "viewer localization Korean runtime",
-                koreanRuntimeStatus == "준비: 생성된 큐브와 포인트 점군 로드됨",
+                koreanRuntimeStatus == "준비: 샘플 큐브와 Point Cloud 로드 완료",
                 koreanRuntimeStatus);
             Check(
                 "viewer localization preserves technical values",
                 ViewerLocalization.Shared.LocalizeRuntimeText(
                     "Transform: Identity | T(0.000, 0.000, 0.000) | R(0.0, 0.0, 0.0) | S 1.000")
-                == "변환: 항등 | T(0.000, 0.000, 0.000) | R(0.0, 0.0, 0.0) | S 1.000",
+                == "변환: 항등 변환 | T(0.000, 0.000, 0.000) | R(0.0, 0.0, 0.0) | S 1.000",
                 ViewerLocalization.Shared.LocalizeRuntimeText(
                     "Transform: Identity | T(0.000, 0.000, 0.000) | R(0.0, 0.0, 0.0) | S 1.000"));
             Check(
@@ -1108,14 +1109,14 @@ internal static class ViewerDisplaySettingsViewModelVerification
                 "viewer localization expert status",
                 ViewerLocalization.Shared.LocalizeRuntimeText(
                     "Viewer hosted | recipe comparison matched")
-                == "뷰어 연결됨 | 레시피 비교 일치",
+                == "Viewer 연결됨 | 레시피 비교 일치",
                 ViewerLocalization.Shared.LocalizeRuntimeText(
                     "Viewer hosted | recipe comparison matched"));
             Check(
                 "viewer localization evidence summary",
                 ViewerLocalization.Shared.LocalizeRuntimeText(
                     "Runner/UI contract matched | Status: Fail | Key metric: Peak 1.0 | Evidence: Matched")
-                == "검사·화면 결과 일치 | 상태: NG | 핵심 측정값: 피크 1.0 | 정보: 일치",
+                == "검사·화면 결과 일치 | 상태: NG | 핵심 측정값: 피크 1.0 | 비교 결과 일치",
                 ViewerLocalization.Shared.LocalizeRuntimeText(
                     "Runner/UI contract matched | Status: Fail | Key metric: Peak 1.0 | Evidence: Matched"));
             Check(
@@ -1165,6 +1166,48 @@ internal static class ViewerDisplaySettingsViewModelVerification
             passed++;
             lines.Add($"PASS|{name}|{detail}");
         }
+    }
+
+    private static void VerifySourceCacheIdentity(string reportPath, Action<string, bool, string> check)
+    {
+        var root = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reportPath))!, $"cache-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "same.C3D");
+        var a = C3DHeightFieldSnapshot.CreateForVerification("source.cache", 3, 3, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        var b = C3DHeightFieldSnapshot.CreateForVerification("source.cache", 3, 3, [101, 102, 103, 104, 105, 106, 107, 108, 109]);
+        a.SaveC3D(path);
+        var stamp = File.GetLastWriteTimeUtc(path);
+        var original = C3DSourceLoadCache.GetOrLoad(path, 256);
+        a.SaveC3D(path);
+        File.SetLastWriteTimeUtc(path, stamp);
+        var same = C3DSourceLoadCache.GetOrLoad(path, 256);
+        check("T-R04 identical C3D retains the grid and render proxy",
+            ReferenceEquals(original, same) && ReferenceEquals(C3DSourceLoadCache.GetOrCreateRenderProxy(original), C3DSourceLoadCache.GetOrCreateRenderProxy(same)),
+            original.ContentSha256);
+        var progress = new CacheProgress();
+        var cancelled = Throws<OperationCanceledException>(() => C3DSourceLoadCache.GetOrLoad(path, 256, new CancellationToken(true), progress));
+        bool locked;
+        using (var lease = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            locked = Throws<IOException>(() => C3DSourceLoadCache.GetOrLoad(path, 256));
+        b.SaveC3D(path);
+        File.SetLastWriteTimeUtc(path, stamp);
+        var changed = C3DSourceLoadCache.GetOrLoad(path, 256);
+        var changedSha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
+        a.SaveC3D(path);
+        File.SetLastWriteTimeUtc(path, stamp);
+        var restored = C3DSourceLoadCache.GetOrLoad(path, 256);
+        check("T-R04 cancellation, locked input and same-metadata replacement cannot return stale points",
+            cancelled && progress.Count == 0 && locked && !ReferenceEquals(original, changed)
+            && changed.ContentSha256 == changedSha && changed.ContentSha256 != original.ContentSha256
+            && original.Points[4].RawValue == 5 && changed.Points[4].RawValue == 105 && restored.Points[4].RawValue == 5
+            && restored.ContentSha256 == original.ContentSha256,
+            $"cancelled={cancelled};progress={progress.Count};locked={locked};points={original.Points[4].RawValue}/{changed.Points[4].RawValue}/{restored.Points[4].RawValue};sha={changed.ContentSha256};disk={changedSha}");
+    }
+
+    private sealed class CacheProgress : IProgress<double>
+    {
+        public int Count { get; private set; }
+        public void Report(double value) => Count++;
     }
 
     private static bool Sequence(IReadOnlyList<string> actual, params string[] expected) =>

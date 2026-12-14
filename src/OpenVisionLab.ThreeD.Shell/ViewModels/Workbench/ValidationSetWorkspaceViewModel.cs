@@ -371,7 +371,7 @@ internal sealed class ValidationSetWorkspaceViewModel : INotifyPropertyChanged, 
         : ValidationSetSummary;
     public string ValidationSetRunNoticeText => !string.IsNullOrEmpty(validationSetRunFailure) ? validationSetRunFailure
         : validationSetWasCanceled ? validationSetLastRunAt is not null
-            ? Localize("중지됨 · 이전 결과를 유지합니다", "Stopped · previous results retained")
+            ? Localize("중지 · 이전 결과 유지", "Stopped · previous results retained")
             : Localize("중지됨 · 완료된 결과가 없습니다", "Stopped · no completed results") : string.Empty;
 
     public string ValidationSetProgressText =>
@@ -503,7 +503,8 @@ internal sealed class ValidationSetWorkspaceViewModel : INotifyPropertyChanged, 
                 getRecipePath,
                 appendLog,
                 Localize,
-                LocalizeStatus);
+                LocalizeStatus,
+                validationSetDefinitionOwner.RememberVerifiedPins);
         validationSetEventCoordinator = CreateValidationSetEventCoordinator();
         selectValidationSetSourcesCommand = new RelayCommand(
             _ => SelectValidationSetSourcesRequested?.Invoke(this, EventArgs.Empty),
@@ -604,10 +605,7 @@ internal sealed class ValidationSetWorkspaceViewModel : INotifyPropertyChanged, 
             var capturedName = document.Name;
             var capturedUnsaved = getRecipeDirty();
             var capturedKey = CreateValidationCalculationKey(document);
-            var samples = validationSetDefinitionOwner.Samples.Select(row =>
-                new ToolRecipeValidationSampleInput(
-                    row.SourcePath,
-                    row.DevelopmentRole) { Expectation = row.EffectiveExpectation, Usage = row.EffectiveUsage }).ToArray();
+            var samples = validationSetDefinitionOwner.Samples.Select(row => row.ToExecutionInput()).ToArray();
             var result = await validationThresholdWorkflowOwner.AnalyzeAsync(
                 document,
                 samples,
@@ -626,9 +624,10 @@ internal sealed class ValidationSetWorkspaceViewModel : INotifyPropertyChanged, 
                 });
             if (IsDisposed
                 || !string.Equals(capturedKey, CreateValidationCalculationKey(createDocument()), StringComparison.Ordinal)
-                || !samples.Select(input => (input.SourcePath, input.EffectiveExpectation, input.EffectiveUsage))
-                    .SequenceEqual(validationSetDefinitionOwner.Samples.Select(sample => (sample.SourcePath, sample.EffectiveExpectation, sample.EffectiveUsage))))
+                || !samples.Select(input => (input.SourcePath, input.EffectiveExpectation, input.EffectiveUsage, input.ExpectedSourceSha256, input.Lineage))
+                    .SequenceEqual(validationSetDefinitionOwner.Samples.Select(sample => (sample.SourcePath, sample.EffectiveExpectation, sample.EffectiveUsage, sample.ExpectedSourceSha256, sample.Lineage))))
                 throw new OperationCanceledException("Validation run context changed before completion.");
+            validationSetDefinitionOwner.RememberVerifiedPins(result, validationSetDefinitionOwner.Samples);
             ValidationSetFilter = ValidationSetStatusFilter.All;
             RefreshValidationSetReviewSamples();
             NotifyValidationSetCountsChanged();
@@ -760,7 +759,8 @@ internal sealed class ValidationSetWorkspaceViewModel : INotifyPropertyChanged, 
                 sample.Duration.TotalMilliseconds.ToString(
                     "N0",
                     System.Globalization.CultureInfo.InvariantCulture) + " ms",
-                steps, recipeSteps) { Expectation = sample.EffectiveExpectation, Usage = sample.EffectiveUsage };
+                steps, recipeSteps)
+            { Expectation = sample.EffectiveExpectation, Usage = sample.EffectiveUsage, ExpectedSourceSha256 = sample.ExpectedSourceSha256, Lineage = sample.Lineage };
         }));
     }
 
@@ -1050,8 +1050,8 @@ internal sealed class ValidationSetWorkspaceViewModel : INotifyPropertyChanged, 
         RefreshValidationSetSummary();
     }
 
-    public void SaveValidationSetDefinition(string recipePath, bool markClean = true) =>
-        validationSetDefinitionOwner.SaveForRecipe(recipePath, markClean);
+    public void SaveValidationSetDefinition(string recipePath, bool markClean = true, string? savedRecipeName = null) =>
+        validationSetDefinitionOwner.SaveForRecipe(recipePath, markClean, savedRecipeName);
 
     public void SaveValidationThresholdCorrectionEvidence(string recipePath) =>
         validationThresholdWorkflowOwner.SaveCorrectionEvidence(recipePath);
@@ -1086,8 +1086,8 @@ internal sealed class ValidationSetWorkspaceViewModel : INotifyPropertyChanged, 
         if (ToolRecipeValidationSetExecution.CanExecute(document, out var message))
         {
             ValidationSetCapability = Localize(
-                "같은 격자 크기의 C3D 샘플을 현재 레시피의 지원 도구로 검증합니다.",
-                "Validate same-grid C3D samples with the supported tools in the current recipe.");
+                "현재 레시피와 Grid 크기가 같은 C3D 샘플",
+                "C3D samples matching the current recipe grid");
             return;
         }
 
@@ -1130,8 +1130,8 @@ internal sealed class ValidationSetWorkspaceViewModel : INotifyPropertyChanged, 
     {
         ValidationSetSummary = validationSetDefinitionOwner.Samples.Count == 0
             ? Localize(
-                "C3D 샘플을 추가하고 정답(OK/NG)을 지정하세요.",
-                "Add C3D samples and assign expected roles.")
+                "C3D 샘플 없음",
+                "No C3D samples")
             : Localize(
                 $"샘플 {validationSetDefinitionOwner.Samples.Count}개 · 대기",
                 $"{validationSetDefinitionOwner.Samples.Count} samples · not validated");
@@ -1168,12 +1168,12 @@ internal sealed class ValidationSetWorkspaceViewModel : INotifyPropertyChanged, 
     private string LocalizeResultMessage(ToolRecipeValidationSampleResult sample) =>
         sample.Status switch
         {
-            ResultStatus.Pass => Localize("모든 지원 검사 단계가 OK입니다.", "All supported inspection steps passed."),
+            ResultStatus.Pass => Localize("전체 단계 OK", "All steps passed"),
             // 어느 도구의 어떤 출력이 상한·하한을 넘었는지 말할 수 있으면 그 문구를, 아니면(유효 샘플 부족 등) 기존 문장을 쓴다.
             ResultStatus.Fail => ValidationFailureCauseText.Describe(sample.Steps) is { Length: > 0 } cause
                 ? cause
-                : Localize("하나 이상의 검사 단계가 허용 범위를 벗어났습니다.", "One or more inspection steps are out of tolerance."),
-            ResultStatus.Warning => Localize("검사가 경고와 함께 완료되었습니다.", "Inspection completed with warnings."),
+                : Localize("허용 범위 초과", "Out of tolerance"),
+            ResultStatus.Warning => Localize("검사 완료 · 주의", "Completed with warnings"),
             _ => Localize($"실행 오류: {LocalizeValidationError(sample.Message)}", $"Execution error: {sample.Message}")
         };
 
@@ -1187,7 +1187,7 @@ internal sealed class ValidationSetWorkspaceViewModel : INotifyPropertyChanged, 
         const string gridPrefix = "Grid mismatch. Recipe expects ";
         if (message.StartsWith(gridPrefix, StringComparison.Ordinal))
         {
-            return "그리드 불일치. 레시피 "
+            return "Grid 불일치. 레시피 "
                    + message[gridPrefix.Length..]
                        .Replace("; sample is ", "; 샘플 ", StringComparison.Ordinal)
                        .TrimEnd('.');
@@ -1198,7 +1198,7 @@ internal sealed class ValidationSetWorkspaceViewModel : INotifyPropertyChanged, 
         }
         if (message.Equals("Recipe source grid identity is incomplete.", StringComparison.Ordinal))
         {
-            return "레시피 입력 데이터의 그리드 식별 정보가 완전하지 않습니다.";
+            return "입력 Grid 정보 부족";
         }
         if (ThicknessReferenceFitMessage.IsReferenceFitExceeded(message))
         {

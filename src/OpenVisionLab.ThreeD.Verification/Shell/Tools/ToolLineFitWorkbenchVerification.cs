@@ -9,7 +9,13 @@ namespace OpenVisionLab.ThreeD.Verification.Shell.Tools;
 
 internal static class ToolLineFitWorkbenchVerification
 {
-    public static bool Verify(string reportPath, out string summary)
+    public static bool Verify(string reportPath, out string summary) =>
+        Verify(reportPath, out summary, inspectInputPicker: null);
+
+    public static bool Verify(
+        string reportPath,
+        out string summary,
+        Action<ToolWorkbenchViewModel, ToolWorkbenchPipelineStepItem, string, string, Action<string, bool, string>>? inspectInputPicker)
     {
         var lines = new List<string> { "OpenVisionLab 3D Line Fit Workbench verification" };
         var passed = 0;
@@ -128,6 +134,7 @@ internal static class ToolLineFitWorkbenchVerification
                 && !workbench.TryGetPublishedHeightDifferenceEdgeOutput("derived.edgepoints.01", out _), workbench.LineFitExecutionSummary);
             Check("whole recipe Run remains blocked", !workbench.RunTeachingRecipeCommand.CanExecute(null), "No partial Filter + Edge + Line Fit recipe success is reported.");
 
+            VerifyInputRepair(workbench, document, Path.GetDirectoryName(Path.GetFullPath(reportPath))!, Check, inspectInputPicker);
             workbench.Dispose();
             Check(
                 "Line Fit disposal clears output, diagnostics, residual plot, and published registry",
@@ -164,5 +171,120 @@ internal static class ToolLineFitWorkbenchVerification
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(reportPath))!);
         File.WriteAllLines(reportPath, lines);
         return passed == total;
+    }
+
+    private static void VerifyInputRepair(
+        ToolWorkbenchViewModel workbench, ToolRecipeDocument document, string reportDirectory, Action<string, bool, string> check,
+        Action<ToolWorkbenchViewModel, ToolWorkbenchPipelineStepItem, string, string, Action<string, bool, string>>? inspectInputPicker)
+    {
+        workbench.SelectedTool = workbench.Tools.Single(tool => tool.Id == "plane-flatness");
+        check("W06 a raw map alone cannot propose the transformed input contract",
+            !workbench.IsSelectedToolProposedRouteCompatible
+            && workbench.SelectedToolProposedRouteDetail.Contains("TransformedHeightField", StringComparison.Ordinal),
+            workbench.SelectedToolProposedRouteDetail);
+
+        var edgeId = document.Steps[1].OutputEntityId;
+        var lineId = document.Steps[2].Id;
+        var lineOutputId = document.Steps[2].OutputEntityId;
+        const string independentId = "derived.filtered.02";
+        workbench.SelectPipelineStep("step.filter.02");
+        var independentPublished = Publish(workbench.PreviewSelectedFilterAsync);
+        var independent = workbench.ArtifactRegistry.Single(artifact => artifact.Id == independentId);
+        workbench.SelectPipelineStep("step.filter.01");
+        workbench.SetFilterKernel3Command.Execute(null);
+        var upstreamPublished = Publish(workbench.PreviewSelectedFilterAsync);
+        workbench.SelectPipelineStep("step.edge.01");
+        var edgePublished = Publish(workbench.PreviewSelectedHeightDifferenceEdgeAsync);
+        workbench.SelectPipelineStep(lineId);
+        var line = workbench.SelectedPipelineStep!;
+        var activeLinePublished = Publish(workbench.PreviewSelectedLineFitAsync);
+        var activeInput = workbench.SelectedToolWorkspace.Inputs.Single();
+        check("W06 a connected port publishes its required type and actual frame",
+            independentPublished && upstreamPublished && edgePublished && activeLinePublished
+            && activeInput.RequiredContract.Contains("EdgePointSet", StringComparison.Ordinal)
+            && activeInput.EntityId == edgeId && activeInput.FrameId == document.Source.FrameId
+            && workbench.TryGetPublishedLineFitOutput(lineOutputId, out _),
+            $"required={activeInput.RequiredContract};frame={activeInput.FrameId};edge={activeInput.EntityId}");
+
+        var originalRoute = line.InputEntityIds.ToArray();
+        workbench.BeginFlowConnectionCommand.Execute(edgeId);
+        var invalidSlot = new ToolWorkbenchFlowInputItem(line, line.FlowInputs.Count, "EdgePointSet", "");
+        var invalidSlotRejected = !workbench.ConnectFlowOutputCommand.CanExecute(invalidSlot);
+        workbench.ConnectFlowOutputCommand.Execute(invalidSlot);
+        workbench.CancelFlowConnectionCommand.Execute(null);
+        workbench.BeginFlowConnectionCommand.Execute(workbench.Source.Id);
+        workbench.ConnectFlowOutputCommand.Execute(line.FlowInputs[0]);
+        var incompatibleRejected = workbench.HasPendingFlowConnection
+            && workbench.FlowConnectionMessage == workbench.Localization.FlowConnectionRejected;
+        workbench.CancelFlowConnectionCommand.Execute(null);
+        check("W06 the wrong port index and an incompatible raw input leave the live route unchanged",
+            invalidSlotRejected && incompatibleRejected && line.InputEntityIds.SequenceEqual(originalRoute)
+            && workbench.TryGetPublishedLineFitOutput(lineOutputId, out _),
+            $"invalidIndex={invalidSlotRejected};rawRejected={incompatibleRejected};route={line.InputEntityIdsText}");
+
+        var changed = document.Steps.ToArray();
+        changed[1] = changed[1] with { InputEntityIds = [lineOutputId, document.Selections!.Single().Id] };
+        var cycle = document with { Steps = changed };
+        var cycleRejected = !ToolRecipeOrderedGraphExecution.CanExecute(cycle, out var cycleReason);
+        var wrongFrame = document with { Selections = [document.Selections!.Single() with { FrameId = "frame.other" }] };
+        var frameRejected = !ToolRecipeOrderedGraphExecution.CanExecute(wrongFrame, out var frameReason);
+        check("W06 a genuine dependency cycle and the wrong ROI frame fail runtime admission",
+            cycle.DependsOnEntity(changed[1].Id, lineOutputId) && cycle.DependsOnEntity(lineId, edgeId)
+            && cycleRejected && cycleReason.Contains(lineOutputId, StringComparison.Ordinal)
+            && frameRejected && frameReason.Contains("frame.other", StringComparison.Ordinal)
+            && frameReason.Contains(document.Source.FrameId, StringComparison.Ordinal),
+            $"cycle={cycleReason};frame={frameReason}");
+
+        workbench.SelectPipelineStep("step.edge.01");
+        var removed = workbench.ConfirmSelectedStepRemoval("step.edge.01");
+        var removedIssue = workbench.FlowPortDiagnostics.SingleOrDefault(item => item.Step.Id == lineId && item.Port == "Input");
+        if (removedIssue is not null) workbench.FocusFlowProblemStepCommand.Execute(removedIssue);
+        var knownIndependent = workbench.ArtifactRegistry.Single(artifact => artifact.Id == independentId);
+        check("W06 deleting an upstream step invalidates its dependent line without disturbing independent published output",
+            removed && removedIssue is { Kind: "Unresolved" } && removedIssue.Detail.Contains(edgeId, StringComparison.Ordinal)
+            && ReferenceEquals(workbench.SelectedPipelineStep, line) && !workbench.TryGetPublishedLineFitOutput(lineOutputId, out _)
+            && knownIndependent.State == "Published" && knownIndependent.ContentSha256 == independent.ContentSha256
+            && workbench.IsSelectedToolInputSectionExpanded && workbench.IsAdvancedInputRouteEditingExpanded,
+            $"issue={removedIssue?.Detail};independent={knownIndependent.State}/{knownIndependent.ContentSha256}");
+
+        var restored = workbench.TryRestoreLastRemovedStep(out var restoredMessage);
+        var restoredEdgePublished = Publish(workbench.PreviewSelectedHeightDifferenceEdgeAsync);
+        workbench.SelectPipelineStep(lineId);
+        line.InputEntityIdsText = "";
+        var emptyIssue = workbench.SelectedStepFlowProblem;
+        var emptyPort = workbench.SelectedToolWorkspace.Inputs.Single();
+        var available = emptyPort.Choices.FirstOrDefault(choice => choice.EntityId == edgeId);
+        var compatible = available is { IsAvailable: true } && workbench.ChooseWorkspaceInputCommand.CanExecute(available);
+        check("W06 an unconnected Line Fit port exposes its compatible published EdgePointSet",
+            restored && restoredEdgePublished && emptyIssue is { Kind: "Unresolved" }
+            && emptyPort.RequiredContract.Contains("EdgePointSet", StringComparison.Ordinal)
+            && compatible && emptyPort.Choices.All(choice => choice.EntityId != workbench.Source.Id),
+            $"restored={restoredMessage};required={emptyPort.RequiredContract};candidates={string.Join(',', emptyPort.Choices.Select(choice => choice.EntityId))};compatible={compatible}");
+        var runCount = workbench.RunLog.Count(entry => entry.Category is "Preview" or "Publish" or "Run");
+        if (compatible)
+        {
+            workbench.ChooseWorkspaceInputCommand.Execute(available);
+        }
+        else
+        {
+            workbench.BeginFlowConnectionCommand.Execute(edgeId);
+            workbench.ConnectFlowOutputCommand.Execute(line.FlowInputs[0]);
+        }
+        var repairedWithoutExecution = line.InputEntityIds.SequenceEqual([edgeId])
+            && !workbench.HasSelectedStepFlowProblem && !workbench.TryGetPublishedLineFitOutput(lineOutputId, out _)
+            && workbench.RunLog.Count(entry => entry.Category is "Preview" or "Publish" or "Run") == runCount;
+        var rerun = Publish(workbench.PreviewSelectedLineFitAsync);
+        check("W06 explicit reconnection restores readiness and only explicit rerun republishes the line",
+            repairedWithoutExecution && rerun && workbench.TryGetPublishedLineFitOutput(lineOutputId, out _)
+            && workbench.ArtifactRegistry.Single(artifact => artifact.Id == independentId).ContentSha256 == independent.ContentSha256,
+            $"route={line.InputEntityIdsText};repairedWithoutExecution={repairedWithoutExecution};rerun={rerun}");
+        inspectInputPicker?.Invoke(workbench, line, edgeId, reportDirectory, check);
+
+        bool Publish(Func<Task<bool>> preview)
+        {
+            if (!preview().GetAwaiter().GetResult() || !workbench.PublishSelectedStepCommand.CanExecute(null)) return false;
+            workbench.PublishSelectedStepCommand.Execute(null);
+            return true;
+        }
     }
 }

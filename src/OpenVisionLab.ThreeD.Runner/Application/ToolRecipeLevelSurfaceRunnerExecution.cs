@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
@@ -120,9 +119,7 @@ internal static class ToolRecipeLevelSurfaceRunnerExecution
                 outputReferenceSlopeZ = evaluation.OutputReferenceSlopeZ
             };
             Directory.CreateDirectory(Path.GetDirectoryName(fullReportPath) ?? Environment.CurrentDirectory);
-            WriteTextAtomically(
-                fullReportPath,
-                JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+            WriteReportAtomically(fullReportPath, report, overwrite: true);
             Console.WriteLine($"Leveled output: {Path.GetFullPath(outputC3DPath)}");
             Console.WriteLine($"Output SHA-256: {evaluation.Output.ContentSha256}");
             Console.WriteLine($"Leveling transform SHA-256: {evaluation.Transform.ContentSha256}");
@@ -139,6 +136,82 @@ internal static class ToolRecipeLevelSurfaceRunnerExecution
             or OverflowException)
         {
             Console.Error.WriteLine($"Level Surface Runner failed: {exception.Message}");
+            return 1;
+        }
+    }
+
+    public static int CompareFits(
+        string recipePath,
+        string stepId,
+        double maximumHeightResidual,
+        double minimumInlierRatio,
+        string reportPath,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var fullReportPath = Path.GetFullPath(reportPath);
+            if (File.Exists(fullReportPath) || Directory.Exists(fullReportPath))
+            {
+                throw new IOException($"Comparison report already exists: {fullReportPath}");
+            }
+
+            var fullRecipePath = Path.GetFullPath(recipePath);
+            var recipeDirectory = Path.GetDirectoryName(fullRecipePath)!;
+            // Keep the saved recipe and source read-shared through publication of the diagnostic.
+            using var recipeLease = File.OpenRead(fullRecipePath);
+            var document = ToolRecipeDocumentStore.Load(fullRecipePath, out var recipeSha256);
+            using var sourceLease = File.OpenRead(Path.GetFullPath(document.Source.Path, recipeDirectory));
+            if (!ToolRecipeLevelSurfaceExecution.TryPrepare(document, stepId, recipeDirectory, out var input, out var message))
+            {
+                throw new InvalidDataException(message);
+            }
+
+            var fits = C3DLevelSurfaceRule.CompareFits(input!, maximumHeightResidual, minimumInlierRatio, cancellationToken);
+            var source = input!.Source;
+            var plane = fits.LeastSquares;
+            var quality = fits.Quality;
+            var report = new
+            {
+                schemaVersion = "1.0",
+                diagnosticOnly = true,
+                recipe = new { path = fullRecipePath, sha256 = recipeSha256, document.SchemaVersion, document.Name },
+                step = new { id = input.StepId, toolId = "level-surface", primaryStatus = fits.PrimaryStatus.ToString() },
+                source = new
+                {
+                    path = source.SourcePath, source.EntityId, source.ContentSha256, source.ByteLength,
+                    source.Width, source.Height, source.FrameId, source.Unit, source.ValidCount, source.MissingCount
+                },
+                leastSquares = new
+                {
+                    fitPolicy = C3DLevelingTransform.ReferenceFitPolicy,
+                    input.MinimumValidSampleCount, input.MaximumReferenceRmsResidual,
+                    plane.FittedSlopeX, plane.FittedSlopeZ, plane.FittedIntercept, plane.ReferenceSampleCount,
+                    heightResidualRms = plane.ReferenceResidualRms,
+                    heightResidualPeakToValley = plane.ReferenceResidualPeakToValley,
+                    transformSha256 = plane.ContentSha256,
+                    quality = new
+                    {
+                        state = quality.State.ToString(), reason = quality.Reason.ToString(),
+                        quality.ContentSha256, quality.Policy, quality.MinimumObservedCoverageRatio
+                    }
+                },
+                coverageSemantics = C3DLevelFrameQualityEvidence.CoverageSemantics,
+                quality.ReferenceCoverage,
+                residualMap = "heightResiduals[i] at referenceGridIndices[i]; zero-based row-major source grid",
+                fits.Datum
+            };
+            Directory.CreateDirectory(Path.GetDirectoryName(fullReportPath)!);
+            WriteReportAtomically(fullReportPath, report, overwrite: false, JsonNamingPolicy.CamelCase, cancellationToken);
+            Console.WriteLine($"Level fit comparison: {fullReportPath} | Primary: {fits.PrimaryStatus} | Quality: {quality.State}");
+            return 0;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or InvalidDataException or InvalidOperationException
+            or IOException or UnauthorizedAccessException or JsonException or OverflowException)
+        {
+            Console.Error.WriteLine($"Level fit comparison failed: {exception.Message}");
             return 1;
         }
     }
@@ -161,7 +234,12 @@ internal static class ToolRecipeLevelSurfaceRunnerExecution
         }
     }
 
-    private static void WriteTextAtomically(string path, string content)
+    private static void WriteReportAtomically<T>(
+        string path,
+        T report,
+        bool overwrite,
+        JsonNamingPolicy? namingPolicy = null,
+        CancellationToken cancellationToken = default)
     {
         var fullPath = Path.GetFullPath(path);
         var temporaryPath = $"{fullPath}.tmp.{Guid.NewGuid():N}";
@@ -174,18 +252,18 @@ internal static class ToolRecipeLevelSurfaceRunnerExecution
                        FileShare.None,
                        4096,
                        FileOptions.WriteThrough))
-            using (var writer = new StreamWriter(
-                       stream,
-                       new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-                       4096,
-                       leaveOpen: true))
             {
-                writer.Write(content);
-                writer.Flush();
+                cancellationToken.ThrowIfCancellationRequested();
+                JsonSerializer.Serialize(stream, report, new JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = namingPolicy,
+                    WriteIndented = true
+                });
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(temporaryPath, fullPath, overwrite: true);
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporaryPath, fullPath, overwrite);
         }
         finally
         {

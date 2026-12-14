@@ -105,8 +105,10 @@ public sealed partial class OpenVisionThreeDViewerControl
         var bestDistance = float.PositiveInfinity;
         var maxDistance = Math.Max(0.12f, (float)viewModel.CameraDistance * 0.025f);
 
+        var slice = viewModel.C3DHeightSlice;
         foreach (var point in c3dSample.Points)
         {
+            if (!ViewerC3DGridDisplayGeometry.InHeightSlice(slice, point.RawValue)) continue;
             var position = TransformC3DDisplayPosition(point.Position);
             if (!ViewerRayGeometry.TryProjectPoint(
                     ray.origin,

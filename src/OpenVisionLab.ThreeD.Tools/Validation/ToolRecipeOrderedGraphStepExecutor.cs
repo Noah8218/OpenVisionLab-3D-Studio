@@ -1,5 +1,6 @@
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
+using OpenVisionLab.Vision3D.FeatureExtraction;
 
 namespace OpenVisionLab.ThreeD.Tools;
 
@@ -11,7 +12,10 @@ internal sealed record ToolRecipeOrderedGraphStepExecution(
     C3DLevelFrameQualityEvidence? LevelFrameQuality = null,
     C3DLevelSurfaceCoordinateFrameChain? FrameChain = null,
     C3DSignedHeightDeltaArtifact? SignedDeltaBackgroundSubtraction = null,
-    C3DNinePointSurfaceCompensationEvaluation? NinePointCompensation = null);
+    C3DNinePointSurfaceCompensationEvaluation? NinePointCompensation = null)
+{
+    internal IReadOnlyList<HeightDifferenceEdgeScanlineDiagnostics>? Scanlines { get; init; }
+}
 
 /// <summary>
 /// Selects and invokes the typed adapter for one ordered recipe step.
@@ -65,7 +69,8 @@ internal static class ToolRecipeOrderedGraphStepExecutor
         ToolRecipeDocument document,
         ToolRecipeStep step,
         IReadOnlyDictionary<string, object> artifacts,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool captureSections)
     {
         switch (step.ToolId)
         {
@@ -270,7 +275,7 @@ internal static class ToolRecipeOrderedGraphStepExecutor
             {
                 var input = Required<C3DHeightFieldSnapshot>(artifacts, step.InputEntityIds[0], step);
                 var evaluation = ToolRecipeHeightDifferenceEdgeExecution.Execute(document, step.Id, input, cancellationToken);
-                return new(evaluation.Result, evaluation.Output);
+                return new(evaluation.Result, evaluation.Output) { Scanlines = evaluation.Scanlines };
             }
             case "two-point-line":
             {
@@ -385,7 +390,8 @@ internal static class ToolRecipeOrderedGraphStepExecutor
                     field,
                     editableRegion,
                     recipeDirectory: null,
-                    cancellationToken);
+                    cancellationToken,
+                    captureSections);
                 return new(evaluation.Result, evaluation.Output);
             }
             default:

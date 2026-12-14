@@ -120,11 +120,9 @@ public sealed partial class ToolWorkbenchViewModel
     }
     public string OrderedRunEvidenceSummary => orderedRunRecordPath is null
         ? Localize(
-            "실행 전에는 검사 기록이 생성되지 않습니다.",
+            "검사 기록 없음",
             "No Run Record is created before explicit Run.")
-        : Localize(
-            $"검사 기록 저장됨 · {Path.GetFileName(Path.GetDirectoryName(orderedRunRecordPath))}",
-            $"Run Record saved · {Path.GetFileName(Path.GetDirectoryName(orderedRunRecordPath))}");
+        : Localize("검사 기록 저장됨", "Run record saved");
 
     private void InitializeFilterExecution()
     {
@@ -405,56 +403,56 @@ public sealed partial class ToolWorkbenchViewModel
     {
         if (HasPendingOrderedRunRecordSave)
         {
-            message = Localize("계산 결과의 기록 저장을 재시도한 뒤 실행하세요.", "Retry saving the calculated result's Run Record before running again.");
+            message = Localize("실행 전 검사 기록 저장 재시도 필요", "Retry saving the Run Record before running.");
             return false;
         }
         if (IsC3DSourceLoading)
         {
             message = Localize(
-                "3D 입력 로드가 끝난 뒤 실행하세요.",
-                "Run after the 3D input finishes loading.");
+                "3D 입력 로드 중",
+                "Loading 3D input");
             return false;
         }
         if (isOrderedRunRunning)
         {
             message = Localize(
-                "현재 레시피 실행이 끝날 때까지 기다리세요.",
-                "Wait for the current recipe Run to finish.");
+                "레시피 실행 중",
+                "Recipe running");
             return false;
         }
         if (inspectionInput ? IsNonQueueRecipeMutationBlocked : IsRecipeMutationBlocked)
         {
             message = Localize(
-                "진행 중인 미리보기 또는 검증이 끝난 뒤 실행하세요.",
-                "Run after the active Preview or validation finishes.");
+                "미리보기 또는 검증 진행 중",
+                "Preview or validation in progress");
             return false;
         }
         if (!inspectionInput && !IsSourceReadyForRecipe)
         {
             message = Localize(
-                $"3D 입력을 먼저 준비하세요. {LocalizedSourceReadinessSummary}",
-                $"Prepare the 3D input first. {LocalizedSourceReadinessSummary}");
+                $"3D 입력 준비 필요 · {LocalizedSourceReadinessSummary}",
+                $"3D input required · {LocalizedSourceReadinessSummary}");
             return false;
         }
         if (HasPendingStepParameterChanges)
         {
             message = Localize(
-                "편집한 설정값을 적용하거나 취소한 뒤 실행하세요.",
-                "Apply or discard the parameter draft before Run.");
+                "실행 전 설정 적용 또는 취소 필요",
+                "Apply or discard edits before running.");
             return false;
         }
         if (IsDirty)
         {
             message = Localize(
-                "현재 레시피 변경 사항을 저장한 뒤 실행하세요.",
-                "Save the current recipe changes before Run.");
+                "변경한 레시피 미저장 · 실행 전 저장 필요",
+                "Unsaved recipe changes. Save before running.");
             return false;
         }
         if (RecipePath is null || !File.Exists(RecipePath))
         {
             message = Localize(
-                "검사 전에 레시피를 저장하세요.",
-                "Save the recipe first so the Run Record can preserve its identity.");
+                "검사 전 레시피 저장 필요",
+                "Save the recipe before inspection.");
             return false;
         }
 
@@ -463,7 +461,7 @@ public sealed partial class ToolWorkbenchViewModel
             using var recipeStream = File.OpenRead(RecipePath);
             if (!string.Equals(RecipeSession.SavedSha256, Convert.ToHexString(SHA256.HashData(recipeStream)), StringComparison.OrdinalIgnoreCase))
             {
-                message = Localize("저장된 레시피 파일이 바뀌었습니다. 다시 열어 확인하거나 현재 조건을 저장한 뒤 실행하세요.", "The saved recipe file changed. Reopen it to review, or save the current conditions before Run.");
+                message = Localize("저장된 레시피 변경 · 다시 열기 또는 현재 조건 저장 필요", "Recipe changed on disk. Reopen or save current settings before running.");
                 return false;
             }
         }
@@ -636,7 +634,7 @@ public sealed partial class ToolWorkbenchViewModel
 
     private void RefreshFilterCommands()
     {
-        if (selectedStepExecutionOwner is null)
+        if (batchingSourceRefresh || selectedStepExecutionOwner is null)
         {
             return;
         }

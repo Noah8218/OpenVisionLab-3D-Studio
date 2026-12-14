@@ -1,10 +1,20 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Threading;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
+using OpenVisionLab.ThreeD.Reporting.RunRecords;
+using OpenVisionLab.ThreeD.Shell;
+using OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
+using OpenVisionLab.ThreeD.Tools;
+using OpenVisionLab.ThreeD.Verification.Shell.Workbench;
 using OpenVisionLab.ThreeD.Viewer;
 using OpenVisionLab.ThreeD.Viewer.Hosting;
+using OpenVisionLab.ThreeD.Viewer.Models;
+using OpenVisionLab.ThreeD.Viewer.Rendering;
 using OpenVisionLab.ThreeD.Viewer.ViewModels;
 
 namespace OpenVisionLab.ThreeD.Verification.Viewer;
@@ -527,8 +537,17 @@ internal static class ViewerControlLifetimeVerification
                         "post-dispose Preview/Publish is rejected",
                         !control.PublishCurrentPreviewResult(),
                         "published=False");
-                    VerifyActiveRenderLifetime(Path.GetDirectoryName(Path.GetFullPath(reportPath))!, Check);
-                    VerifySourceAutoFitLayout(Path.GetDirectoryName(Path.GetFullPath(reportPath))!, Check);
+                    // The DIB timer verifier opts this process into software rendering irreversibly.
+                    var fbo = Environment.GetEnvironmentVariable("OPENVISIONLAB_3D_LIFETIME_FBO") == "1";
+                    var root = Path.GetDirectoryName(Path.GetFullPath(reportPath))!;
+                    if (!fbo) VerifyActiveRenderLifetime(root, Check);
+                    if (Environment.GetEnvironmentVariable("OPENVISIONLAB_3D_LIFETIME_CYCLES") is { } count)
+                    {
+                        if (!int.TryParse(count, out var cycles) || cycles < 2) throw new ArgumentException("Expected at least two lifetime cycles.");
+                        VerifyInspectionCycles(reportPath, cycles, fbo, Check);
+                    }
+                    if (fbo) VerifyActiveRenderLifetime(root, Check);
+                    VerifySourceAutoFitLayout(root, Check);
                 }
                 catch (Exception exception)
                 {
@@ -554,6 +573,182 @@ internal static class ViewerControlLifetimeVerification
     }
 
 
+    [DllImport("user32.dll")]
+    private static extern uint GetGuiResources(IntPtr process, uint flags);
+
+    // No desktop Window. Peak and post-collection process readings are observations, not limits.
+    private static void VerifyInspectionCycles(string reportPath, int cycles, bool fbo, Action<string, bool, string> check)
+    {
+        var root = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reportPath))!, $"cycles-{Guid.NewGuid():N}")).FullName;
+        var inputs = new[] { Path.Combine(root, "a.C3D"), Path.Combine(root, "b.C3D") };
+        var side = fbo ? 256 : 4;
+        var hashes = new string[inputs.Length];
+        for (var i = 0; i < inputs.Length; i++)
+        {
+            var heights = Enumerable.Range(0, side * side).Select(cell => 10d + i + (cell < 2 * side ? 0 : 5)).ToArray();
+            var snapshot = C3DHeightFieldSnapshot.CreateForVerification("source.c3d.height-map", side, side, heights);
+            snapshot.SaveC3D(inputs[i]);
+            hashes[i] = snapshot.ContentSha256;
+        }
+
+        var recipe = Path.Combine(root, "thickness.ov3d-recipe.json");
+        ToolRecipeDocumentStore.SaveNew(recipe, ToolRecipeOrderedRunVerification.CreateThicknessDocument(inputs[0], 4.5, 5.5));
+        var recipeHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(recipe)));
+        var runs = Directory.CreateDirectory(Path.Combine(root, "runs")).FullName;
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var viewers = new List<WeakReference>();
+        var grids = new Dictionary<string, WeakReference<C3DHeightGrid>>();
+        using var process = Process.GetCurrentProcess();
+        var csv = Path.Combine(root, "cycles.csv");
+        using var table = new StreamWriter(csv) { AutoFlush = true };
+        table.WriteLine("pid,stage,cycle,handles,privateBytes,managedBytes,viewerRefsAlive,records,workMs,retryMs,draws,cancelled,managedReleased,contextReleased,glRetirementUnavailable,gridReuses,exclusiveFiles,utc,gdiObjects,userObjects,workingSetBytes,openMs,loadMs,drawMs,inspectMs,writeMs,cancelMs,disposeMs,cancelExclusive,provider,gpuUploads,gpuDraws,gpuLastUploadBytes,gpuReleases,gpuReleaseFailures,gpuFallbacks");
+        void Measure(string stage, int cycle, double work = 0, InspectionCycle? sample = null, int files = 0)
+        {
+            process.Refresh();
+            var gpu = sample?.Gpu;
+            table.WriteLine(FormattableString.Invariant(
+                $"{process.Id},{stage},{cycle},{process.HandleCount},{process.PrivateMemorySize64},{GC.GetTotalMemory(false)},{viewers.Count(v => v.IsAlive)},{ids.Count},{work:F3},{sample?.RetryMs:F3},{sample?.Draws},{sample?.Cancelled},{sample?.ManagedReleased},{sample?.ContextReleased},{sample?.RetirementUnavailable},{sample?.GridReuses},{files},{DateTime.UtcNow:O},{GetGuiResources(process.Handle, 0)},{GetGuiResources(process.Handle, 1)},{process.WorkingSet64},{sample?.OpenMs:F3},{sample?.LoadMs:F3},{sample?.DrawMs:F3},{sample?.InspectMs:F3},{sample?.WriteMs:F3},{sample?.CancelMs:F3},{sample?.DisposeMs:F3},{sample?.CancelExclusive},{sample?.Provider},{gpu?.UploadCount},{gpu?.DrawCount},{gpu?.UploadedBytes},{gpu?.ReleaseCount},{gpu?.ReleaseFailureCount},{gpu?.FallbackCount}"));
+        }
+
+        void AfterCollection(string stage, int cycle)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            PumpRenderDispatcher();
+            GC.Collect();
+            Measure(stage, cycle);
+        }
+
+        AfterCollection("start", 0);
+        for (var cycle = 1; cycle <= cycles; cycle++)
+        {
+            var watch = Stopwatch.StartNew();
+            var result = RunInspectionCycle(inputs, recipe, runs, viewers, grids, fbo);
+            watch.Stop();
+            PumpRenderDispatcher();
+            var exclusive = 0;
+            foreach (var path in inputs.Append(recipe).Concat(result.Paths))
+            {
+                using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
+                exclusive++;
+            }
+            var recorded = result.Paths.Where(path => Path.GetFileName(path) == "run-record.json")
+                .Select(InspectionRunRecordJson.Read).ToArray();
+            var confirmed = recorded.Length == 2 && recorded.Select(record => record.Source.Path).SequenceEqual(inputs)
+                && recorded.Select(record => record.Source.Sha256).SequenceEqual(hashes)
+                && recorded.All(record => record.Recipe.Sha256 == recipeHash && record.WorkflowKind == RunRecordWorkflowKind.Inspection
+                    && record.Status == ResultStatus.Pass && ids.Add(record.RunId));
+            Measure("closed", cycle, watch.Elapsed.TotalMilliseconds, result, exclusive);
+            var gpu = result.Gpu;
+            var rendered = !fbo || (gpu.UploadCount >= 2 && gpu.DrawCount >= 3 && gpu.UploadedBytes > 0
+                && gpu.ReleaseFailureCount == 0 && gpu.FallbackCount == 0 && gpu.ReleaseCount == gpu.UploadCount - 1);
+            check($"inspection cycle {cycle}", confirmed && ids.Count == cycle * 2 && result.Cancelled
+                && result.ManagedReleased && result.ContextReleased && result.RetirementUnavailable == 1 && result.Draws >= 3
+                && rendered && result.CancelExclusive && exclusive == 7 && (System.Windows.Application.Current?.Windows.Count ?? 0) == 0,
+                $"calls=3|draws={result.Draws}|cancelled={result.Cancelled}|managedReleased={result.ManagedReleased}|contextReleased={result.ContextReleased}|retirementUnavailable={result.RetirementUnavailable}|cacheReuses={result.GridReuses}|files={exclusive}|records={ids.Count}|provider={result.Provider}|renderer={result.Renderer}|uploads={gpu.UploadCount}|gpuDraws={gpu.DrawCount}|release={gpu.ReleaseCount}|failure={gpu.LastFailure}");
+            if (cycle == 1) AfterCollection("post-warmup", cycle);
+            else if (cycle % 25 == 0 && cycle < cycles) AfterCollection("checkpoint", cycle);
+        }
+        AfterCollection("end", cycles);
+        check("closed inspection viewers are collectible", viewers.All(v => !v.IsAlive), $"alive={viewers.Count(v => v.IsAlive)}");
+        var persisted = Directory.EnumerateFiles(runs, "run-record.json", SearchOption.AllDirectories).Count();
+        check("repeated inspection records have no gaps or duplicates", persisted == 2 * cycles && ids.Count == persisted
+            && Directory.EnumerateFiles(runs, "ordered-run.txt", SearchOption.AllDirectories).Count() == persisted,
+            $"records={persisted}|unique={ids.Count}|cycles={cycles}|table={csv}|side={side}|fbo={fbo}|no desktop window");
+    }
+
+    private sealed record InspectionCycle(string[] Paths, double RetryMs, int Draws, bool Cancelled, bool ManagedReleased,
+        bool ContextReleased, int RetirementUnavailable, int GridReuses, string Provider, string Renderer, C3DGpuTelemetry Gpu,
+        double OpenMs, double LoadMs, double DrawMs, double InspectMs, double WriteMs, double CancelMs, double DisposeMs, bool CancelExclusive);
+
+    private static InspectionCycle RunInspectionCycle(string[] inputs, string recipe, string runs, List<WeakReference> viewers,
+        Dictionary<string, WeakReference<C3DHeightGrid>> grids, bool fbo)
+    {
+        var phase = Stopwatch.StartNew();
+        var document = ToolRecipeDocumentStore.Load(recipe);
+        using var viewer = new OpenVisionThreeDViewerControl(loadDefaultSamples: false) { SidePanelsVisible = false };
+        viewers.Add(new WeakReference(viewer));
+        T ViewerField<T>(string name) => (T)typeof(OpenVisionThreeDViewerControl)
+            .GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(viewer)!;
+        var gridReuses = 0;
+        var viewport = (SharpGL.WPF.OpenGLControl)viewer.FindName("Viewport");
+        viewport.ApplyTemplate();
+        viewer.Measure(new System.Windows.Size(480, 320));
+        viewer.Arrange(new System.Windows.Rect(0, 0, 480, 320));
+        viewer.UpdateLayout();
+        var provider = viewport.OpenGL.RenderContextProvider;
+        if (provider is null || provider.RenderContextHandle == IntPtr.Zero || !(fbo
+                ? provider is SharpGL.RenderContextProviders.FBORenderContextProvider
+                : provider is SharpGL.RenderContextProviders.DIBSectionRenderContextProvider))
+            throw new InvalidOperationException($"No live requested OpenGL context. Provider={provider?.GetType().Name}.");
+        var openMs = phase.Elapsed.TotalMilliseconds;
+        double loadMs = 0, drawMs = 0, inspectMs = 0, writeMs = 0;
+        var draws = 0;
+        viewport.OpenGLDraw += (_, _) => draws++;
+        var paths = new List<string>();
+        using var stop = new CancellationTokenSource();
+        var attempts = 0;
+        System.Windows.Input.ICommand? stopCommand = null;
+        using var queue = new InspectionQueueWorkspaceViewModel(() => document, () => recipe, _ => (true, "ready"),
+            (_, _) => (true, "compatible"), Run, stop.Cancel, (_, english) => english);
+        stopCommand = queue.StopCommand;
+        Task<InspectionQueueRunOutcome> Run(ToolRecipeDocument saved, string recipePath, string input)
+        {
+            attempts++;
+            phase.Restart();
+            if (!viewer.LoadC3DSource(input) || viewer.CurrentC3DSourcePath != input || !viewer.LinkedView.C3DSampleVisible)
+                throw new InvalidOperationException($"Cannot display {input}.");
+            loadMs += phase.Elapsed.TotalMilliseconds;
+            var grid = ViewerField<C3DHeightGrid>("c3dSample");
+            if (grids.TryGetValue(input, out var previous) && previous.TryGetTarget(out var target) && ReferenceEquals(grid, target))
+                gridReuses++;
+            grids[input] = new WeakReference<C3DHeightGrid>(grid);
+            var before = draws;
+            phase.Restart();
+            viewport.DoRender();
+            drawMs += phase.Elapsed.TotalMilliseconds;
+            if (draws == before) throw new InvalidOperationException("The loaded C3D produced no draw.");
+            // Stop after the second input is visible, at the graph entry cancellation checkpoint.
+            phase.Restart();
+            if (attempts == 2) stopCommand!.Execute(null);
+            var execution = ToolRecipeOrderedGraphExecution.Execute(saved, input, cancellationToken: attempts == 2 ? stop.Token : default);
+            inspectMs += phase.Elapsed.TotalMilliseconds;
+            phase.Restart();
+            var artifact = ShellOrderedRunRecordWriter.Write(recipePath, saved, input, execution, runs);
+            writeMs += phase.Elapsed.TotalMilliseconds;
+            paths.Add(artifact.JsonPath);
+            paths.Add(artifact.ReportPath);
+            return Task.FromResult(new InspectionQueueRunOutcome(false, artifact.Record, artifact.JsonPath, artifact.Record.Message));
+        }
+
+        queue.AddSources(inputs);
+        queue.RunAllCommand.Execute(null);
+        var cancelMs = phase.Elapsed.TotalMilliseconds;
+        var first = queue.Samples[0].Record;
+        var cancelled = stop.IsCancellationRequested && !queue.IsRunning && queue.Samples[1].State == InspectionQueueItemState.Cancelled
+            && first is not null && paths.Count == 2 && queue.RunRemainingCommand.CanExecute(null);
+        // Probe the cancelled input before retrying, while the displayed source is still retained.
+        bool cancelExclusive;
+        using (var probe = File.Open(inputs[1], FileMode.Open, FileAccess.Read, FileShare.None)) cancelExclusive = probe.Length > 0;
+        var retry = Stopwatch.StartNew();
+        queue.RunRemainingCommand.Execute(null);
+        retry.Stop();
+        if (attempts != 3 || queue.IsRunning || queue.PassCount != 2 || !ReferenceEquals(first, queue.Samples[0].Record))
+            throw new InvalidDataException($"Unexpected queue result: {attempts} attempts, {queue.PassCount} passed. {string.Join(" / ", queue.Samples.Select(item => item.Message))}");
+        var renderer = ViewerField<string>("openGLRenderer");
+        var gpu = ViewerField<C3DGpuTelemetry>("c3dGpuTelemetry");
+        phase.Restart();
+        viewer.Dispose();
+        var disposeMs = phase.Elapsed.TotalMilliseconds;
+        // No Window: IsLoaded stays false. The final buffer set is left to the provider's context teardown.
+        var lifetime = ViewerField<OpenVisionLab.ThreeD.Viewer.Rendering.SharpGlRenderContextLifetime>("renderContextLifetime");
+        var released = viewer.IsDisposed && !viewer.HasManagedDataReferences;
+        var contextReleased = lifetime.DisposeSucceeded && lifetime.DisposeFailures == 0 && lifetime.DisposeAttempts == 1;
+        return new InspectionCycle(paths.ToArray(), retry.Elapsed.TotalMilliseconds, draws, cancelled, released, contextReleased,
+            viewer.OpenGLResourceRetirementContextUnavailableCount, gridReuses, provider.GetType().Name, renderer, gpu,
+            openMs, loadMs, drawMs, inspectMs, writeMs, cancelMs, disposeMs, cancelExclusive);
+    }
+
     private static void VerifySourceAutoFitLayout(string root, Action<string, bool, string> check)
     {
         Directory.CreateDirectory(root);
@@ -578,15 +773,15 @@ internal static class ViewerControlLifetimeVerification
         }
         double ExpectedDistance()
         {
-            var state = control.CaptureCameraState();
-            return OpenVisionLab.ThreeD.Viewer.Rendering.CameraMath.FitPositions(positions, state.YawDegrees, state.PitchDegrees,
-                OpenVisionLab.ThreeD.Viewer.Rendering.CameraMath.DefaultFieldOfViewDegrees, viewport.ActualWidth / viewport.ActualHeight).Distance;
+            return CameraMath.FitOrthographicPositions(positions, -45, 35.264, viewport.ActualWidth / viewport.ActualHeight).Distance;
         }
         void CheckFit(string name)
         {
-            var actual = control.CaptureCameraState().Distance;
-            var expected = ExpectedDistance();
-            check(name, Math.Abs(actual - expected) < 0.00001, $"actual={actual:R};expected={expected:R};viewport={viewport.ActualWidth}x{viewport.ActualHeight};Windows=0");
+            var actual = control.CaptureCameraState();
+            var expected = CameraMath.FitOrthographicPositions(positions, -45, 35.264, viewport.ActualWidth / viewport.ActualHeight);
+            check(name, actual is { ProjectionMode: ViewerProjectionMode.Orthographic, YawDegrees: -45, PitchDegrees: 35.264 }
+                && Math.Abs(actual.OrthographicHeight - expected.Height) < 0.00001 && Math.Abs(actual.Distance - expected.Distance) < 0.00001,
+                $"actual={actual};expected={expected};viewport={viewport.ActualWidth}x{viewport.ActualHeight};Windows=0");
         }
         Arrange(950, 340);
         sourceHost.Visibility = System.Windows.Visibility.Collapsed;
@@ -678,11 +873,13 @@ internal static class ViewerControlLifetimeVerification
         PumpRenderDispatcher();
         check("ordinary resize after source completion preserves camera", control.CaptureCameraState() == settled, "no global resize refit");
         control.ShowC3DWorkbenchResult(path, "camera override");
-        var edited = control.CaptureCameraState() with { Distance = 37, TargetX = 1.25 };
+        var edited = control.CaptureCameraState() with { OrthographicHeight = 2.5, TargetX = 1.25 };
         check("user camera mutation accepted", control.TryApplyCameraState(edited), "public camera API");
         Arrange(950, 340);
         PumpRenderDispatcher();
         check("pending source fit preserves user camera mutation", control.CaptureCameraState() == edited, $"camera={control.CaptureCameraState()}");
+        check("U09 same-source redisplay preserves restored zoom and pan", control.ShowC3DWorkbenchResult(path, "restored")
+            && control.CaptureCameraState() == edited && !HasPendingLayout(control), $"camera={control.CaptureCameraState()}");
         control.ShowC3DWorkbenchResult(path, "unchanged aspect");
         var unchanged = control.CaptureCameraState();
         PumpRenderDispatcher();
@@ -800,14 +997,31 @@ internal static class ViewerControlLifetimeVerification
             shellSurface.UpdateLayout();
             PumpRenderDispatcher();
             var state = detachedViewer.CaptureCameraState();
-            var expected = OpenVisionLab.ThreeD.Viewer.Rendering.CameraMath.FitPositions(grid.Points.Select(point => point.Position).ToArray(), state.YawDegrees, state.PitchDegrees,
-                OpenVisionLab.ThreeD.Viewer.Rendering.CameraMath.DefaultFieldOfViewDegrees, detachedViewport.ActualWidth / detachedViewport.ActualHeight).Distance;
+            var expected = CameraMath.FitOrthographicPositions(positions, -45, 35.264,
+                detachedViewport.ActualWidth / detachedViewport.ActualHeight).Distance;
             check("Shell reopened 3D has a distinct positive comparison viewport", detachedViewport.ActualWidth > 0 && detachedViewport.ActualHeight > 0
                 && Math.Abs(detachedCamera.Distance - expected) > 1, $"before={detachedCamera.Distance:R};expected={expected:R};viewport={detachedViewport.ActualWidth}x{detachedViewport.ActualHeight}");
             check("disconnected source fits actual Shell Section-to-3D comparison viewport", Math.Abs(state.Distance - expected) < 0.00001
                 && workbench.MainViewerPane.IsThreeD && ((System.Windows.FrameworkElement)shellSurface.FindName("MainThreeDSurface")).Visibility == System.Windows.Visibility.Visible
                 && detachedViewer.CurrentC3DSourcePath == path && workbench.RunLog.Count == logs && !workbench.IsValidationSetRunning,
                 $"actual={state.Distance:R};expected={expected:R};viewport={detachedViewport.ActualWidth}x{detachedViewport.ActualHeight};kind={workbench.MainViewerPane.Kind};layout={workbench.EffectiveViewerLayout};Windows0;no execution");
+            using var teaching = new OpenVisionLab.ThreeD.Shell.Coordination.WorkbenchViewerTeachingCoordinator(workbench, detachedViewer, () => { });
+            workbench.SelectedPipelineStep = workbench.PipelineSteps.Single();
+            teaching.SyncAppliedSelections();
+            var adjusted = state with { OrthographicHeight = state.OrthographicHeight / 2, TargetX = 0.25 };
+            detachedViewer.TryApplyCameraState(adjusted);
+            workbench.CapturePlaneFlatnessReferenceRoiCommand.Execute(null);
+            check("U09 grid teaching temporarily uses Top", detachedViewer.TeachingCaptureSnapshot.IsActive
+                && detachedViewer.HostState.Inspection.IsTopOrthographicView, detachedViewer.CaptureCameraState().ToString());
+            workbench.CancelTeachingSelectionCaptureCommand.Execute(null);
+            check("U09 Cancel restores the exact zoomed ISO camera", !detachedViewer.TeachingCaptureSnapshot.IsActive
+                && detachedViewer.CaptureCameraState() == adjusted && !workbench.IsDirty, detachedViewer.CaptureCameraState().ToString());
+            workbench.CapturePlaneFlatnessReferenceRoiCommand.Execute(null);
+            var canApply = workbench.ApplyTeachingSelectionCaptureCommand.CanExecute(null);
+            workbench.ApplyTeachingSelectionCaptureCommand.Execute(null);
+            check("U09 Apply restores the same camera without execution", canApply && !detachedViewer.TeachingCaptureSnapshot.IsActive
+                && detachedViewer.CaptureCameraState() == adjusted && workbench.CurrentMeasurementOutput is null
+                && detachedViewer.HostState.Inspection.PublishedResultCount == 0, detachedViewer.CaptureCameraState().ToString());
         }
         using var shutdownControl = new OpenVisionThreeDViewerControl(loadDefaultSamples: false) { SidePanelsVisible = false, Visibility = System.Windows.Visibility.Collapsed };
         shutdownControl.LoadC3DSource(path);

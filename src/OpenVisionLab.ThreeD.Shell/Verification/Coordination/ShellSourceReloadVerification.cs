@@ -136,6 +136,7 @@ internal static class ShellSourceReloadVerification
                 Thread.CurrentThread.GetApartmentState().ToString());
 
             Directory.CreateDirectory(fixtureRoot);
+            VerifySameMetadataReload(reportDirectory, Check);
             var sourcePath = Path.Combine(fixtureRoot, "same-path.c3d");
             var original = CreateSource([1, 2, 3, 4, 5, 6, 7, 8, 9]);
             original.SaveC3D(sourcePath);
@@ -317,6 +318,109 @@ internal static class ShellSourceReloadVerification
         File.WriteAllLines(fullReportPath, lines);
         summary = $"ShellSourceReload|pass={succeeded}|checks={passed}/{total}|report={fullReportPath}";
         return succeeded;
+    }
+
+    private static void VerifySameMetadataReload(string reportDirectory, Action<string, bool, string> check)
+    {
+        var root = Directory.CreateDirectory(Path.Combine(reportDirectory, $"identity-{Guid.NewGuid():N}")).FullName;
+        var path = Path.Combine(root, "active.C3D");
+        var recipePath = Path.Combine(root, "source.ov3d-recipe.json");
+        var a = Path.Combine(root, "A.C3D");
+        var b = Path.Combine(root, "B.C3D");
+        CreateSource([1, 2, 3, 4, 5, 6, 7, 8, 9]).SaveC3D(a);
+        CreateSource([101, 102, 103, 104, 105, 106, 107, 108, 109]).SaveC3D(b);
+        File.Copy(a, path);
+        var stamp = File.GetLastWriteTimeUtc(path);
+        var length = new FileInfo(path).Length;
+        var binding = ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(path);
+        var source = new ToolRecipeSource("source.c3d.height-map", "active", "C3D", "raw-height", "frame.c3d-grid-index",
+            path, length, binding.ContentSha256, 3, 3);
+        var reference = new ToolRecipeSelection("reference", "Reference", ToolRecipeSelectionKinds.GridRectangle,
+            source.Id, source.FrameId, binding, new(0, 0, 1, 3), null, null);
+        var measurement = reference with { Id = "measurement", Name = "Measurement", GridRectangle = new(2, 0, 1, 3) };
+        var step = new ToolRecipeStep("step.thickness", "thickness", "Thickness", 3, [source.Id, reference.Id, measurement.Id], "result.thickness",
+            [new("MinimumThickness", "5"), new("MaximumThickness", "7"), new("MinimumValidSampleCount", "1")]);
+        ToolRecipeDocumentStore.Save(recipePath, new(ToolRecipeDocument.CurrentSchemaVersion, "Cache identity", source, [], [step], [reference, measurement]));
+        using var viewer = new OpenVisionThreeDViewerControl(loadDefaultSamples: false);
+        using var model = new ShellMainWindowViewModel(recentRecipesPath: Path.Combine(root, "recent.json"),
+            recentRunRecordsPath: Path.Combine(root, "recent-runs.json"), integrationSettingsPath: Path.Combine(root, "integration.json"));
+        using var loader = new ShellWorkbenchSourceLoadCoordinator(
+            new ShellSourceFileDialogService(() => throw new InvalidOperationException("No dialog expected.")), viewer, model,
+            new ShellWorkbenchSourceLoadCallbacks { ShowLoadSourceFailure = message => throw new InvalidOperationException(message) });
+        var workbench = model.Workbench;
+        if (!workbench.TryOpenTeachingRecipe(recipePath, out var message)) throw new InvalidOperationException(message);
+        using var directQuality = new SourceQualityWorkspaceViewModel(ThreeDLocalization.Shared);
+        foreach (var (file, center, currentRois) in new[] { (a, 5d, 2), (b, 105d, 0), (a, 5d, 2) })
+        {
+            File.Copy(file, path, overwrite: true);
+            File.SetLastWriteTimeUtc(path, stamp);
+            var expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
+            Await(WaitForQuality(directQuality.EnsureSourceAsync(path, source.Id, source.Unit, source.FrameId)));
+            check($"T-R04 public quality without an admitted SHA observes {Path.GetFileName(file)}",
+                directQuality.Report?.Source.ContentSha256 == expected && directQuality.Report.Height.Mean == center,
+                $"expected={expected};quality={directQuality.SourceSha256};mean={directQuality.Report?.Height.Mean}");
+            var loaded = Await(loader.LoadWorkbenchC3DSourceAsync(path));
+            viewer.TryGetCurrentC3DSourceBinding(path, out var current);
+            Await(WaitForProjection());
+            var quality = workbench.SourceQuality.Report;
+            var image = workbench.HeightImageViewer.Frame;
+            check($"T-R04 {Path.GetFileName(file)} same path, length and write time bind the Viewer, quality and height image to current bytes",
+                loaded && new FileInfo(path).Length == length && File.GetLastWriteTimeUtc(path) == stamp
+                && current?.ContentSha256 == expected && workbench.SourceSession.SourceBinding?.ContentSha256 == expected
+                && quality?.Source.ContentSha256 == expected && quality.Source.Path == path && quality.Height.Mean == center
+                && image?.SourceContentSha256 == expected && image.DisplayValues.Span[4] == center
+                && workbench.GetCurrentAppliedTeachingSelections().Count == currentRois && workbench.Selections.Count == 2
+                && !workbench.HasOrderedRunResult && !workbench.HasCurrentMeasurementPreview && workbench.ExecutionLog.Count == 0,
+                $"path={path};length={length};ticks={stamp.Ticks};disk={expected};viewer={current?.ContentSha256};quality={quality?.Source.ContentSha256};mean={quality?.Height.Mean};image={image?.SourceContentSha256};roi={workbench.GetCurrentAppliedTeachingSelections().Count}");
+        }
+
+        var evidence = HeightMeasurementEvidence.DeclaredUnit("Fixture");
+        Await(WaitForQuality(directQuality.EnsureSourceAsync(path, source.Id, "mm", "frame", evidence)));
+        Await(WaitForQuality(directQuality.EnsureSourceAsync(path, source.Id, "MM", "FRAME", evidence)));
+        check("T-R04 public quality preserves unit and frame case", directQuality.Report?.Coordinates is { Unit: "MM", FrameId: "FRAME" },
+            directQuality.CoordinateSummary);
+        using var shared = new ToolWorkbenchSourceSession();
+        shared.SetSourceBinding(binding);
+        C3DHeightFieldSnapshot Read(string unit, string frame) =>
+            Await(shared.GetOrLoadDecodedSourceAsync(path, source.Id, unit, frame, CancellationToken.None));
+        var initial = Read("mm", "frame");
+        var reused = Read("mm", "frame");
+        var newUnit = Read("MM", "frame");
+        var newFrame = Read("MM", "FRAME");
+        var firstPair = Read("unit|one", "two");
+        var secondPair = Read("unit", "one|two");
+        check("T-R04 shared snapshot reuses only matching unit and frame fields",
+            ReferenceEquals(initial, reused) && newUnit.Unit == "MM" && newFrame.FrameId == "FRAME"
+            && firstPair.Unit == "unit|one" && secondPair.Unit == "unit" && secondPair.FrameId == "one|two",
+            $"reused={ReferenceEquals(initial, reused)};unit={newUnit.Unit};frame={newFrame.FrameId};pair={secondPair.Unit}/{secondPair.FrameId}");
+        Task BoundQuality(string unit, string frame, HeightMeasurementEvidence proof, string hash) =>
+            directQuality.EnsureSourceAsync(path, source.Id, unit, frame,
+                token => shared.GetOrLoadDecodedSourceAsync(path, source.Id, unit, frame, token), proof, sourceSha256: hash);
+        Await(WaitForQuality(BoundQuality("mm", "frame", evidence, binding.ContentSha256)));
+        var currentReport = directQuality.Report;
+        Await(WaitForQuality(BoundQuality("mm", "frame", evidence, binding.ContentSha256.ToLowerInvariant())));
+        check("T-R04 a confirmed unchanged SHA reuses the report independent of hash case",
+            currentReport is not null && ReferenceEquals(currentReport, directQuality.Report), directQuality.SourceSha256);
+        var revised = HeightMeasurementEvidence.DeclaredUnit("FIXTURE");
+        Await(WaitForQuality(BoundQuality("mm", "frame", revised, binding.ContentSha256)));
+        check("T-R04 evidence text case changes invalidate the admitted report",
+            directQuality.Report?.EffectiveMeasurementEvidence == revised, directQuality.MeasurementEvidenceSummary);
+        Await(WaitForQuality(BoundQuality("MM", "FRAME", revised, binding.ContentSha256)));
+        check("T-R04 a confirmed SHA cannot substitute for exact unit and frame",
+            directQuality.Report?.Coordinates is { Unit: "MM", FrameId: "FRAME" }, directQuality.CoordinateSummary);
+
+        static async Task<bool> WaitForQuality(Task task)
+        {
+            await task;
+            return true;
+        }
+
+        async Task<bool> WaitForProjection()
+        {
+            await workbench.EnsureHeightImageSourceAsync();
+            while (workbench.SourceQuality.IsLoading) await Task.Delay(10);
+            return true;
+        }
     }
 
     private static C3DHeightFieldSnapshot CreateSource(IReadOnlyList<double> values) =>

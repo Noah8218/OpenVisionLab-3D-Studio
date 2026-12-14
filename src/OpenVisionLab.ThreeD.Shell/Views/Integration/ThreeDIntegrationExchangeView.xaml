@@ -81,7 +81,7 @@
                             <StackPanel Margin="0,8,0,0">
                                 <TextBlock Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
                                            TextWrapping="Wrap"
-                                           Text="{views:ThreeDText Key=ThreeD.Exchange.TcpSetupHint, Korean='공유 키는 세션 메모리 또는 환경 변수에만 보관됩니다.', English='The shared key is kept only in session memory or an environment variable.'}" />
+                                           Text="{views:ThreeDText Key=ThreeD.Exchange.TcpSetupHint, Korean='공유 키 보관 위치 · 세션 메모리 또는 환경 변수', English='Shared key stored only in session memory or an environment variable'}" />
                                 <Grid Margin="0,9,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="132" />

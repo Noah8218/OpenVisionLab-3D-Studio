@@ -11,7 +11,8 @@ internal sealed record RunArtifactOptions(
     string? JsonPath,
     string? HtmlPath,
     string? CsvPath,
-    string? ViewerScreenshotPath)
+    string? ViewerScreenshotPath,
+    string? SectionEvidencePath = null)
 {
     public bool Requested => JsonPath is not null || HtmlPath is not null || CsvPath is not null;
 }
@@ -144,7 +145,8 @@ internal static class RunRecordWriter
         string sourcePath,
         ToolRecipeOrderedGraphExecutionResult execution,
         string runnerReportPath,
-        string? viewerContractPath)
+        string? viewerContractPath,
+        string? loadedRecipeSha256 = null)
     {
         if (!options.Requested) return;
 
@@ -155,6 +157,33 @@ internal static class RunRecordWriter
             viewerContractPath is null ? "NotCompared" : "Matched",
             CreateArtifacts(options, runnerReportPath, viewerContractPath),
             CreateExecutionEnvironment(recipePath));
+
+        if (options.SectionEvidencePath is { } path)
+        {
+            if (options.JsonPath is null || record.Recipe.Sha256 != loadedRecipeSha256
+                || record.Source.Sha256 != execution.SourceContentSha256)
+            {
+                throw new InvalidDataException("Section evidence requires the inspected recipe, source and a Run Record.");
+            }
+
+            var sections = new List<InspectionSection>();
+            var remaining = InspectionSectionEvidence.MaximumSamples;
+            foreach (var step in execution.Steps)
+            {
+                if (step.RuntimeOutput is ToolRecipeHeightMeasurementOutput { Section: { } section } output)
+                {
+                    if (section.SampleCount > remaining)
+                        throw new InvalidDataException("Too many section samples for evidence export.");
+                    remaining -= section.SampleCount;
+                    sections.Add(new InspectionSection(
+                        step.Order - 1, step.StepId, output.InputEntityId, section.InputContentSha256,
+                        output.SelectionId, output.ContentSha256, section.Rectangle, output.Unit, output.FrameId,
+                        section.Samples.Select(s => new InspectionSectionPoint(s.Column, s.U, s.Height)).ToArray()));
+                }
+            }
+
+            InspectionSectionEvidence.Write(path, record, document, sections.ToArray());
+        }
 
         WriteOutputs(options, record);
     }

@@ -17,10 +17,18 @@ public static class OrderedRunRecordFactory
         ArgumentNullException.ThrowIfNull(identity);
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(execution);
+        if (identity.ConflictsWithExecutionSource(execution.SourceContentSha256))
+            throw new InvalidDataException("The Run Record input SHA-256 differs from the executed input.");
 
         var steps = ToolRecipeOrderedGraphRunRecordProjection.Create(
             document,
             execution);
+        var measurementEvidence = HeightMeasurementEvidence.Normalize(document.Source.MeasurementEvidence);
+        var calibrated = measurementEvidence.State == HeightMeasurementEvidenceState.CalibratedPhysical;
+        if (calibrated)
+        {
+            measurementEvidence = execution.SourceQuality?.EffectiveMeasurementEvidence ?? HeightMeasurementEvidence.Unavailable();
+        }
         var source = new InspectionRunSource(
             document.Source.Id,
             identity.SourcePath,
@@ -29,9 +37,8 @@ public static class OrderedRunRecordFactory
             document.Source.Unit)
         {
             FrameId = document.Source.FrameId,
-            SensorId = document.Source.SensorId,
-            MeasurementEvidence = HeightMeasurementEvidence.Normalize(
-                document.Source.MeasurementEvidence)
+            SensorId = calibrated ? measurementEvidence.SensorId : document.Source.SensorId,
+            MeasurementEvidence = measurementEvidence
         };
         return new InspectionRunRecord(
             InspectionRunRecord.CurrentSchemaVersion,

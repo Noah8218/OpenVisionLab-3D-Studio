@@ -228,7 +228,7 @@ public static class PhysicalEdgeGapFlushRule
         || string.Equals(input.FirstEdge.OutputEntityId, input.SecondEdge.OutputEntityId, StringComparison.OrdinalIgnoreCase)
         || string.Equals(input.FirstEdge.ContentSha256, input.SecondEdge.ContentSha256, StringComparison.OrdinalIgnoreCase);
 
-    private static Dictionary<int, double> GetInlierSurfacePoints(
+    internal static Dictionary<int, double> GetInlierSurfacePoints(
         C3DLineFeature line,
         C3DHeightDifferenceEdgePointSet edge,
         C3DPhysicalEdgeSurfaceSide side)

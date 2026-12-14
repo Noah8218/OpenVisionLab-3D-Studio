@@ -191,7 +191,7 @@ internal sealed class WorkbenchViewerDisplayCoordinator : IDisposable
         {
             shell.ClearCurrentRunEvidenceForRecipeContext();
             displayedEvidenceSamplePath = null;
-            viewer.ClearC3DTeachingSource(workbench.Localization.Resolve("ThreeD.Inspection.NoInput", "검사할 파일을 선택하세요.", "Select an inspection file."));
+            viewer.ClearC3DTeachingSource(workbench.Localization.Resolve("ThreeD.Inspection.NoInput", "검사 파일 미선택", "No inspection file selected"));
             workbench.HeightImageViewer.ClearSource();
             RefreshViewerSourceState();
             return;
@@ -221,7 +221,7 @@ internal sealed class WorkbenchViewerDisplayCoordinator : IDisposable
                     if (!string.Equals(record.Source.Sha256, map.RootSourceSha256, StringComparison.OrdinalIgnoreCase)
                         || !string.Equals(identity.ContentSha256, map.ContentSha256, StringComparison.OrdinalIgnoreCase)
                         || identity.GridWidth != map.Width || identity.GridHeight != map.Height)
-                        throw new InvalidDataException(workbench.Localization.Resolve("ThreeD.Inspection.OutputMapChanged", "검사 결과 맵이 기록과 다릅니다. 다시 검사하세요.", "The output map differs from its Run Record. Run the inspection again."));
+                        throw new InvalidDataException(workbench.Localization.Resolve("ThreeD.Inspection.OutputMapChanged", "결과 맵과 기록 불일치 · 재검사 필요", "Result map and record differ. Reinspect."));
                     fullPath = map.Path;
                     label = $"{selected.ToolName} | {sample.FileName}";
                     InheritHeightMapTexture(map.ContentSha256, map.RootSourceSha256, map.Width, map.Height, map.OriginColumn, map.OriginRow);

@@ -127,10 +127,10 @@
         </Border>
 
         <dock:OpenVisionCalibrationDockWorkspaceView
-            ExplorerTitle="{shell:ThreeDText Key=ThreeD.Calibration.ExplorerPane, Korean='교정 탐색기', English='Calibration Explorer'}"
-            WorkspaceTitle="{shell:ThreeDText Key=ThreeD.Calibration.WorkspacePane, Korean='교정 작업공간', English='Calibration Workspace'}"
-            InspectorTitle="{shell:ThreeDText Key=ThreeD.Calibration.InspectorPane, Korean='교정 속성', English='Calibration Inspector'}"
-            EvidenceTitle="{shell:ThreeDText Key=ThreeD.Calibration.EvidencePane, Korean='교정 정보', English='Calibration Evidence'}">
+            ExplorerTitle="{shell:ThreeDText Key=ThreeD.Calibration.ExplorerPane, Korean='Calibration 탐색기', English='Calibration Explorer'}"
+            WorkspaceTitle="{shell:ThreeDText Key=ThreeD.Calibration.WorkspacePane, Korean='Calibration', English='Calibration Workspace'}"
+            InspectorTitle="{shell:ThreeDText Key=ThreeD.Calibration.InspectorPane, Korean='Calibration 속성', English='Calibration Inspector'}"
+            EvidenceTitle="{shell:ThreeDText Key=ThreeD.Calibration.EvidencePane, Korean='Calibration 정보', English='Calibration Evidence'}">
             <dock:OpenVisionCalibrationDockWorkspaceView.ExplorerContent>
                 <Border Background="{DynamicResource ThreeD.PanelBrush}"
                         BorderBrush="{DynamicResource ThreeD.DividerBrush}"
@@ -141,7 +141,7 @@
                                   VerticalScrollBarVisibility="Auto">
                         <StackPanel>
                             <TextBlock Style="{DynamicResource ThreeD.PanelTitleTextStyle}"
-                                       Text="{shell:ThreeDText Key=ThreeD.Calibration.Center, Korean='교정 센터', English='Calibration Center'}" />
+                                       Text="{shell:ThreeDText Key=ThreeD.Calibration.Center, Korean='Calibration', English='Calibration Center'}" />
 
                             <StackPanel Margin="0,10,0,0">
                                 <ui:Button HorizontalAlignment="Stretch"
@@ -219,7 +219,7 @@
                             <Separator Margin="0,12,0,10" />
                             <TextBlock FontWeight="SemiBold"
                                        Foreground="{DynamicResource ThreeD.TextBrush}"
-                                       Text="{shell:ThreeDText Key=ThreeD.Calibration.ActiveProfile, Korean='활성 프로파일', English='Active Profile'}" />
+                                       Text="{shell:ThreeDText Key=ThreeD.Calibration.ActiveProfile, Korean='활성 Profile', English='Active Profile'}" />
                             <TextBlock Margin="0,6,0,0"
                                        Foreground="{DynamicResource ThreeD.WarningBrush}"
                                        FontWeight="SemiBold"
@@ -264,7 +264,7 @@
                                     <RowDefinition Height="*" />
                                 </Grid.RowDefinitions>
                                 <TextBlock Style="{DynamicResource ThreeD.PanelTitleTextStyle}"
-                                       Text="{shell:ThreeDText Key=ThreeD.Calibration.Readiness, Korean='교정 준비 상태', English='Calibration Readiness'}" />
+                                       Text="{shell:ThreeDText Key=ThreeD.Calibration.Readiness, Korean='Calibration 상태', English='Calibration Readiness'}" />
                                 <Grid Grid.Row="1" Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="180" />
@@ -276,13 +276,13 @@
                                         <RowDefinition Height="36" />
                                         <RowDefinition Height="36" />
                                     </Grid.RowDefinitions>
-                            <TextBlock VerticalAlignment="Center" Text="{shell:ThreeDText Key=ThreeD.Calibration.HeightCalibration, Korean='높이 교정', English='Height calibration'}" />
+                            <TextBlock VerticalAlignment="Center" Text="{shell:ThreeDText Key=ThreeD.Calibration.HeightCalibration, Korean='높이 Calibration', English='Height calibration'}" />
                                     <TextBlock Grid.Column="1" VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{Binding HeightCalibrationState}" />
                             <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="{shell:ThreeDText Key=ThreeD.Calibration.SensorAlignment, Korean='센서 정렬', English='Sensor alignment'}" />
                                     <TextBlock Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{Binding AlignmentState}" />
                             <TextBlock Grid.Row="2" VerticalAlignment="Center" Text="{shell:ThreeDText Key=ThreeD.Calibration.Repeatability, Korean='반복성', English='Repeatability'}" />
                                     <TextBlock Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{Binding RepeatabilityOverviewState}" />
-                            <TextBlock Grid.Row="3" VerticalAlignment="Center" Text="{shell:ThreeDText Key=ThreeD.Calibration.ProfileActivation, Korean='프로파일 활성화', English='Profile activation'}" />
+                            <TextBlock Grid.Row="3" VerticalAlignment="Center" Text="{shell:ThreeDText Key=ThreeD.Calibration.ProfileActivation, Korean='Profile 활성화', English='Profile activation'}" />
                                     <TextBlock Grid.Row="3" Grid.Column="1" VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.WarningBrush}" Text="{Binding ProfileActivationState}" />
                                 </Grid>
                             </Grid>
@@ -359,7 +359,7 @@
                                                    VerticalAlignment="Top"
                                                    Foreground="White"
                                                    FontWeight="SemiBold"
-                                               Text="{shell:ThreeDText Key=ThreeD.Calibration.AlignmentResidualMap, Korean='정렬 잔차 맵', English='Alignment residual map'}" />
+                                               Text="{shell:ThreeDText Key=ThreeD.Calibration.AlignmentResidualMap, Korean='정렬 오차 맵', English='Alignment residual map'}" />
                                         <TextBlock HorizontalAlignment="Center"
                                                    VerticalAlignment="Center"
                                                    Foreground="#D6D6D6"
@@ -637,7 +637,7 @@
                             <Grid Margin="10">
                                 <DataGrid Style="{DynamicResource ThreeD.CalibrationDataGridStyle}">
                                     <DataGrid.Columns>
-                                    <DataGridTextColumn Header="{shell:ThreeDText Key=ThreeD.Calibration.Profile, Korean='프로파일', English='Profile'}" Width="*" />
+                                    <DataGridTextColumn Header="{shell:ThreeDText Key=ThreeD.Calibration.Profile, Korean='Profile', English='Profile'}" Width="*" />
                                     <DataGridTextColumn Header="{shell:ThreeDText Key=ThreeD.Calibration.Version, Korean='버전', English='Version'}" Width="90" />
                                     <DataGridTextColumn Header="{shell:ThreeDText Key=ThreeD.Calibration.State, Korean='상태', English='State'}" Width="110" />
                                     <DataGridTextColumn Header="{shell:ThreeDText Key=ThreeD.Calibration.Validated, Korean='검증 시각', English='Validated'}" Width="150" />
@@ -665,7 +665,7 @@
                                   VerticalScrollBarVisibility="Auto">
                         <StackPanel>
                             <TextBlock Style="{DynamicResource ThreeD.PanelTitleTextStyle}"
-                                       Text="{shell:ThreeDText Key=ThreeD.Calibration.Inspector, Korean='교정 속성', English='Calibration Inspector'}" />
+                                       Text="{shell:ThreeDText Key=ThreeD.Calibration.Inspector, Korean='Calibration 속성', English='Calibration Inspector'}" />
                             <Border Margin="0,10,0,2"
                                     Padding="9,7"
                                     Background="{DynamicResource ThreeD.WarningSurfaceBrush}"
@@ -686,7 +686,7 @@
                             <TextBlock Style="{DynamicResource ThreeD.FieldLabelTextStyle}" Text="{shell:ThreeDText Key=ThreeD.Calibration.MeasurementRoi, Korean='측정 / ROI', English='Measurement / ROI'}" />
                             <TextBox IsReadOnly="True" Text="{Binding CalibrationTargetValue, Mode=OneWay}" ToolTip="{Binding CalibrationTargetValue}" />
 
-                            <TextBlock Style="{DynamicResource ThreeD.FieldLabelTextStyle}" Text="{shell:ThreeDText Key=ThreeD.Calibration.UnitFrame, Korean='선언 단위 / 좌표계', English='Declared unit / frame'}" />
+                            <TextBlock Style="{DynamicResource ThreeD.FieldLabelTextStyle}" Text="{shell:ThreeDText Key=ThreeD.Calibration.UnitFrame, Korean='입력 단위 / 좌표계', English='Input unit / frame'}" />
                             <TextBox IsReadOnly="True" Text="{Binding UnitFrameValue, Mode=OneWay}" />
 
                             <Separator Margin="0,12,0,6" />
@@ -700,7 +700,7 @@
                             <TextBlock Style="{DynamicResource ThreeD.FieldLabelTextStyle}" Text="{shell:ThreeDText Key=ThreeD.Calibration.StandardDeviationLimit, Korean='표준편차 한계', English='Standard deviation limit'}" />
                             <TextBox IsReadOnly="True" Text="{Binding StandardDeviationLimitValue, Mode=OneWay}" />
 
-                            <TextBlock Style="{DynamicResource ThreeD.FieldLabelTextStyle}" Text="{shell:ThreeDText Key=ThreeD.Calibration.RangeLimit, Korean='범위 한계', English='Range limit'}" />
+                            <TextBlock Style="{DynamicResource ThreeD.FieldLabelTextStyle}" Text="{shell:ThreeDText Key=ThreeD.Calibration.RangeLimit, Korean='한계값', English='Range limit'}" />
                             <TextBox IsReadOnly="True" Text="{Binding RangeLimitValue, Mode=OneWay}" />
 
                             <Separator Margin="0,12,0,8" />
@@ -791,7 +791,7 @@
                                 <TextBlock HorizontalAlignment="Center"
                                            VerticalAlignment="Center"
                                            Foreground="{DynamicResource ThreeD.MutedTextBrush}"
-                                               Text="{shell:ThreeDText Key=ThreeD.Calibration.NoProfileHistory, Korean='프로파일 이력이 없습니다', English='No profile history'}" />
+                                               Text="{shell:ThreeDText Key=ThreeD.Calibration.NoProfileHistory, Korean='Profile 이력 없음', English='No profile history'}" />
                             </Grid>
                         </TabItem>
                         <TabItem AutomationProperties.Name="{Binding CalibrationTransform, Source={x:Static shell:ThreeDLocalization.Shared}}"

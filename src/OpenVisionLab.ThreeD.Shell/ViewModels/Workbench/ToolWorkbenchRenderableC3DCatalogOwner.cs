@@ -130,12 +130,13 @@ internal sealed class ToolWorkbenchRenderableC3DCatalogOwner
             || !string.Equals(artifact.RootSourceId, source.Id, StringComparison.OrdinalIgnoreCase)
             || !string.Equals(artifact.Unit, source.Unit, StringComparison.Ordinal)
             || !string.Equals(artifact.FrameId, source.FrameId, StringComparison.Ordinal)
-            || !MatchesC3DFile(
-                source.C3DPath,
-                binding.GridWidth,
-                binding.GridHeight,
-                8L + (long)binding.GridWidth * binding.GridHeight * sizeof(float),
-                source.ContentSha256))
+            || (source.ReadLease?.Matches(source.C3DPath, source.ContentSha256, binding.GridWidth, binding.GridHeight) != true
+                && !MatchesC3DFile(
+                    source.C3DPath,
+                    binding.GridWidth,
+                    binding.GridHeight,
+                    8L + (long)binding.GridWidth * binding.GridHeight * sizeof(float),
+                    source.ContentSha256)))
         {
             return null;
         }
@@ -323,7 +324,8 @@ internal sealed record ToolWorkbenchRenderableC3DSourceSnapshot(
     string ContentSha256,
     string Detail,
     bool IsReady,
-    ToolRecipeSelectionSourceBinding? Binding);
+    ToolRecipeSelectionSourceBinding? Binding,
+    C3DSourceReadLease? ReadLease = null);
 
 internal sealed record ToolWorkbenchRenderableC3DPreparationSnapshot(
     string ToolId,

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -60,12 +61,9 @@ internal static class ToolRecipeThresholdCorrectionRunnerExecution
         ArgumentException.ThrowIfNullOrWhiteSpace(recipePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(candidateId);
         var fullRecipePath = Path.GetFullPath(recipePath);
-        var document = ToolRecipeDocumentStore.Load(fullRecipePath);
-        var definition =
-            ToolRecipeValidationSetDefinitionStore.LoadForRecipe(
-                fullRecipePath)
-            ?? throw new InvalidDataException(
-                "The recipe has no Validation Set role manifest.");
+        var document = ToolRecipeDocumentStore.Load(fullRecipePath, out var recipeSha256);
+        var manifestPath = ToolRecipeValidationSetDefinitionStore.GetPathForRecipe(fullRecipePath);
+        var (definition, manifestSha256) = ReadValidationSetIdentity(fullRecipePath, manifestPath);
         if (!string.Equals(
                 definition.RecipeSourceSha256,
                 document.Source.ContentSha256,
@@ -76,22 +74,15 @@ internal static class ToolRecipeThresholdCorrectionRunnerExecution
         }
 
         var developmentInputs = definition.Samples
-            .Where(sample =>
-                sample.Role
-                    is ToolRecipeValidationSampleRole.Good
-                    or ToolRecipeValidationSampleRole.Bad)
+            .Where(sample => sample.EffectiveUsage == ToolRecipeValidationUsage.Adjustment
+                && sample.EffectiveExpectation is ToolRecipeValidationExpectation.Ok or ToolRecipeValidationExpectation.Ng)
             .OrderBy(sample => sample.Order)
-            .Select(sample => new ToolRecipeValidationSampleInput(
-                sample.SourcePath,
-                sample.Role))
+            .Select(ToolRecipeValidationSampleInput.FromDefinition)
             .ToArray();
         var heldOutInputs = definition.Samples
-            .Where(sample =>
-                sample.Role == ToolRecipeValidationSampleRole.HeldOut)
+            .Where(sample => sample.EffectiveUsage == ToolRecipeValidationUsage.HeldOut)
             .OrderBy(sample => sample.Order)
-            .Select(sample => new ToolRecipeValidationSampleInput(
-                sample.SourcePath,
-                sample.Role))
+            .Select(ToolRecipeValidationSampleInput.FromDefinition)
             .ToArray();
         if (developmentInputs.Length == 0 || heldOutInputs.Length == 0)
         {
@@ -105,8 +96,9 @@ internal static class ToolRecipeThresholdCorrectionRunnerExecution
                 developmentInputs);
         if (developmentExecution.Status == ResultStatus.Error)
         {
+            var replacement = developmentExecution.Samples.FirstOrDefault(sample => sample.HasSourceIdentityMismatch);
             throw new InvalidDataException(
-                $"Development execution failed: {developmentExecution.Message}");
+                $"Development execution failed: {replacement?.Message ?? developmentExecution.Message}");
         }
         var candidates =
             ToolRecipeThresholdCandidateAnalyzer.Analyze(
@@ -194,16 +186,45 @@ internal static class ToolRecipeThresholdCorrectionRunnerExecution
                     developmentExecution,
                     correctedDevelopmentExecution,
                     heldOutExecution);
+        var (contentSeparation, groupSeparation, sampleOutcomes) = ToolRecipeValidationOutcomeReporting.ForThresholdCorrection(
+            developmentExecution, correctedDevelopmentExecution, heldOutExecution);
         return new ToolRecipeThresholdCorrectionRunnerReport(
             correctedDevelopmentExecution is null ? "1.0" : "2.0",
             fullRecipePath,
-            ToolRecipeValidationSetDefinitionStore.GetPathForRecipe(
-                fullRecipePath),
+            manifestPath,
             developmentExecution,
             candidates,
             heldOutExecution,
             evidence,
+            contentSeparation,
+            groupSeparation,
+            sampleOutcomes,
+            new ToolRecipeThresholdSensitivity(
+                recipeSha256,
+                manifestSha256,
+                definition.RecipeContentSha256,
+                definition.CalculationContextSha256,
+                candidate.CandidateId,
+                correctedDevelopmentExecution is null ? "candidate" : "manualOverride",
+                correctedDevelopmentExecution is null ? "/evidence/proposal/changes" : "/evidence/manualCorrection/parameterChanges",
+                correctedDevelopmentExecution is null ? "proposedValue" : "manualValue"),
             correctedDevelopmentExecution);
+    }
+
+    private static (ToolRecipeValidationSetDefinition Definition, string Sha256) ReadValidationSetIdentity(
+        string recipePath, string manifestPath)
+    {
+        if (!File.Exists(manifestPath))
+        {
+            throw new InvalidDataException("The recipe has no Validation Set role manifest.");
+        }
+
+        // On Windows the read handle disallows writes and replacement while both the
+        // existing definition loader and the hash read the same manifest revision.
+        using var captured = File.OpenRead(manifestPath);
+        var definition = ToolRecipeValidationSetDefinitionStore.LoadForRecipe(recipePath)
+            ?? throw new InvalidDataException("The recipe has no Validation Set role manifest.");
+        return (definition, Convert.ToHexString(SHA256.HashData(captured)));
     }
 
     private static IReadOnlyDictionary<string, string> ParseManualValues(
@@ -286,4 +307,29 @@ internal sealed record ToolRecipeThresholdCorrectionRunnerReport(
     ToolRecipeThresholdCandidateReport Candidates,
     ToolRecipeValidationSetResult HeldOutExecution,
     ToolRecipeThresholdCorrectionEvidence Evidence,
+    ToolRecipeValidationContentSeparationReport ContentSeparation,
+    ToolRecipeValidationGroupSeparationReport GroupSeparation,
+    ThresholdCorrectionOutcomes SampleOutcomes,
+    ToolRecipeThresholdSensitivity Sensitivity,
     ToolRecipeValidationSetResult? CorrectedDevelopmentExecution = null);
+
+internal sealed record ToolRecipeThresholdSensitivity(
+    string InputRecipeSha256,
+    string ValidationSetManifestSha256,
+    string? ManifestRecipeContentSha256,
+    string? ManifestCalculationContextSha256,
+    string SelectedCandidateId,
+    string AppliedMode,
+    string AppliedValuesReference,
+    string AppliedValueField)
+{
+    public string CandidateCollectionReference => "/candidates/candidates";
+    public string CandidateKey => "candidateId";
+    public string CandidatePopulation => "Tuning";
+    public IReadOnlyList<string> CandidateAxisFields { get; } = ["scope", "ownerId", "metricName", "unit", "limitKind", "minimum", "maximum"];
+    public IReadOnlyList<string> CandidateCountFields { get; } = ["goodRejectedCount", "badAcceptedCount", "developmentSampleCount"];
+    public IReadOnlyList<string> ErrorRankingFields { get; } = ["errorCount", "badAcceptedCount", "goodRejectedCount"];
+    public int ErrorWeightPerMisclassification => 1;
+    public string BusinessCostPolicy => "unspecified";
+    public string HeldOutEvidenceReference => "/evidence/heldOutSamples";
+}

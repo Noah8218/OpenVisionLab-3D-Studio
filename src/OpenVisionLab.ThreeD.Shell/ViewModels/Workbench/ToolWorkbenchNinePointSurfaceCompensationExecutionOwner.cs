@@ -137,8 +137,8 @@ internal sealed class ToolWorkbenchNinePointSurfaceCompensationExecutionOwner : 
                     NinePointSurfaceCompensationFailureReason.MissingReferenceSample => MissingReferenceSummary(
                         document.Steps.Single(item => item.Id == step.Id), result.Numerical.Input),
                     NinePointSurfaceCompensationFailureReason.InvalidReferenceGrid => localize(
-                        "가운데 행·열을 입력 격자 범위의 25~75% 안으로 설정하세요.",
-                        "Set the middle row and column within 25–75% of the input grid span."),
+                        "가운데 행·열 허용 범위 25~75%",
+                        "Middle row and column must be within 25–75% of the grid."),
                     _ => result.Result.Message
                 };
                 step.State = "Error";
@@ -186,7 +186,7 @@ internal sealed class ToolWorkbenchNinePointSurfaceCompensationExecutionOwner : 
             SourceFrame!, BackgroundFrame!, CorrectedFrame!);
         completedStep.State = "Published";
         display(new ToolWorkbenchFilterDisplayRequestEventArgs(outputPath, output.ContentSha256, false,
-            localize("보정 높이 맵", "Compensated height map")));
+            localize("보정 Height Map", "Compensated height map")));
         changed();
     }
 
@@ -298,7 +298,7 @@ internal sealed class ToolWorkbenchNinePointSurfaceCompensationExecutionOwner : 
             published.Remove(completedStep.OutputEntityId);
             SourceFrame = BackgroundFrame = CorrectedFrame = null;
             if (!IsRunning && evaluation is not null && summaryStepId == completedStep.Id)
-                Summary = localize("입력 또는 조건이 바뀌었습니다. 다시 실행하세요.", "Input or conditions changed. Run again.");
+                Summary = localize("입력 또는 조건 변경 · 재실행 필요", "Input or settings changed. Run again.");
         }
     }
     public void Clear()

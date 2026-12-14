@@ -36,7 +36,7 @@ internal static class ToolDatumPlaneDeviationWorkbenchVerification
                 workbench.MarkSelectedStepParameterDraftDirty();
                 var rejected = !workbench.TryApplySelectedStepParameterDraft(out _);
                 var expectedParameterStatus = language == OpenVisionLanguage.Korean
-                    ? "최대 원시 높이 P2V는 0보다 큰 유한한 수여야 합니다."
+                    ? "P2V 상한(원본 높이)에 0보다 큰 유한한 수를 입력하세요."
                     : "Maximum P2V raw height must be finite and greater than zero.";
                 Check($"{language} rejected limit reaches the displayed projection", rejected
                     && workbench.StepParameterEditStatus == "Maximum P2V raw height must be finite and greater than zero."
@@ -158,7 +158,7 @@ internal static class ToolDatumPlaneDeviationWorkbenchVerification
                     Check($"datum P2V, limit and judgement render in {language}", selectedResult is { Unit: "raw-height", ValueLabel: "P2V", LimitSummary: "≤ 0.5 raw-height" }
                         && selectedResult.Value == preview!.PeakToValleyRawHeight.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
                         && selectedResult.ResultStatus == (language == OpenVisionLanguage.Korean ? "OK" : "Pass")
-                        && selectedResult.Reason == (language == OpenVisionLanguage.Korean ? "기준면 높이 편차가 규격 안에 있습니다." : "Datum-plane height deviation is within limits."),
+                        && selectedResult.Reason == (language == OpenVisionLanguage.Korean ? "기준면 높이 편차 · 규격 이내" : "Datum-plane height deviation is within limits."),
                         $"value={selectedResult?.Value};status={selectedResult?.ResultStatus};reason={selectedResult?.Reason}");
                 }
                 Check("datum language switches preserve calculations and raw message", resultActions == workbench.RunLog.Count(item => item.Category is "Preview" or "Publish" or "Run")

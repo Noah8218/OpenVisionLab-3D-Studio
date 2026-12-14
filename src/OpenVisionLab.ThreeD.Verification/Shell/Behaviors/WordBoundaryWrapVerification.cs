@@ -24,7 +24,7 @@ internal static class WordBoundaryWrapVerification
                 implicitStyle.Setters.Add(new Setter(TextBlock.ForegroundProperty, Brushes.Black));
                 implicitStyle.Setters.Add(new Setter(TextBlock.FontSizeProperty, 9d));
                 caption.Resources.Add(typeof(TextBlock), implicitStyle);
-                WordBoundaryWrapBehavior.SetText(caption, "XYZ 어파인 계산");
+                WordBoundaryWrapBehavior.SetText(caption, "XYZ Affine 계산");
                 foreach (var width in new[] { 65d, 200d })
                 {
                     for (var pass = 0; pass < 2; pass++)
@@ -34,12 +34,12 @@ internal static class WordBoundaryWrapVerification
                         caption.UpdateLayout();
                     }
                     var words = caption.Inlines.OfType<InlineUIContainer>().Select(inline => (TextBlock)inline.Child).ToArray();
-                    checks.Add(($"WholeWords-{width}", words.Select(word => word.Text).SequenceEqual(new[] { "XYZ", "어파인", "계산" })
+                    checks.Add(($"WholeWords-{width}", words.Select(word => word.Text).SequenceEqual(new[] { "XYZ", "Affine", "계산" })
                         && words.All(word => word.DesiredSize.Width <= width + 0.5 && word.ActualHeight < 30)));
                     checks.Add(($"ThemeAndHitRegion-{width}", words.All(word => word.FontSize == caption.FontSize
                         && word.FontWeight == caption.FontWeight && Equals(word.Foreground, caption.Foreground) && !word.IsHitTestVisible)));
                 }
-                checks.Add(("AccessibleFullName", AutomationProperties.GetName(caption) == "XYZ 어파인 계산"));
+                checks.Add(("AccessibleFullName", AutomationProperties.GetName(caption) == "XYZ Affine 계산"));
                 WordBoundaryWrapBehavior.SetText(caption, "긴경로식별자ABCDEFGHIJKLMN123456789");
                 caption.Measure(new Size(65, double.PositiveInfinity));
                 caption.Arrange(new Rect(0, 0, 65, caption.DesiredSize.Height));
@@ -136,7 +136,7 @@ internal static class WordBoundaryWrapVerification
                             var target = captions.FirstOrDefault(text => text.DataContext is System.Windows.Controls.WpfPropertyGrid.PropertyItem { Name: "PairCountPolicy" });
                             if (!compact)
                             {
-                                var expected = language == OpenVisionLab.OpenVisionLanguage.Korean ? "대응 쌍 수 처리 방법" : "Pair count";
+                                var expected = language == OpenVisionLab.OpenVisionLanguage.Korean ? "대응점 쌍 수" : "Pair count";
                                 var grid = (System.Windows.Controls.WpfPropertyGrid.PropertyGrid)host.FindName("InnerGrid");
                                 foreach (var nameWidth in new[] { 104d, 128d })
                                 {

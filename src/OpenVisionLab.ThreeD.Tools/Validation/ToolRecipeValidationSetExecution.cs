@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
 
@@ -16,6 +17,8 @@ public sealed record ToolRecipeValidationStepResult(
     // Display buffers stay in memory; the persisted validation contract contains numeric evidence, not rendered samples.
     [System.Text.Json.Serialization.JsonIgnore]
     public HeightMeasurementColorSnapshot? ColorSnapshot { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PhysicalEdgeGapFlushDiagnostics? PhysicalEdgeDiagnostics { get; init; }
 }
 
 public sealed record ToolRecipeValidationSampleResult(
@@ -33,6 +36,23 @@ public sealed record ToolRecipeValidationSampleResult(
 
     public ToolRecipeValidationExpectation? Expectation { get; init; }
     public ToolRecipeValidationUsage? Usage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExpectedSourceSha256 { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ToolRecipeValidationSampleLineage? Lineage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RejectedSourceSha256 { get; init; }
+
+    [JsonIgnore]
+    public bool HasSourceIdentityMismatch => RejectedSourceSha256 is not null;
+
+    [JsonIgnore]
+    public bool HasConfirmedSourceIdentity => ToolRecipeValidationSampleDefinition.IsValidSourceSha256(SourceContentSha256)
+        && !HasSourceIdentityMismatch
+        && string.Equals(Execution?.SourceQuality?.Source.ContentSha256, SourceContentSha256, StringComparison.OrdinalIgnoreCase);
+
+    public string? GetVerifiedSourcePin() => Status is ResultStatus.Pass or ResultStatus.Fail && HasConfirmedSourceIdentity
+        ? SourceContentSha256 : null;
     public ToolRecipeValidationExpectation EffectiveExpectation => ToolRecipeValidationSampleDefinition.ResolveExpectation(Role, Expectation);
     public ToolRecipeValidationUsage EffectiveUsage => ToolRecipeValidationSampleDefinition.ResolveUsage(Role, Usage);
 }
@@ -55,9 +75,17 @@ public sealed record ToolRecipeValidationSampleInput(
 {
     public ToolRecipeValidationExpectation? Expectation { get; init; }
     public ToolRecipeValidationUsage? Usage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExpectedSourceSha256 { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ToolRecipeValidationSampleLineage? Lineage { get; init; }
     public ToolRecipeValidationExpectation EffectiveExpectation => ToolRecipeValidationSampleDefinition.ResolveExpectation(Role, Expectation);
     public ToolRecipeValidationUsage EffectiveUsage => ToolRecipeValidationSampleDefinition.ResolveUsage(Role, Usage);
     public ToolRecipeValidationSampleRole DevelopmentRole => ToolRecipeValidationSampleDefinition.ResolveDevelopmentRole(EffectiveExpectation, EffectiveUsage);
+
+    public static ToolRecipeValidationSampleInput FromDefinition(ToolRecipeValidationSampleDefinition sample) =>
+        new(sample.SourcePath, sample.Role)
+        { Expectation = sample.EffectiveExpectation, Usage = sample.EffectiveUsage, ExpectedSourceSha256 = sample.ExpectedSourceSha256, Lineage = sample.Lineage };
 }
 
 /// <summary>
@@ -108,7 +136,8 @@ public static class ToolRecipeValidationSetExecution
             .Where(sample => !string.IsNullOrWhiteSpace(sample.SourcePath))
             .Select(sample => sample with
             {
-                SourcePath = Path.GetFullPath(sample.SourcePath)
+                SourcePath = Path.GetFullPath(sample.SourcePath),
+                Lineage = sample.Lineage?.Normalize()
             })
             .ToArray();
         var conflictingRole = normalizedSamples
@@ -121,6 +150,22 @@ public static class ToolRecipeValidationSetExecution
                 $"Validation sample '{conflictingRole.Key}' has conflicting roles.",
                 stopwatch.Elapsed,
                 []);
+        }
+        var conflictingPin = normalizedSamples
+            .GroupBy(sample => sample.SourcePath, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(group => group.Select(item => item.ExpectedSourceSha256).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1);
+        if (conflictingPin is not null)
+        {
+            return new ToolRecipeValidationSetResult(ResultStatus.Error,
+                $"Validation sample '{conflictingPin.Key}' has conflicting expected SHA-256 identities.", stopwatch.Elapsed, []);
+        }
+        var conflictingLineage = normalizedSamples
+            .GroupBy(sample => sample.SourcePath, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(group => group.Skip(1).Any(item => !ToolRecipeValidationSampleLineage.IdentityEquals(item.Lineage, group.First().Lineage)));
+        if (conflictingLineage is not null)
+        {
+            return new ToolRecipeValidationSetResult(ResultStatus.Error,
+                $"Validation sample '{conflictingLineage.Key}' has conflicting lineage metadata.", stopwatch.Elapsed, []);
         }
         var orderedSamples = normalizedSamples
             .DistinctBy(sample => sample.SourcePath, StringComparer.OrdinalIgnoreCase)
@@ -147,10 +192,15 @@ public static class ToolRecipeValidationSetExecution
                 null));
             var sample = ExecuteSample(
                 document,
-                sourcePath,
-                sourceSample.DevelopmentRole,
+                sourceSample,
                 sampleIndex + 1,
-                cancellationToken) with { Expectation = sourceSample.EffectiveExpectation, Usage = sourceSample.EffectiveUsage };
+                cancellationToken) with
+            {
+                Expectation = sourceSample.EffectiveExpectation,
+                Usage = sourceSample.EffectiveUsage,
+                ExpectedSourceSha256 = sourceSample.ExpectedSourceSha256,
+                Lineage = sourceSample.Lineage
+            };
             samples.Add(sample);
             progress?.Report(new ToolRecipeValidationProgress(
                 sampleIndex + 1,
@@ -173,8 +223,7 @@ public static class ToolRecipeValidationSetExecution
 
     private static ToolRecipeValidationSampleResult ExecuteSample(
         ToolRecipeDocument document,
-        string sourcePath,
-        ToolRecipeValidationSampleRole role,
+        ToolRecipeValidationSampleInput sample,
         int order,
         CancellationToken cancellationToken)
     {
@@ -183,29 +232,45 @@ public static class ToolRecipeValidationSetExecution
         {
             var execution = ToolRecipeOrderedGraphExecution.Execute(
                 document,
-                sourcePath,
-                cancellationToken: cancellationToken);
+                sample.SourcePath,
+                existingSourceQuality: null,
+                cancellationToken: cancellationToken,
+                expectedSourceSha256: sample.ExpectedSourceSha256);
+            var artifacts = execution.Steps.Any(step => step.ToolId == PhysicalEdgeGapFlushDiagnostics.ToolId)
+                ? execution.Steps.ToDictionary(step => step.OutputEntityId, StringComparer.OrdinalIgnoreCase)
+                : null;
             var steps = execution.Steps
-                .Select(step => new ToolRecipeValidationStepResult(
-                    step.Order,
-                    step.StepId,
-                    step.ToolName,
-                    step.Result.Status,
-                    step.Evidence,
-                    step.Result.Metrics,
-                    step.Result.Overlays) { ColorSnapshot = step.ColorSnapshot })
+                .Select(step =>
+                {
+                    var metrics = step.Result.Metrics.Where(metric => double.IsFinite(metric.Value)).ToArray();
+                    var evidence = metrics.Length == step.Result.Metrics.Count ? step.Evidence : step.Result.Message;
+                    return new ToolRecipeValidationStepResult(
+                        step.Order,
+                        step.StepId,
+                        step.ToolName,
+                        step.Result.Status,
+                        evidence,
+                        metrics,
+                        step.Result.Overlays)
+                    {
+                        ColorSnapshot = step.ColorSnapshot,
+                        PhysicalEdgeDiagnostics = step.ToolId == PhysicalEdgeGapFlushDiagnostics.ToolId
+                            ? PhysicalEdgeGapFlushDiagnostics.Create(execution.SourceContentSha256, step, artifacts!)
+                            : null
+                    };
+                })
                 .ToArray();
 
             stopwatch.Stop();
             return new ToolRecipeValidationSampleResult(
                 order,
-                sourcePath,
+                sample.SourcePath,
                 execution.SourceContentSha256,
-                role,
+                sample.DevelopmentRole,
                 execution.Status,
                 execution.Message,
                 stopwatch.Elapsed,
-                steps) { Execution = execution };
+                steps) { Execution = execution, RejectedSourceSha256 = execution.RejectedSourceSha256 };
         }
         catch (OperationCanceledException)
         {
@@ -222,9 +287,9 @@ public static class ToolRecipeValidationSetExecution
             stopwatch.Stop();
             return new ToolRecipeValidationSampleResult(
                 order,
-                sourcePath,
+                sample.SourcePath,
                 string.Empty,
-                role,
+                sample.DevelopmentRole,
                 ResultStatus.Error,
                 exception.Message,
                 stopwatch.Elapsed,

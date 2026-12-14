@@ -161,6 +161,12 @@ internal static class ToolRecipeValidationSetVerification
                 && string.Equals(document.Source.ContentSha256, originalHash, StringComparison.OrdinalIgnoreCase),
                 $"{document.Source.Path} | {document.Source.ContentSha256}");
 
+            VerifySourceSuitability(document, passPath, artifactRoot, Check);
+            VerifyPinnedValidation(document, passPath, failPath, artifactRoot, Check);
+            VerifyRegionEvidenceUsesActualCapturedHash(document, passPath, failPath, artifactRoot, Check);
+            VerifyCalibratedReplay(document, passPath, artifactRoot, Check);
+            VerifyThicknessReferenceCoverage(document, artifactRoot, Check);
+
             var malformedPath = Path.Combine(artifactRoot, "sample-truncated.C3D");
             var missingPath = Path.Combine(artifactRoot, $"sample-missing-{Guid.NewGuid():N}.C3D");
             File.WriteAllBytes(malformedPath, [0x43, 0x33, 0x44]);
@@ -685,6 +691,32 @@ internal static class ToolRecipeValidationSetVerification
                 && alternateHeldOutReport.HeldOutSampleCount == 1
                 && developmentFingerprintUnchanged,
                 $"heldOutIdentityChanged={heldOutIdentityChanged};developmentFingerprintUnchanged={developmentFingerprintUnchanged};candidates={alternateHeldOutReport.Candidates.Count}");
+            var testLabelOnlyInputs = thresholdResult.Samples.Select(sample =>
+                new ToolRecipeValidationSampleInput(sample.SourcePath, sample.Role)
+                {
+                    Expectation = sample.EffectiveUsage == ToolRecipeValidationUsage.HeldOut
+                        ? ToolRecipeValidationExpectation.Ng : sample.EffectiveExpectation,
+                    Usage = sample.EffectiveUsage,
+                    ExpectedSourceSha256 = sample.SourceContentSha256
+                }).ToArray();
+            var testLabelOnlyResult = ToolRecipeValidationSetExecution.Execute(document, testLabelOnlyInputs);
+            var testLabelOnlyReport = ToolRecipeThresholdCandidateAnalyzer.Analyze(document, testLabelOnlyResult);
+            Check(
+                "Test expectation-only OK-to-NG keeps all candidate settings and original verdicts",
+                testLabelOnlyResult.Samples.Select(sample => (sample.Order, sample.SourcePath, sample.SourceContentSha256,
+                        sample.Role, sample.EffectiveUsage, sample.Status))
+                    .SequenceEqual(thresholdResult.Samples.Select(sample => (sample.Order, sample.SourcePath, sample.SourceContentSha256,
+                        sample.Role, sample.EffectiveUsage, sample.Status)))
+                && thresholdResult.Samples.Single(sample => sample.EffectiveUsage == ToolRecipeValidationUsage.HeldOut)
+                    .EffectiveExpectation == ToolRecipeValidationExpectation.Ok
+                && testLabelOnlyResult.Samples.Single(sample => sample.EffectiveUsage == ToolRecipeValidationUsage.HeldOut)
+                    .EffectiveExpectation == ToolRecipeValidationExpectation.Ng
+                && DevelopmentFingerprint(thresholdReport) == DevelopmentFingerprint(testLabelOnlyReport),
+                $"Candidates={testLabelOnlyReport.Candidates.Count};Test={thresholdHeldOutIdentity};unchanged verdicts at the same source paths and order.");
+
+            VerifyThresholdTestReplayGate(
+                artifactRoot, document, thresholdResult, rangeCandidate.CandidateId,
+                thresholdAlternateHeldOutPath, thresholdHeldOutPath, Check);
 
             Check(
                 "range candidate maps to exact typed Thickness parameters",
@@ -1278,6 +1310,8 @@ internal static class ToolRecipeValidationSetVerification
                 && thresholdWorkbench.ValidationSetSummary
                     == beforeReviewSummary,
                 thresholdDraftApplyMessage);
+            VerifyFailedHeldOutPreservesEvidence(thresholdWorkbench, thresholdRecipePath, thresholdHeldOutPath,
+                thresholdAlternateHeldOutPath, artifactRoot, Check);
             var thresholdAppliedRecipePath = Path.Combine(
                 artifactRoot,
                 "threshold-applied.ov3d-recipe.json");
@@ -1578,6 +1612,18 @@ internal static class ToolRecipeValidationSetVerification
                 && graphResult.Samples[0].Steps.Select(item => item.StepId)
                     .SequenceEqual(graphDocument.Steps.Select(item => item.Id)),
                 $"{graphResult.Samples[0].Steps.Count}/{graphDocument.Steps.Count}");
+            var affineExecution = graphResult.Samples[0].Execution!;
+            var affineThickness = affineExecution.Steps.Single(item => item.StepId == thicknessStep.Id);
+            var affineInput = affineExecution.Steps.Single(item => item.OutputEntityId == thicknessStep.InputEntityIds[0]);
+            var affineCoverage = (affineThickness.RuntimeOutput as ToolRecipeHeightMeasurementOutput)?.ReferenceCoverage;
+            Check("T-Q04 transformed Thickness uses its exact prepared input identity",
+                affineCoverage is { InputKind: ThicknessReferenceCoverageInputKind.TransformedHeightField }
+                && affineInput.RuntimeOutput is C3DTransformedHeightField
+                && affineCoverage.InputEntityId == affineInput.OutputEntityId
+                && affineCoverage.InputContentSha256 == affineInput.OutputContentSha256
+                && affineCoverage.Zones.Count != 0,
+                $"inputKind={affineCoverage?.InputKind} | inputSha256={affineCoverage?.InputContentSha256}");
+            VerifyThrownStepStopsWithPriorEvidence(graphDocument, graphSource, graphPassPath, affineExecution, artifactRoot, Check);
             Check(
                 "measurement failure preserves later ordered evidence",
                 graphResult.Samples[1].Steps.Count == graphDocument.Steps.Count
@@ -2153,6 +2199,520 @@ internal static class ToolRecipeValidationSetVerification
     }
 
 
+    private static void VerifySourceSuitability(
+        ToolRecipeDocument document, string passPath, string artifactRoot, Action<string, bool, string> check)
+    {
+        var reference = document.Selections![0];
+        var measurement = document.Selections![1];
+        var source = document.Source;
+        var passBinding = ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(passPath);
+        foreach (var (label, staleBinding) in new[]
+        {
+            ("SHA-256", reference.SourceBinding with { ContentSha256 = passBinding.ContentSha256 }),
+            ("grid", reference.SourceBinding with { GridWidth = reference.SourceBinding.GridWidth + 1 })
+        })
+        {
+            var stale = document with { Selections = [reference with { SourceBinding = staleBinding }, measurement] };
+            var ready = ToolRecipeValidationSetExecution.CanExecute(stale, out var message);
+            var execution = ToolRecipeOrderedGraphExecution.Execute(stale, passPath);
+            check($"T-Q01 stale raw teaching {label} is rejected before sample rebinding",
+                ToolRecipeValidator.Validate(stale).IsValid && !ready
+                && message.Contains("stale teaching binding", StringComparison.Ordinal)
+                && message.Contains(reference.Id, StringComparison.Ordinal)
+                && execution.Status == ResultStatus.Error && execution.Steps.Count == 0
+                && execution.SourceContentSha256.Length == 0 && execution.ReboundDocument == stale,
+                $"{execution.Status} | {message}");
+        }
+
+        var passSnapshot = C3DHeightFieldSnapshot.LoadVerified(
+            passPath, source.Id, source.Unit, source.FrameId, new FileInfo(passPath).Length,
+            passBinding.ContentSha256, passBinding.GridWidth, passBinding.GridHeight);
+        var passQuality = C3DSourceQualityAnalyzer.Create(passSnapshot);
+        foreach (var (label, inconsistentQuality) in new[]
+        {
+            ("frame", passQuality with { Coordinates = passQuality.Coordinates with { FrameId = "frame.other" } }),
+            ("unit", passQuality with { Coordinates = passQuality.Coordinates with { Unit = "mm" } }),
+            ("format", passQuality with { Source = passQuality.Source with { Format = "PLY" } }),
+            ("coverage counts", passQuality with
+            {
+                Coverage = passQuality.Coverage with { ValidSampleCount = 15, MissingSampleCount = 1 }
+            }),
+            ("coverage ratios", passQuality with
+            {
+                Coverage = passQuality.Coverage with { ValidRatio = 0.75, MissingRatio = 0.25 }
+            }),
+            ("missing coverage", passQuality with { Coverage = null! }),
+            ("missing source", passQuality with { Source = null! }),
+            ("missing coordinates", passQuality with { Coordinates = null! })
+        })
+        {
+            var execution = ToolRecipeOrderedGraphExecution.Execute(document, passPath, inconsistentQuality);
+            check($"T-Q01 same-grid Source Quality with inconsistent {label} is rejected",
+                execution.Status == ResultStatus.Error && execution.Steps.Count == 0
+                && execution.Message.Contains("Existing Source Quality", StringComparison.Ordinal),
+                $"{execution.Status} | {execution.Message}");
+        }
+        var acceptedQuality = ToolRecipeOrderedGraphExecution.Execute(document, passPath, passQuality);
+        check("T-Q01 supplied matching Source Quality remains usable",
+            acceptedQuality.Status == ResultStatus.Pass && acceptedQuality.SourceQuality == passQuality,
+            $"{acceptedQuality.Status} | {acceptedQuality.Message}");
+
+        var missingReferencePath = Path.Combine(artifactRoot, "sample-reference-missing.C3D");
+        var values = passSnapshot.Values.ToArray();
+        Fill(values, passSnapshot.Width, reference.GridRectangle!, double.NaN);
+        C3DHeightFieldSnapshot.CreateForVerification(source.Id, 4, 4, values).SaveC3D(missingReferencePath);
+        var recoveryPath = Path.Combine(artifactRoot, "sample-reference-recovery.C3D");
+        CreateThicknessFixture(recoveryPath, thickness: 4);
+        var replay = ToolRecipeValidationSetExecution.Execute(document, [passPath, missingReferencePath, recoveryPath]);
+        var failed = replay.Samples[1];
+        var failedStep = failed.Steps.Single();
+        check("T-Q01 only the reference ROI is missing and the affected Thickness step returns Error without measurements",
+            failed.Status == ResultStatus.Error && failedStep.Status == ResultStatus.Error
+            && failed.Execution?.SourceQuality?.Coverage is { ValidSampleCount: 8, MissingSampleCount: 8 }
+            && failed.Message.Contains("reference", StringComparison.OrdinalIgnoreCase)
+            && failedStep.Metrics.All(metric => !double.IsFinite(metric.Value))
+            && failedStep.ColorSnapshot is null,
+            $"{failed.Status} | {failed.Message}");
+
+        var recovered = replay.Samples[2];
+        ToolRecipeOrderedRunVerification.VerifyValidationStepErrorRecord(failed, artifactRoot, check);
+        var recoveredExecution = recovered.Execution!;
+        var recoveryBinding = ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(recoveryPath);
+        var recoveredMean = recovered.Steps.Single().Metrics.SingleOrDefault(metric => metric.Name == "Mean")?.Value;
+        check("T-Q01 the next compatible sample returns its own identity and new Thickness value",
+            recovered.Status == ResultStatus.Pass && recoveredMean is { } mean && Math.Abs(mean - 4) < 1e-9
+            && recovered.SourceContentSha256 == recoveryBinding.ContentSha256
+            && recovered.SourceContentSha256 != source.ContentSha256
+            && recovered.SourceContentSha256 != failed.SourceContentSha256
+            && recovered.SourceContentSha256 != replay.Samples[0].SourceContentSha256
+            && recoveredExecution.ReboundDocument.Selections!.All(selection =>
+                selection.SourceBinding.ContentSha256 == recovered.SourceContentSha256)
+            && recoveredExecution.Steps.Single().OutputContentSha256 is { } outputHash
+            && outputHash != failed.Execution!.Steps.Single().OutputContentSha256
+            && outputHash != replay.Samples[0].Execution!.Steps.Single().OutputContentSha256,
+            $"{recovered.Status} | mean {recoveredMean} | source SHA-256 {recovered.SourceContentSha256}");
+    }
+
+    private static void VerifyRegionEvidenceUsesActualCapturedHash(
+        ToolRecipeDocument document, string passPath, string failPath, string artifactRoot, Action<string, bool, string> check)
+    {
+        var path = Path.Combine(artifactRoot, "region-evidence-unpinned-repeat.C3D");
+        File.Copy(passPath, path, overwrite: true);
+        var originalBytes = new FileInfo(path).Length;
+        var captured = ToolRecipeValidationSetExecution.Execute(document, [path]);
+        var originalSample = captured.Samples.Single();
+        var original = ToolRecipeLabeledEvidenceAnalyzer.CollectObservations(document, captured);
+        var preservedSteps = original.Where(item => item.Scope == ToolRecipeEvidenceScope.StepMetric).ToArray();
+        File.Copy(failPath, path, overwrite: true);
+        var current = ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(path);
+        var reread = ToolRecipeLabeledEvidenceAnalyzer.CollectObservations(document, captured);
+        check("T-V01c unpinned execution cannot attribute a same-size replacement to its captured region evidence",
+            originalSample.ExpectedSourceSha256 is null && originalSample.Status == ResultStatus.Pass
+            && originalSample.SourceContentSha256 != current.ContentSha256 && originalBytes == new FileInfo(path).Length
+            && original.Any(item => item.Scope == ToolRecipeEvidenceScope.RegionMetric)
+            && preservedSteps.Length > 0 && reread.SequenceEqual(preservedSteps),
+            $"captured={originalSample.SourceContentSha256};reread={current.ContentSha256};bytes={originalBytes};steps={preservedSteps.Length};regionsBefore={original.Count - preservedSteps.Length};regionsAfterReplacement={reread.Count(item => item.Scope == ToolRecipeEvidenceScope.RegionMetric)}");
+
+        File.Copy(passPath, path, overwrite: true);
+        var unidentified = ToolRecipeLabeledEvidenceAnalyzer.CollectObservations(document,
+            captured with { Samples = [originalSample with { SourceContentSha256 = string.Empty, Execution = null }] });
+        check("T-V01c missing actual identity withholds reread region metrics and leaves captured step measurements",
+            unidentified.Count == preservedSteps.Length && unidentified.All(item => item.Scope == ToolRecipeEvidenceScope.StepMetric)
+            && unidentified.Select(item => item.Value).SequenceEqual(preservedSteps.Select(item => item.Value)),
+            $"steps={unidentified.Count(item => item.Scope == ToolRecipeEvidenceScope.StepMetric)};regions={unidentified.Count(item => item.Scope == ToolRecipeEvidenceScope.RegionMetric)}");
+    }
+
+    private static void VerifyFailedHeldOutPreservesEvidence(ToolWorkbenchViewModel workbench, string recipePath, string heldOutPath,
+        string replacementPath, string artifactRoot, Action<string, bool, string> check)
+    {
+        var evidencePath = ToolRecipeThresholdCorrectionEvidenceStore.GetPathForRecipe(recipePath);
+        var originalEvidence = File.ReadAllBytes(evidencePath);
+        var originalRows = workbench.ValidationThresholdHeldOutSamples.ToArray();
+        var originalSource = File.ReadAllBytes(heldOutPath);
+        var savePath = Path.Combine(artifactRoot, "threshold-saved-after-refused-replay.ov3d-recipe.json");
+        try
+        {
+            File.Copy(replacementPath, heldOutPath, overwrite: true);
+            workbench.ReplayValidationThresholdHeldOutAsync().GetAwaiter().GetResult();
+            var retainedRows = workbench.ValidationThresholdHeldOutSamples.SequenceEqual(originalRows);
+            var retainedFile = File.ReadAllBytes(evidencePath).SequenceEqual(originalEvidence);
+            check("T-V01c invalid Held-out evidence preserves the prior in-memory and saved replay",
+                originalRows.Length == 1 && retainedRows && retainedFile
+                && workbench.ValidationThresholdCorrectionSummary.StartsWith(OpenVisionLab.OpenVisionLanguageService.CurrentLanguage == OpenVisionLab.OpenVisionLanguage.Korean ? "Test 재검증 실패 · " : "Test replay failed · ", StringComparison.Ordinal),
+                $"rowsPreserved={retainedRows};sidecarPreserved={retainedFile};{workbench.ValidationThresholdCorrectionSummary}");
+            var saved = workbench.TrySaveTeachingRecipe(savePath, out var saveMessage);
+            var savedEvidence = saved ? ToolRecipeThresholdCorrectionEvidenceStore.LoadForRecipe(savePath) : null;
+            check("T-V01c ordinary recipe save can still persist the accepted replay while the replacement remains staged",
+                saved && savedEvidence?.HeldOutSamples.Single().SampleIdentity == originalRows.Single().SampleIdentity,
+                saveMessage);
+        }
+        finally
+        {
+            File.WriteAllBytes(heldOutPath, originalSource);
+        }
+
+        workbench.ReplayValidationThresholdHeldOutAsync().GetAwaiter().GetResult();
+        check("T-V01c explicit Held-out replay recovers after restoring the pinned source bytes",
+            workbench.ValidationThresholdHeldOutSamples.SequenceEqual(originalRows)
+            && workbench.ValidationThresholdCorrectionSummary.StartsWith(OpenVisionLab.OpenVisionLanguageService.CurrentLanguage == OpenVisionLab.OpenVisionLanguage.Korean ? "Test 재검증 완료 · 임계값 초안 기준 · " : "Test replay complete · Draft thresholds only · ", StringComparison.Ordinal),
+            workbench.ValidationThresholdCorrectionSummary);
+    }
+
+    private static void VerifyPinnedValidation(
+        ToolRecipeDocument document, string passPath, string failPath, string artifactRoot, Action<string, bool, string> check)
+    {
+        var pinnedPath = Path.Combine(artifactRoot, "pinned-validation-sample.C3D");
+        var alternatePath = Path.Combine(artifactRoot, "pinned-test-sample.C3D");
+        File.Copy(passPath, pinnedPath, overwrite: true);
+        File.Copy(failPath, alternatePath, overwrite: true);
+        var originalSha = ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(pinnedPath).ContentSha256;
+        var alternateSha = ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(alternatePath).ContentSha256;
+        var recipePath = Path.Combine(artifactRoot, "pinned-validation.ov3d-recipe.json");
+        ToolRecipeDocumentStore.Save(recipePath, document);
+        var adjustmentLineage = new ToolRecipeValidationSampleLineage("specimen-tuning", "lot-tuning");
+        var testLineage = new ToolRecipeValidationSampleLineage("specimen-test", "lot-test");
+        ToolRecipeValidationSetDefinitionStore.SaveForRecipe(recipePath, new ToolRecipeValidationSetDefinition(
+            ToolRecipeValidationSetDefinition.CurrentSchemaVersion, document.Name, document.Source.ContentSha256!,
+            [new ToolRecipeValidationSampleDefinition(1, pinnedPath, ToolRecipeValidationSampleRole.Good) { Lineage = adjustmentLineage },
+                new ToolRecipeValidationSampleDefinition(2, alternatePath, ToolRecipeValidationSampleRole.HeldOut) { Lineage = testLineage }]));
+        var manifestPath = ToolRecipeValidationSetDefinitionStore.GetPathForRecipe(recipePath);
+        var originalManifest = File.ReadAllBytes(manifestPath);
+        using var workbench = new ToolWorkbenchViewModel(Path.Combine(artifactRoot, "pinned-validation-recent.json"));
+        if (!workbench.TryOpenTeachingRecipe(recipePath, out var openMessage)) throw new InvalidDataException(openMessage);
+        var wasUnpinned = workbench.ValidationSetSamples.All(sample => sample.ExpectedSourceSha256 is null && sample.Status == "Pending");
+        ToolRecipeValidationSetResult? published = null;
+        workbench.ValidationRunCompleted += (_, args) => published = args.Result;
+        workbench.RunValidationSetAsync().GetAwaiter().GetResult();
+        check("T-V01b explicit Workbench validation learns both verified Pass/Fail pins without write or dirty role state",
+            wasUnpinned && !workbench.IsValidationSetDefinitionDirty && originalManifest.SequenceEqual(File.ReadAllBytes(manifestPath))
+            && workbench.ValidationSetSamples[0] is { Status: "Pass", ExpectedSourceSha256: not null }
+            && workbench.ValidationSetSamples[0].ExpectedSourceSha256 == originalSha
+            && workbench.ValidationSetSamples[1] is { Status: "Fail", ExpectedSourceSha256: not null }
+            && workbench.ValidationSetSamples[1].ExpectedSourceSha256 == alternateSha,
+            $"learned={workbench.ValidationSetSamples[0].ExpectedSourceSha256};test={workbench.ValidationSetSamples[1].ExpectedSourceSha256};dirty={workbench.IsValidationSetDefinitionDirty}");
+
+        File.Copy(failPath, pinnedPath, overwrite: true);
+        workbench.RunValidationSetAsync().GetAwaiter().GetResult();
+        var rejected = published?.Samples.FirstOrDefault();
+        var mismatchAudit = published is null ? null : ToolRecipeValidationContentSeparation.Analyze(published);
+        check("T-V01b replacement at the same path never calculates, repins, or enters threshold/content eligibility",
+            rejected is { Status: ResultStatus.Error, Steps.Count: 0, SourceContentSha256.Length: 0 }
+            && rejected.ExpectedSourceSha256 == originalSha && rejected.RejectedSourceSha256 == alternateSha
+            && rejected.Execution?.SourceQuality is null && rejected.Message.Contains("content changed at the saved path", StringComparison.Ordinal)
+            && workbench.ValidationSetSamples[0] is { Status: "Error", Steps.Count: 0 }
+            && workbench.ValidationSetSamples[0].ExpectedSourceSha256 == originalSha
+            && ToolRecipeLabeledEvidenceAnalyzer.CollectObservations(document, published!).All(item => item.SampleOrder != 1)
+            && ToolRecipeThresholdCandidateAnalyzer.Analyze(document, published!).DevelopmentSampleCount == 0
+            && mismatchAudit is { EligibleForContentSeparatedEvaluation: false, SourceReplacementCount: 1, CrossSplitDuplicateHashCount: 0 },
+            $"observed={rejected?.RejectedSourceSha256};stored={rejected?.ExpectedSourceSha256};status={rejected?.Status};reason={rejected?.Message}");
+
+        File.Copy(passPath, pinnedPath, overwrite: true);
+        workbench.RunValidationSetAsync().GetAwaiter().GetResult();
+        var restored = published?.Samples.FirstOrDefault();
+        var restoredAudit = published is null ? null : ToolRecipeValidationContentSeparation.Analyze(published);
+        var savedRecipePath = Path.Combine(artifactRoot, "pinned-validation-saved.ov3d-recipe.json");
+        var saved = workbench.TrySaveTeachingRecipe(savedRecipePath, out var saveMessage);
+        var savedDefinition = saved ? ToolRecipeValidationSetDefinitionStore.LoadForRecipe(savedRecipePath) : null;
+        check("T-V01b original bytes recover and explicit save persists the learned pins",
+            restored is { Status: ResultStatus.Pass, RejectedSourceSha256: null }
+            && restored.ExpectedSourceSha256 == originalSha && restored.SourceContentSha256 == originalSha
+            && restoredAudit is { EligibleForContentSeparatedEvaluation: true, SourceReplacementCount: 0 }
+            && savedDefinition?.Samples.Select(sample => sample.ExpectedSourceSha256).SequenceEqual([originalSha, alternateSha]) == true,
+            $"status={restored?.Status};source={restored?.SourceContentSha256};save={saveMessage}");
+        check("T-V02 Workbench explicit validation projects lineage and persists it with learned pins on save",
+            published?.Samples.Select(sample => sample.Lineage).SequenceEqual([adjustmentLineage, testLineage]) == true
+            && workbench.ValidationSetSamples.Select(row => row.Lineage).SequenceEqual([adjustmentLineage, testLineage])
+            && savedDefinition?.Samples.Select(sample => sample.Lineage).SequenceEqual([adjustmentLineage, testLineage]) == true,
+            $"adjustment={workbench.ValidationSetSamples[0].Lineage?.SpecimenId};test={workbench.ValidationSetSamples[1].Lineage?.SpecimenId}");
+
+        var duplicatePath = Path.Combine(artifactRoot, "pinned-passing-test-copy.C3D");
+        File.Copy(passPath, duplicatePath, overwrite: true);
+        var duplicate = ToolRecipeValidationSetExecution.Execute(document,
+            [new ToolRecipeValidationSampleInput(pinnedPath, ToolRecipeValidationSampleRole.Good) { ExpectedSourceSha256 = originalSha.ToLowerInvariant() },
+                new ToolRecipeValidationSampleInput(duplicatePath, ToolRecipeValidationSampleRole.HeldOut) { ExpectedSourceSha256 = originalSha }]);
+        var duplicateAudit = ToolRecipeValidationContentSeparation.Analyze(duplicate);
+        check("T-V01b valid case-insensitive pins admit both measurements while identical content disqualifies the split",
+            duplicate.Samples.Count == 2 && duplicate.Samples.All(sample => sample.Status == ResultStatus.Pass && !sample.HasSourceIdentityMismatch)
+            && !duplicateAudit.EligibleForContentSeparatedEvaluation && duplicateAudit.SourceReplacementCount == 0
+            && duplicateAudit.CrossSplitDuplicateHashCount == 1,
+            $"status={duplicate.Status};crossSplitDuplicates={duplicateAudit.CrossSplitDuplicateHashCount}");
+    }
+
+    private static void VerifyCalibratedReplay(
+        ToolRecipeDocument document, string passPath, string artifactRoot, Action<string, bool, string> check)
+    {
+        var source = document.Source;
+        var taughtPath = source.Path!;
+        var passBinding = ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(passPath);
+        var calibration = HeightMeasurementEvidence.CalibratedPhysical(
+            "sensor.validation", "calibration.validation", source.FrameId, "Isolated sample calibration evidence.");
+        var authored = document with
+        {
+            Source = source with { Unit = "mm", SensorId = calibration.SensorId, MeasurementEvidence = calibration }
+        };
+        var recipePath = Path.Combine(artifactRoot, "calibrated-fixture.ov3d-recipe.json");
+        ToolRecipeDocumentStore.Save(recipePath, authored);
+        var pinned = ToolRecipeDocumentStore.Load(recipePath);
+
+        var sameSample = ToolRecipeOrderedGraphExecution.Execute(pinned, taughtPath);
+        check("T-Q02 the pinned mm sample can publish its persisted calibration",
+            sameSample.Status == ResultStatus.Pass && sameSample.SourceContentSha256 == source.ContentSha256
+            && sameSample.SourceQuality?.EffectiveMeasurementEvidence == calibration
+            && sameSample.Steps.Single().Result.Metrics.Any(metric => metric.Name == "Mean" && metric.Unit == "mm"),
+            $"{sameSample.Status} | {sameSample.Message}");
+
+        var refused = CheckRefusal("another SHA without a sample report", pinned, passPath, passBinding.ContentSha256,
+            expectedReason: "pinned recipe source");
+        var labeled = ToolRecipeValidationSetExecution.Execute(pinned,
+        [
+            new ToolRecipeValidationSampleInput(taughtPath, ToolRecipeValidationSampleRole.Good),
+            new ToolRecipeValidationSampleInput(passPath, ToolRecipeValidationSampleRole.Bad)
+        ]);
+        var rejected = labeled.Samples[1];
+        var observations = ToolRecipeLabeledEvidenceAnalyzer.CollectObservations(pinned, labeled);
+        var regions = observations.Where(item => item.Scope == ToolRecipeEvidenceScope.RegionMetric).ToArray();
+        var rejectedValues = ToolRecipeLabeledEvidenceAnalyzer.Analyze(pinned, labeled).Distributions
+            .SelectMany(item => item.RoleStatistics)
+            .Where(item => item.Role == ToolRecipeValidationSampleRole.Bad).Sum(item => item.ValueCount);
+        var candidates = ToolRecipeThresholdCandidateAnalyzer.Analyze(pinned, labeled).Candidates;
+        check("T-V01d a rejected calibrated sample retains its SHA without supplying ROI evidence or threshold candidates",
+            rejected.Status == ResultStatus.Error && rejected.Steps.Count == 0 && rejected.SourceContentSha256 == passBinding.ContentSha256
+            && rejected.Execution is { SourceQuality: null } && !rejected.HasConfirmedSourceIdentity
+            && labeled.Samples[0].HasConfirmedSourceIdentity && regions.Length == 4
+            && observations.All(item => item.SampleOrder == labeled.Samples[0].Order)
+            && rejectedValues == 0 && candidates.Count == 0,
+            $"acceptedRegions={regions.Count(item => item.Role == ToolRecipeValidationSampleRole.Good)};rejectedRegions={regions.Count(item => item.Role == ToolRecipeValidationSampleRole.Bad)};rejectedValues={rejectedValues};candidates={candidates.Count}");
+        var unpinned = pinned with { Source = pinned.Source with { ContentSha256 = null } };
+        CheckRefusal("missing pinned SHA without a sample report", unpinned, taughtPath, source.ContentSha256!,
+            expectedReason: "pinned recipe source");
+        CheckRefusal("calibrated raw-height even with pinned SHA",
+            pinned with { Source = pinned.Source with { Unit = "  RaW-HeIgHt  " } },
+            taughtPath, source.ContentSha256!, expectedReason: "raw-height");
+
+        var passSnapshot = C3DHeightFieldSnapshot.LoadVerified(
+            passPath, pinned.Source.Id, pinned.Source.Unit, pinned.Source.FrameId, new FileInfo(passPath).Length,
+            passBinding.ContentSha256, passBinding.GridWidth, passBinding.GridHeight);
+        var passQuality = C3DSourceQualityAnalyzer.Create(
+            passSnapshot, measurementEvidence: calibration, sourceSensorId: calibration.SensorId);
+        CheckRefusal("a report for the teaching sample on another SHA", pinned, passPath, passBinding.ContentSha256,
+            sameSample.SourceQuality);
+        foreach (var (label, wrongCalibration) in new[]
+        {
+            ("different sensor", calibration with { SensorId = "sensor.other" }),
+            ("different calibration frame", calibration with { CalibrationFrameId = "frame.other" }),
+            ("different calibration ID", calibration with { CalibrationId = "calibration.other" }),
+            ("expired calibration", calibration with { ExpiresAtUtc = DateTimeOffset.UnixEpoch })
+        })
+        {
+            CheckRefusal($"sample report with {label}", pinned, passPath, passBinding.ContentSha256,
+                passQuality with { MeasurementEvidence = wrongCalibration });
+        }
+        CheckRefusal("expired authored calibration",
+            pinned with { Source = pinned.Source with { MeasurementEvidence = calibration with { ExpiresAtUtc = DateTimeOffset.UnixEpoch } } },
+            taughtPath, string.Empty, expectedReason: "expired");
+
+        var recovered = ToolRecipeOrderedGraphExecution.Execute(pinned, passPath, passQuality);
+        var unpinnedWithProof = ToolRecipeOrderedGraphExecution.Execute(unpinned, passPath, passQuality);
+        check("T-Q02 a matching sample report allows recovery on another SHA with or without the teaching pin",
+            recovered.Status == ResultStatus.Pass && unpinnedWithProof.Status == ResultStatus.Pass
+            && recovered.SourceQuality == passQuality && unpinnedWithProof.SourceQuality == passQuality
+            && recovered.SourceContentSha256 == passBinding.ContentSha256 && recovered.SourceContentSha256 != pinned.Source.ContentSha256
+            && recovered.Steps.Single().OutputContentSha256 != sameSample.Steps.Single().OutputContentSha256
+            && pinned.Source.Path == taughtPath && pinned.Source.ContentSha256 == source.ContentSha256
+            && pinned.Source.MeasurementEvidence == calibration && pinned.Selections!.All(selection =>
+                selection.SourceBinding.ContentSha256 == source.ContentSha256),
+            $"{recovered.Status} | sample SHA-256 {recovered.SourceContentSha256}");
+
+        var raw = pinned with
+        {
+            Source = source with { Unit = "raw-height", MeasurementEvidence = HeightMeasurementEvidence.RawHeight() }
+        };
+        var rawRepeat = ToolRecipeOrderedGraphExecution.Execute(raw, passPath);
+        check("T-Q02 an uncalibrated raw-height repeat still runs on another SHA",
+            rawRepeat.Status == ResultStatus.Pass && rawRepeat.SourceContentSha256 == passBinding.ContentSha256
+            && rawRepeat.SourceQuality?.EffectiveMeasurementEvidence.State == HeightMeasurementEvidenceState.RawHeight
+            && rawRepeat.Steps.Single().Result.Metrics.Any(metric => metric.Name == "Mean" && metric.Unit == "raw-height"),
+            $"{rawRepeat.Status} | {rawRepeat.Message}");
+
+        ToolRecipeOrderedRunVerification.VerifyCalibratedRunRecords(
+            artifactRoot, recipePath, passPath, source, pinned, passBinding, calibration, labeled, refused, recovered, check);
+
+        ToolRecipeOrderedGraphExecutionResult CheckRefusal(
+            string label, ToolRecipeDocument recipe, string path, string expectedSha256,
+            SourceQualityReport? quality = null, string expectedReason = "Existing Source Quality")
+        {
+            var failure = ToolRecipeOrderedGraphExecution.Execute(recipe, path, quality);
+            check($"T-Q02 rejects {label} before measurement",
+                failure.Status == ResultStatus.Error && failure.Steps.Count == 0 && failure.SourceQuality is null
+                && failure.SourceContentSha256 == expectedSha256 && ReferenceEquals(failure.ReboundDocument, recipe)
+                && failure.Message.Contains(expectedReason, StringComparison.OrdinalIgnoreCase),
+                $"{failure.Status} | {failure.Message} | sample SHA-256 {failure.SourceContentSha256}");
+            return failure;
+        }
+    }
+
+    private static void VerifyThicknessReferenceCoverage(
+        ToolRecipeDocument template, string artifactRoot, Action<string, bool, string> check)
+    {
+        var reference = new ToolRecipeGridRectangle(0, 0, 4, 4);
+        var measurement = new ToolRecipeGridRectangle(4, 0, 2, 4);
+        var checkerboard = Enumerable.Repeat(10.0, 16).Concat(Enumerable.Repeat(14.0, 8)).ToArray();
+        var oneSide = (double[])checkerboard.Clone();
+        var noReference = (double[])checkerboard.Clone();
+        Fill(oneSide, 4, new ToolRecipeGridRectangle(0, 2, 4, 2), double.NaN);
+        Fill(noReference, 4, reference, double.NaN);
+        for (var row = 0; row < 4; row++)
+        for (var column = 0; column < 4; column++)
+        {
+            if ((row + column) % 2 != 0) checkerboard[row * 4 + column] = double.NaN;
+        }
+        var taughtPath = SaveSample("reference-checkerboard", checkerboard);
+        var taughtBinding = ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(taughtPath);
+        var document = template with
+        {
+            Source = template.Source with
+            {
+                Path = taughtPath,
+                ContentSha256 = taughtBinding.ContentSha256,
+                ByteLength = new FileInfo(taughtPath).Length,
+                GridWidth = taughtBinding.GridWidth,
+                GridHeight = taughtBinding.GridHeight
+            },
+            Selections =
+            [
+                template.Selections![0] with { GridRectangle = reference, SourceBinding = taughtBinding },
+                template.Selections![1] with { GridRectangle = measurement, SourceBinding = taughtBinding }
+            ]
+        };
+        var recipePath = Path.Combine(artifactRoot, "reference-coverage.ov3d-recipe.json");
+        ToolRecipeDocumentStore.Save(recipePath, document);
+        var checker = ToolRecipeOrderedGraphExecution.Execute(document, taughtPath);
+        var sidePath = SaveSample("reference-one-side-missing", oneSide);
+        var asymmetric = ToolRecipeOrderedGraphExecution.Execute(document, sidePath);
+        var checkerOutput = Output(checker);
+        var asymmetricOutput = Output(asymmetric);
+        var checkerCoverage = checkerOutput.ReferenceCoverage!;
+        var asymmetricCoverage = asymmetricOutput.ReferenceCoverage!;
+        check("T-Q04 the same finite total has distinct reference coverage in four exact bounds",
+            checkerCoverage.Zones.SequenceEqual([
+                new(new(0, 0, 2, 2), 4, 2, 2), new(new(0, 2, 2, 2), 4, 2, 2),
+                new(new(2, 0, 2, 2), 4, 2, 2), new(new(2, 2, 2, 2), 4, 2, 2)])
+            && asymmetricCoverage.Zones.SequenceEqual([
+                new(new(0, 0, 2, 2), 4, 4, 0), new(new(0, 2, 2, 2), 4, 0, 4),
+                new(new(2, 0, 2, 2), 4, 4, 0), new(new(2, 2, 2, 2), 4, 0, 4)])
+            && checkerCoverage.ReferenceRectangle == reference && asymmetricCoverage.ReferenceRectangle == reference,
+            $"finite checkerboard={FiniteCounts(checkerCoverage)} | one-sided={FiniteCounts(asymmetricCoverage)}");
+        check("T-Q04 coverage uses actual sample identity and leaves Thickness metrics and verdicts intact",
+            checkerCoverage.InputKind == ThicknessReferenceCoverageInputKind.C3D
+            && asymmetricCoverage.InputKind == ThicknessReferenceCoverageInputKind.C3D
+            && checkerCoverage.InputEntityId == document.Source.Id && asymmetricCoverage.InputEntityId == document.Source.Id
+            && checkerCoverage.InputContentSha256 == taughtBinding.ContentSha256
+            && asymmetricCoverage.InputContentSha256 == ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(sidePath).ContentSha256
+            && checkerCoverage.InputContentSha256 != asymmetricCoverage.InputContentSha256
+            && checker.Status == ResultStatus.Pass && asymmetric.Status == ResultStatus.Pass
+            && checkerOutput.Result.Metrics.SequenceEqual(asymmetricOutput.Result.Metrics)
+            && checkerOutput.Result.Metrics.Any(metric => metric.Name == "Mean" && metric.Value == 4)
+            && checkerOutput.ContentSha256 == checker.Steps.Single().OutputContentSha256
+            && asymmetricOutput.ContentSha256 == asymmetric.Steps.Single().OutputContentSha256,
+            $"checkerboard={checker.Status}/{checkerOutput.ContentSha256} | one-sided={asymmetric.Status}/{asymmetricOutput.ContentSha256}");
+
+        var missing = ToolRecipeOrderedGraphExecution.Execute(document, SaveSample("reference-empty", noReference));
+        var missingOutput = Output(missing);
+        check("T-Q04 an empty reference retains explicit coverage with its existing Thickness Error",
+            missing.Status == ResultStatus.Error && missingOutput.Result.Metrics.All(metric => !double.IsFinite(metric.Value))
+            && missingOutput.ReferenceCoverage?.Zones.All(zone => zone is { TotalCellCount: 4, FiniteCellCount: 0, MissingCellCount: 4 }) == true,
+            $"{missing.Status} | {missing.Message}");
+
+        var narrow = document with
+        {
+            Selections = [document.Selections[0] with { GridRectangle = new ToolRecipeGridRectangle(1, 1, 1, 3) }, document.Selections[1]]
+        };
+        var narrowCoverage = Output(ToolRecipeOrderedGraphExecution.Execute(narrow, taughtPath)).ReferenceCoverage!;
+        check("T-Q04 narrow odd reference skips empty zones and assigns the remainder to the right",
+            narrowCoverage.Zones.SequenceEqual([new(new(1, 1, 1, 1), 1, 1, 0), new(new(1, 2, 1, 2), 2, 1, 1)]),
+            $"zones={narrowCoverage.Zones.Count} | finite={FiniteCounts(narrowCoverage)}");
+
+        string SaveSample(string name, double[] values)
+        {
+            var path = Path.Combine(artifactRoot, name + ".C3D");
+            C3DHeightFieldSnapshot.CreateForVerification(template.Source.Id, 4, 6, values).SaveC3D(path);
+            return path;
+        }
+
+        static ToolRecipeHeightMeasurementOutput Output(ToolRecipeOrderedGraphExecutionResult execution) =>
+            (ToolRecipeHeightMeasurementOutput)execution.Steps.Single().RuntimeOutput!;
+
+        static string FiniteCounts(ThicknessReferenceCoverage coverage) =>
+            string.Join(",", coverage.Zones.Select(zone => zone.FiniteCellCount));
+    }
+
+    private static void VerifyThrownStepStopsWithPriorEvidence(
+        ToolRecipeDocument template, C3DHeightFieldSnapshot raw, string taughtPath,
+        ToolRecipeOrderedGraphExecutionResult taught, string artifactRoot, Action<string, bool, string> check)
+    {
+        var a3Step = taught.Steps.Single(step => step.RuntimeOutput is C3DTransformedHeightField);
+        var field = (C3DTransformedHeightField)a3Step.RuntimeOutput!;
+        var target = field.Cells.Single(cell => cell.Row == field.RowCount / 2 && cell.Column == field.ColumnCount / 2);
+        if (!target.HasValue) throw new InvalidDataException("The taught midpoint for the Point Pair regression fixture is missing.");
+        var other = field.Cells.First(cell => cell.HasValue && Math.Abs(cell.SourceRow - target.SourceRow) > 3);
+        var pair = new ToolRecipeSelection(
+            "selection.q05.point-pair", "Q05 Point Pair", ToolRecipeSelectionKinds.PointSet,
+            template.Source.Id, field.ReferenceFrameId, ToolRecipeSelectionSourceBindingVerifier.FromTransformedHeightField(field),
+            null, [Point(target), Point(other)], null);
+        var step = new ToolRecipeStep(
+            "step.q05.point-pair", "point-pair-dimensions", "Point Pair Dimensions", 1,
+            [field.OutputEntityId, pair.Id], "result.q05.point-pair",
+            [new("ExpectedDistance", "1"), new("DistanceTolerance", "10000"),
+                new("ExpectedPlanarWidth", "1"), new("PlanarWidthTolerance", "10000"),
+                new("ExpectedElevationAngleDegrees", "0"), new("ElevationAngleToleranceDegrees", "180")]);
+        var recipe = template with
+        {
+            Source = template.Source with { Path = taughtPath },
+            Steps = [.. template.Steps.Take(a3Step.Order), step, .. template.Steps.Skip(a3Step.Order)],
+            Selections = [.. template.Selections!, pair]
+        };
+        var recipePath = Path.Combine(artifactRoot, "point-pair-ordered-replay.ov3d-recipe.json");
+        ToolRecipeDocumentStore.Save(recipePath, recipe);
+        var path = Path.Combine(artifactRoot, "point-pair-missing-from-repeat.C3D");
+        var missing = raw.Values.ToArray();
+        Fill(missing, raw.Width, new ToolRecipeGridRectangle(target.SourceRow - 1, target.SourceColumn - 1, 3, 3), double.NaN);
+        C3DHeightFieldSnapshot.CreateForVerification(raw.EntityId, raw.Width, raw.Height, missing).SaveC3D(path);
+        var sampleSha256 = ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(path).ContentSha256;
+        var ready = ToolRecipeOrderedGraphExecution.CanExecute(recipe, out var readiness);
+        var failed = ToolRecipeOrderedGraphExecution.Execute(recipe, path);
+        var attemptedCount = a3Step.Order + 1;
+        check("T-Q05 a thrown Point Pair step retains prior steps, source identity and the attempted error step",
+            ready && failed.Status == ResultStatus.Error && failed.SourceContentSha256 == sampleSha256
+            && failed.SourceQuality?.Source.ContentSha256 == sampleSha256
+            && failed.ReboundDocument.Source.ContentSha256 == sampleSha256
+            && failed.Steps.Count == attemptedCount
+            && failed.Steps.Select(result => result.StepId).SequenceEqual(recipe.Steps.Take(attemptedCount).Select(authored => authored.Id))
+            && failed.Steps.Take(a3Step.Order).All(result => result.Result.Status == ResultStatus.Pass && result.OutputContentSha256 is not null)
+            && failed.Steps[a3Step.Order - 1].RuntimeOutput is C3DTransformedHeightField retainedField
+            && !retainedField.Cells[target.Row * field.ColumnCount + target.Column].HasValue
+            && failed.Steps[^1] is { RuntimeOutput: null, OutputContentSha256: null, Result: { Status: ResultStatus.Error, Metrics.Count: 0, Overlays.Count: 0 } }
+            && failed.Steps[^1].Result.Message.Contains(step.Id, StringComparison.Ordinal)
+            && failed.Steps[^1].Result.Message.Contains("missing height cell", StringComparison.Ordinal)
+            && failed.Message.Contains($"Step {attemptedCount}", StringComparison.Ordinal)
+            && failed.Message.Contains(step.Id, StringComparison.Ordinal)
+            && failed.Message.Contains("missing height cell", StringComparison.Ordinal),
+            $"{readiness} | {failed.Status} steps={failed.Steps.Count} sourceSha256={failed.SourceContentSha256} | {failed.Message}");
+
+        ToolRecipeOrderedRunVerification.VerifyPointPairErrorRecord(
+            artifactRoot, recipePath, path, recipe, failed, sampleSha256, attemptedCount, check);
+
+        var recovered = ToolRecipeOrderedGraphExecution.Execute(recipe, taughtPath);
+        check("T-Q05 a valid sample runs the Point Pair and the step sequence omitted after the error",
+            recovered.Status == ResultStatus.Pass && recovered.Steps.Count == recipe.Steps.Count
+            && recovered.Steps[a3Step.Order] is { Result.Status: ResultStatus.Pass, OutputContentSha256: not null }
+            && recovered.Steps[a3Step.Order].Result.Metrics.Count != 0
+            && recovered.SourceContentSha256 == raw.ContentSha256 && recovered.SourceContentSha256 != sampleSha256,
+            $"{recovered.Status} steps={recovered.Steps.Count} | {recovered.Message}");
+
+        static ToolRecipeSelectionPoint Point(C3DTransformedHeightCell cell) =>
+            new(new("grid-cell", cell.Row, cell.Column), new(cell.Column, cell.Height, cell.Row), cell.Height);
+    }
+
     private static ToolRecipeThresholdCandidate CreateMappingCandidate(
         ToolRecipeStep step,
         string metricName,
@@ -2202,6 +2762,97 @@ internal static class ToolRecipeValidationSetVerification
         workbench.RunValidationSetAsync().GetAwaiter().GetResult();
         return workbench.ValidationThresholdCandidates.Any(candidate =>
             candidate.CandidateId == candidateId);
+    }
+
+    private static void VerifyThresholdTestReplayGate(
+        string root, ToolRecipeDocument document, ToolRecipeValidationSetResult result, string selectedCandidateId,
+        string unassignedPath, string testPath, Action<string, bool, string> check)
+    {
+        var recipePath = Path.Combine(root, "threshold-replay-gate.ov3d-recipe.json");
+        ToolRecipeDocumentStore.Save(recipePath, document, out var recipeSha);
+        var tuning = result.Samples.Where(sample => sample.EffectiveUsage == ToolRecipeValidationUsage.Adjustment)
+            .Select(sample => new ToolRecipeValidationSampleDefinition(sample.Order, sample.SourcePath, sample.Role)).ToArray();
+        var unassigned = new ToolRecipeValidationSampleDefinition(tuning.Length + 1, unassignedPath, ToolRecipeValidationSampleRole.HeldOut)
+        {
+            Expectation = ToolRecipeValidationExpectation.Unset,
+            Usage = ToolRecipeValidationUsage.Adjustment
+        };
+        var tuningPaths = tuning.Select(sample => sample.SourcePath).Append(unassignedPath).ToArray();
+        ToolRecipeValidationSetDefinitionStore.SaveForRecipe(recipePath,
+            new ToolRecipeValidationSetDefinition(ToolRecipeValidationSetDefinition.CurrentSchemaVersion,
+                document.Name, document.Source.ContentSha256!, [.. tuning, unassigned]));
+        var manifestPath = ToolRecipeValidationSetDefinitionStore.GetPathForRecipe(recipePath);
+        var manifestBytes = File.ReadAllBytes(manifestPath);
+        using var workbench = new ToolWorkbenchViewModel(Path.Combine(root, "recent-threshold-replay-gate.json"));
+        if (!workbench.TryOpenTeachingRecipe(recipePath, out var message))
+        {
+            check("Test replay eligibility opens the fixture", false, message);
+            return;
+        }
+
+        var runCount = 0;
+        workbench.ValidationRunCompleted += (_, _) => runCount++;
+        var onlyTuning = ApplyAfterExplicitValidation();
+        var firstState = workbench.ReplayValidationThresholdHeldOutCommand.CanExecute(null);
+        var onlyTuningState = onlyTuning && !firstState && workbench.ValidationSetSamples.Any(sample =>
+            sample.IsUnset && sample.IsAdjustment && sample.Role == ToolRecipeValidationSampleRole.HeldOut);
+        workbench.DiscardSelectedStepParameterDraft();
+
+        workbench.SetValidationSetSources([.. tuningPaths, testPath]);
+        SetRole(workbench, testPath, ToolRecipeValidationSampleRole.Good);
+        SetRole(workbench, testPath, ToolRecipeValidationSampleRole.HeldOut);
+        var addDidNotExecute = runCount == 1 && workbench.ValidationSetSamples.Last().IsHeldOut;
+        var withTest = ApplyAfterExplicitValidation();
+        var addedState = workbench.ReplayValidationThresholdHeldOutCommand.CanExecute(null);
+        workbench.DiscardSelectedStepParameterDraft();
+
+        workbench.SetValidationSetSources(tuningPaths);
+        var removeDidNotExecute = runCount == 2 && workbench.ValidationSetSamples.All(sample => !sample.IsHeldOut);
+        var afterRemoval = ApplyAfterExplicitValidation();
+        var removedState = workbench.ReplayValidationThresholdHeldOutCommand.CanExecute(null);
+        workbench.DiscardSelectedStepParameterDraft();
+
+        check("Test replay uses the same eligibility after Test addition and removal",
+            onlyTuningState && addDidNotExecute && withTest && addedState && removeDidNotExecute && afterRemoval
+                && !removedState && runCount == 3 && workbench.ValidationThresholdHeldOutSamples.Count == 0,
+            $"TuningOnly={firstState};TestAdded={addedState};TestRemoved={removedState};"
+                + $"runs={runCount};editsExecuted={!(addDidNotExecute && removeDidNotExecute)};applies={onlyTuning}/{withTest}/{afterRemoval}");
+
+        workbench.SetValidationSetSources(tuning.Where(sample => sample.Role == ToolRecipeValidationSampleRole.Good)
+            .Select(sample => sample.SourcePath).Append(unassignedPath));
+        var singleClassDidNotExecute = runCount == 3;
+        workbench.RunValidationSetAsync().GetAwaiter().GetResult();
+        ToolRecipeDocumentStore.Load(recipePath, out var afterRecipeSha);
+        check("single-class Workbench cannot apply and tied analysis only selects after an explicit Apply",
+            singleClassDidNotExecute && runCount == 4 && workbench.ValidationThresholdCandidates.Count == 0
+                && !workbench.ProposeValidationThresholdCandidateCommand.CanExecute(null)
+                && !workbench.ApplyValidationThresholdCandidateCommand.CanExecute(null)
+                && !workbench.IsValidationThresholdCandidateApplied && !workbench.HasPendingStepParameterChanges
+                && recipeSha == afterRecipeSha && File.ReadAllBytes(manifestPath).SequenceEqual(manifestBytes)
+                && !File.Exists(ToolRecipeThresholdCorrectionEvidenceStore.GetPathForRecipe(recipePath)),
+            $"runs={runCount};singleClassCandidates={workbench.ValidationThresholdCandidates.Count};"
+                + $"recipeBytesPreserved={recipeSha == afterRecipeSha}");
+
+        bool ApplyAfterExplicitValidation()
+        {
+            var countBefore = runCount;
+            if (!RunThresholdWorkbench(workbench, selectedCandidateId))
+            {
+                return false;
+            }
+
+            var candidates = workbench.ValidationThresholdCandidates;
+            var tied = candidates.GroupBy(candidate => candidate.ErrorCount).Any(group => group.Count() > 1);
+            var noAutomaticAction = tied && runCount == countBefore + 1
+                && !workbench.IsValidationThresholdCandidateApplied && !workbench.HasPendingStepParameterChanges
+                && workbench.ValidationThresholdHeldOutSamples.Count == 0
+                && workbench.PipelineSteps.Single().Parameters.Single(parameter => parameter.Name == "MinimumThickness").Value == "0";
+            workbench.SelectedValidationThresholdCandidate = candidates.Single(candidate => candidate.CandidateId == selectedCandidateId);
+            workbench.ReviewValidationThresholdCandidateCommand.Execute(null);
+            workbench.ApplyValidationThresholdCandidateCommand.Execute(null);
+            return noAutomaticAction && runCount == countBefore + 1
+                && workbench.IsValidationThresholdCandidateApplied && workbench.HasPendingStepParameterChanges;
+        }
     }
 
     private static bool StageCurrentSource(ToolWorkbenchViewModel workbench, string expectedSourcePath)

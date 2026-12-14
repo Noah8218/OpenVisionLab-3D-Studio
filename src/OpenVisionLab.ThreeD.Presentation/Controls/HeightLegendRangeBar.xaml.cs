@@ -11,6 +11,15 @@ namespace OpenVisionLab.ThreeD.Presentation.Controls;
 /// <summary>Pointer geometry and keyboard plumbing only; bound commands own ranges and cancellation.</summary>
 public partial class HeightLegendRangeBar : UserControl
 {
+    public static readonly DependencyProperty SliceMinimumProperty = Register(nameof(SliceMinimum), typeof(double), double.NaN);
+    public static readonly DependencyProperty SliceMaximumProperty = Register(nameof(SliceMaximum), typeof(double), double.NaN);
+    public static readonly DependencyProperty CanStartSliceProperty = Register(nameof(CanStartSlice), typeof(bool), false);
+    public static readonly DependencyProperty IsSliceActiveProperty = Register(nameof(IsSliceActive), typeof(bool), false);
+    public static readonly DependencyProperty SliceCaptionProperty = Register(nameof(SliceCaption), typeof(string), string.Empty);
+    public static readonly DependencyProperty SliceHelpProperty = Register(nameof(SliceHelp), typeof(string), string.Empty);
+    public static readonly DependencyProperty SliceAllCaptionProperty = Register(nameof(SliceAllCaption), typeof(string), string.Empty);
+    public static readonly DependencyProperty SliceLowerCaptionProperty = Register(nameof(SliceLowerCaption), typeof(string), string.Empty);
+    public static readonly DependencyProperty SliceUpperCaptionProperty = Register(nameof(SliceUpperCaption), typeof(string), string.Empty);
     public static readonly DependencyProperty MinimumProperty = Register(nameof(Minimum), typeof(double), 0d);
     public static readonly DependencyProperty MaximumProperty = Register(nameof(Maximum), typeof(double), 1d);
     public static readonly DependencyProperty DataMinimumProperty = Register(nameof(DataMinimum), typeof(double), 0d);
@@ -37,6 +46,18 @@ public partial class HeightLegendRangeBar : UserControl
     private static readonly DependencyPropertyKey IsEffectivelyCollapsedPropertyKey = DependencyProperty.RegisterReadOnly(nameof(IsEffectivelyCollapsed), typeof(bool), typeof(HeightLegendRangeBar), new PropertyMetadata(false));
     public static readonly DependencyProperty IsEffectivelyCollapsedProperty = IsEffectivelyCollapsedPropertyKey.DependencyProperty;
     public static readonly DependencyProperty SpaceConstraintCaptionProperty = Register(nameof(SpaceConstraintCaption), typeof(string), "Maximize pane to show legend");
+    public double SliceMinimum { get => (double)GetValue(SliceMinimumProperty); set => SetValue(SliceMinimumProperty, value); }
+    public double SliceMaximum { get => (double)GetValue(SliceMaximumProperty); set => SetValue(SliceMaximumProperty, value); }
+    public bool CanStartSlice { get => (bool)GetValue(CanStartSliceProperty); set => SetValue(CanStartSliceProperty, value); }
+    public bool IsSliceActive { get => (bool)GetValue(IsSliceActiveProperty); set => SetValue(IsSliceActiveProperty, value); }
+    public string SliceCaption { get => (string)GetValue(SliceCaptionProperty); set => SetValue(SliceCaptionProperty, value); }
+    public string SliceHelp { get => (string)GetValue(SliceHelpProperty); set => SetValue(SliceHelpProperty, value); }
+    public string SliceAllCaption { get => (string)GetValue(SliceAllCaptionProperty); set => SetValue(SliceAllCaptionProperty, value); }
+    public string SliceLowerCaption { get => (string)GetValue(SliceLowerCaptionProperty); set => SetValue(SliceLowerCaptionProperty, value); }
+    public string SliceUpperCaption { get => (string)GetValue(SliceUpperCaptionProperty); set => SetValue(SliceUpperCaptionProperty, value); }
+
+    private double ActiveMinimum => IsSliceActive && double.IsFinite(SliceMinimum) ? SliceMinimum : Minimum;
+    private double ActiveMaximum => IsSliceActive && double.IsFinite(SliceMaximum) ? SliceMaximum : Maximum;
     private bool editingUpper;
     private string numericInputInitialText = string.Empty;
 
@@ -76,18 +97,26 @@ public partial class HeightLegendRangeBar : UserControl
 
     private void UpdateGeometry()
     {
-        if (Track is null || !double.IsFinite(Minimum) || !double.IsFinite(Maximum)) return;
+        if (Track is null || !double.IsFinite(ActiveMinimum) || !double.IsFinite(ActiveMaximum)) return;
         // 공간 때문에 접은 표시는 저장된 사용자 설정을 변경하지 않는다.
         SetValue(IsEffectivelyCollapsedPropertyKey, IsCompactLayout || IsCollapsed);
         RangePlotRow.Height = IsEffectivelyCollapsed ? new GridLength(0) : ColorStyle == "tolerance" ? new GridLength(60) : PlotHeight;
         GradientTrack.Height = TrackSpan;
         Canvas.SetTop(GradientTrack, 6);
-        Canvas.SetTop(UpperHandle, TopFor(Maximum));
-        Canvas.SetTop(LowerHandle, TopFor(Minimum));
-        UpperHandle.ToolTip = Maximum.ToString("0.##", CultureInfo.CurrentCulture);
-        LowerHandle.ToolTip = Minimum.ToString("0.##", CultureInfo.CurrentCulture);
-        Canvas.SetTop(RangeBody, TopFor(Maximum) + 6);
-        RangeBody.Height = Math.Max(1, TopFor(Minimum) - TopFor(Maximum));
+        var splitHandles = IsSliceActive && TopFor(ActiveMinimum) - TopFor(ActiveMaximum) < 12;
+        UpperHandle.Width = LowerHandle.Width = splitHandles ? 12 : 22;
+        Canvas.SetLeft(LowerHandle, splitHandles ? 14 : 1);
+        UpperValueLabel.Text = ActiveMaximum.ToString("0.##", CultureInfo.CurrentCulture);
+        LowerValueLabel.Text = ActiveMinimum.ToString("0.##", CultureInfo.CurrentCulture);
+        AboveSlice.Height = IsSliceActive ? TopFor(ActiveMaximum) : 0;
+        BelowSlice.Height = IsSliceActive ? TrackSpan - TopFor(ActiveMinimum) : 0;
+        Canvas.SetTop(BelowSlice, TopFor(ActiveMinimum) + 6);
+        Canvas.SetTop(UpperHandle, TopFor(ActiveMaximum));
+        Canvas.SetTop(LowerHandle, TopFor(ActiveMinimum));
+        UpperHandle.ToolTip = ActiveMaximum.ToString("0.##", CultureInfo.CurrentCulture);
+        LowerHandle.ToolTip = ActiveMinimum.ToString("0.##", CultureInfo.CurrentCulture);
+        Canvas.SetTop(RangeBody, TopFor(ActiveMaximum) + 6);
+        RangeBody.Height = Math.Max(1, TopFor(ActiveMinimum) - TopFor(ActiveMaximum));
         AutomaticUpperLine.Y1 = AutomaticUpperLine.Y2 = TopFor(DataMaximum) + 6;
         AutomaticLowerLine.Y1 = AutomaticLowerLine.Y2 = TopFor(DataMinimum) + 6;
         var histogram = new System.Text.StringBuilder();
@@ -103,16 +132,16 @@ public partial class HeightLegendRangeBar : UserControl
                 histogram.Append(string.Create(CultureInfo.InvariantCulture, $"M 0,{top:R} H {width:R} V {bottom:R} H 0 Z "));
             }
         HeightHistogram.Data = histogram.Length > 0 ? Geometry.Parse(histogram.ToString()) : Geometry.Empty;
-        var upperTop = Math.Clamp(TopFor(Maximum), 0, Math.Max(0, Track.ActualHeight - 28));
-        var lowerTop = Math.Clamp(Math.Max(TopFor(Minimum), upperTop + 14), 14, Math.Max(14, Track.ActualHeight - 14));
+        var upperTop = Math.Clamp(TopFor(ActiveMaximum), 0, Math.Max(0, Track.ActualHeight - 28));
+        var lowerTop = Math.Clamp(Math.Max(TopFor(ActiveMinimum), upperTop + 14), 14, Math.Max(14, Track.ActualHeight - 14));
         Canvas.SetTop(UpperValueLabel, upperTop);
         Canvas.SetTop(LowerValueLabel, lowerTop);
-        var intermediateVisible = TopFor(Minimum) - TopFor(Maximum) >= 64;
+        var intermediateVisible = TopFor(ActiveMinimum) - TopFor(ActiveMaximum) >= 64;
         var labels = new[] { UpperQuarterLabel, MiddleLabel, LowerQuarterLabel };
         for (var index = 0; index < labels.Length; index++)
         {
             var fraction = (index + 1) / 4.0;
-            var value = Maximum * (1 - fraction) + Minimum * fraction;
+            var value = ActiveMaximum * (1 - fraction) + ActiveMinimum * fraction;
             labels[index].Text = value.ToString("0.##", CultureInfo.CurrentCulture);
             labels[index].Visibility = intermediateVisible ? Visibility.Visible : Visibility.Collapsed;
             Canvas.SetTop(labels[index], TopFor(value));
@@ -130,10 +159,11 @@ public partial class HeightLegendRangeBar : UserControl
         if (Track.IsVisible) Dispatcher.InvokeAsync(() => { if (Track.IsVisible) UpdateGeometry(); }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
     private void OnDragStarted(object sender, DragStartedEventArgs args) { if (sender is Thumb thumb) thumb.Focus(); Send(HeightLegendEditKind.Begin); }
-    private void OnUpperDrag(object sender, DragDeltaEventArgs args) => Send(HeightLegendEditKind.Upper, Maximum - args.VerticalChange * ValuePerPixel);
-    private void OnLowerDrag(object sender, DragDeltaEventArgs args) => Send(HeightLegendEditKind.Lower, Minimum - args.VerticalChange * ValuePerPixel);
+    private void OnUpperDrag(object sender, DragDeltaEventArgs args) => Send(HeightLegendEditKind.Upper, ActiveMaximum - args.VerticalChange * ValuePerPixel);
+    private void OnLowerDrag(object sender, DragDeltaEventArgs args) => Send(HeightLegendEditKind.Lower, ActiveMinimum - args.VerticalChange * ValuePerPixel);
     private void OnBodyDrag(object sender, DragDeltaEventArgs args) => Send(HeightLegendEditKind.Shift, -args.VerticalChange * ValuePerPixel);
     private void OnDragCompleted(object sender, DragCompletedEventArgs args) => Send(args.Canceled ? HeightLegendEditKind.Cancel : HeightLegendEditKind.Commit);
+    private void OnStartSlice(object sender, RoutedEventArgs args) { Send(HeightLegendEditKind.Slice); args.Handled = true; }
     private void OnAuto(object sender, RoutedEventArgs args) { Send(HeightLegendEditKind.Reset); args.Handled = true; }
     private void OnToggleCollapsed(object sender, RoutedEventArgs args) { if (!IsCompactLayout) SetCurrentValue(IsCollapsedProperty, !IsCollapsed); args.Handled = true; }
     private void OnTrackDoubleClick(object sender, MouseButtonEventArgs args) { if (args.ClickCount == 2) OnAuto(sender, args); }
@@ -154,8 +184,8 @@ public partial class HeightLegendRangeBar : UserControl
         else if (args.Key is Key.Home or Key.End) Send(upper ? HeightLegendEditKind.Upper : HeightLegendEditKind.Lower, args.Key == Key.Home ? DataMinimum : DataMaximum);
         else if (args.Key is Key.Up or Key.Down or Key.Left or Key.Right)
         {
-            var change = (Maximum - Minimum) * (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 0.1 : 0.01) * (args.Key is Key.Up or Key.Right ? 1 : -1);
-            Send(upper ? HeightLegendEditKind.Upper : HeightLegendEditKind.Lower, (upper ? Maximum : Minimum) + change);
+            var change = (ActiveMaximum - ActiveMinimum) * (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 0.1 : 0.01) * (args.Key is Key.Up or Key.Right ? 1 : -1);
+            Send(upper ? HeightLegendEditKind.Upper : HeightLegendEditKind.Lower, (upper ? ActiveMaximum : ActiveMinimum) + change);
         }
         else return;
         args.Handled = true;
@@ -172,8 +202,10 @@ public partial class HeightLegendRangeBar : UserControl
     {
         editingUpper = upper;
         Send(HeightLegendEditKind.Begin);
-        InputCaption.Text = upper ? UpperCaption : LowerCaption;
-        numericInputInitialText = (upper ? Maximum : Minimum).ToString("0.##", CultureInfo.CurrentCulture);
+        InputCaption.Text = IsSliceActive
+            ? upper ? SliceUpperCaption : SliceLowerCaption
+            : upper ? UpperCaption : LowerCaption;
+        numericInputInitialText = (upper ? ActiveMaximum : ActiveMinimum).ToString("0.##", CultureInfo.CurrentCulture);
         NumericInput.Text = numericInputInitialText;
         NumericPopup.IsOpen = true;
     }

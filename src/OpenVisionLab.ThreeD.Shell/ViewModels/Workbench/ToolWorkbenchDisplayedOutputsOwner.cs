@@ -359,21 +359,21 @@ public sealed class ToolWorkbenchDisplayedOutputItem : INotifyPropertyChanged
     public string Id => Artifact.Id;
     public string DisplayName => Artifact.DisplayName;
     public bool IsGalleryData => IsImageData || Contract is "ConnectedRegionArtifact" or "EditableRegionArtifact";
-    public string GalleryName => NodeKind == "Source" ? Label("원본 높이 맵", "Original height map") : PipelineStep?.ToolId switch
+    public string GalleryName => NodeKind == "Source" ? Label("원본 Height Map", "Original height map") : PipelineStep?.ToolId switch
     {
-        "remove-outlier-pixels" => Label("정리된 높이 맵", "Cleaned height map"),
-        "nine-point-surface-compensation" => Label("보정 높이 맵", "Compensated height map"),
-        "level-surface" => Label("수평 높이 맵", "Leveled height map"),
+        "remove-outlier-pixels" => Label("정리된 Height Map", "Cleaned height map"),
+        "nine-point-surface-compensation" => Label("보정 Height Map", "Compensated height map"),
+        "level-surface" => Label("수평 Height Map", "Leveled height map"),
         "datum-plane-raw-height-deviation" => Label("평면 편차 맵", "Plane deviation map"),
-        "filter" => Label("필터 높이 맵", "Filtered height map"),
-        "height-threshold-background-removal" => Label("남은 높이 맵", "Remaining height map"),
+        "filter" => Label("필터 Height Map", "Filtered height map"),
+        "height-threshold-background-removal" => Label("남은 Height Map", "Remaining height map"),
         "signed-delta-background-subtraction" => Label("높이 차이 맵", "Height difference map"),
         "connected-region" or "editable-region" => Label("영역", "Region"),
         _ => DisplayName
     };
     public string GalleryProducer => PipelineStep is { } step ? $"{step.Order} {(step.ToolName == step.Tool.Name ? step.Tool.DisplayName : step.ToolName)}" : Label("3D 입력", "3D input");
     public string GalleryMetadata => Artifact.ValidSampleCount is { } valid && Artifact.MissingSampleCount is { } missing && valid + missing > 0
-        ? $"{GalleryProducer} · {Label("결측", "Missing")} {100.0 * missing / (valid + missing):0.0}%"
+        ? $"{GalleryProducer} · {Label("값 없음", "Missing")} {100.0 * missing / (valid + missing):0.0}%"
         : $"{GalleryProducer} · {StateDisplay}";
     public string GalleryRole => galleryRole;
     public bool IsShownInGallery => isShownInGallery;
@@ -381,7 +381,7 @@ public sealed class ToolWorkbenchDisplayedOutputItem : INotifyPropertyChanged
     public string GalleryLeftLabel => $"{GalleryName} {Label("왼쪽 창에 표시", "Show in left pane")}";
     public string GalleryRightLabel => $"{GalleryName} {Label("오른쪽 창에 표시", "Show in right pane")}";
     public string GalleryPreviewSummary => $"{(Artifact.GridWidth is { } width && Artifact.GridHeight is { } height ? $"{width} × {height} · " : string.Empty)}{Artifact.Unit}" + Environment.NewLine +
-        $"{Label("높이", "Height")} {FormatValue(Artifact.Minimum)} – {FormatValue(Artifact.Maximum)} · {Label("유효", "Valid")} {FormatCount(Artifact.ValidSampleCount)} · {Label("결측", "Missing")} {FormatCount(Artifact.MissingSampleCount)}" + Environment.NewLine +
+        $"{Label("높이", "Height")} {FormatValue(Artifact.Minimum)} – {FormatValue(Artifact.Maximum)} · {Label("값 있음", "Valid")} {FormatCount(Artifact.ValidSampleCount)} · {Label("값 없음", "Missing")} {FormatCount(Artifact.MissingSampleCount)}" + Environment.NewLine +
         $"{StateDisplay} · {Availability}";
     public string GalleryIdentitySummary => $"{GalleryMetadata}{Environment.NewLine}{DisplayName}{Environment.NewLine}{Id} · {ContractDisplay} · {Artifact.Unit}";
     public string Contract => Artifact.Contract;

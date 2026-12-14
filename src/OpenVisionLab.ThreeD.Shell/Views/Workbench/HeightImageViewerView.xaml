@@ -12,6 +12,9 @@
              FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic"
              Focusable="True"
              SizeChanged="Viewer_SizeChanged"
+             ContextMenuOpening="OnHeightContextMenuOpening"
+             behaviors:HeightImageViewerKeyboardBehavior.PinCellCommand="{Binding PinCellCommand}"
+             behaviors:HeightImageViewerKeyboardBehavior.UnpinCommand="{Binding UnpinCommand}"
              behaviors:HeightImageViewerKeyboardBehavior.IsEnabled="True"
              behaviors:HeightImageViewerKeyboardBehavior.ApplyRoiCommand="{Binding RoiWorkspace.ApplyCommand}"
              behaviors:HeightImageViewerKeyboardBehavior.CancelRoiCommand="{Binding RoiWorkspace.CancelCommand}"
@@ -80,6 +83,15 @@
         </Style>
     </UserControl.Resources>
     <UserControl.ContextMenu><ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+        <MenuItem Header="{views:ThreeDText Key=ThreeD.HeightImage.Pin, Korean='기준점 고정', English='Pin point'}" InputGestureText="Shift+Click"
+            Command="{Binding PlacementTarget.DataContext.PinCellCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+            CommandParameter="{Binding PlacementTarget.PinLocation, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+            Visibility="{Binding PlacementTarget.UseEmbeddedChrome, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibilityConverter}}"
+            AutomationProperties.AutomationId="HeightPinMenu" />
+        <MenuItem Header="{views:ThreeDText Key=ThreeD.HeightImage.Unpin, Korean='고정 해제', English='Unpin'}" InputGestureText="Esc"
+            Command="{Binding PlacementTarget.DataContext.UnpinCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+            Visibility="{Binding PlacementTarget.UseEmbeddedChrome, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibilityConverter}}"
+            AutomationProperties.AutomationId="HeightUnpinMenu" />
         <MenuItem Header="{views:ThreeDText Key=ThreeD.Roi.Apply, Korean='ROI 적용', English='Apply ROI'}" Command="{Binding RoiWorkspace.ApplyCommand}" />
         <MenuItem Header="{views:ThreeDText Key=ThreeD.Roi.Cancel, Korean='ROI 취소', English='Cancel ROI'}" Command="{Binding RoiWorkspace.CancelCommand}" />
         <MenuItem Header="{Binding Localization.HeightImageRoiDelete}" Command="{Binding RoiWorkspace.DeleteCommand}" AutomationProperties.AutomationId="HeightImageRoiDeleteMenu" />
@@ -95,6 +107,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -447,7 +460,42 @@
 
         </Grid>
 
-        <Border x:Name="HeightImageCursorStatus" Grid.Row="2"
+        <Border x:Name="HeightPinnedProfile" Grid.Row="2" AutomationProperties.AutomationId="HeightPinnedProfile"
+                BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThreeD.DividerBrush}" Background="{DynamicResource ThreeD.PanelBrush}"
+                Padding="6,2,8,4" Visibility="{Binding HasPinnedPoint, Converter={StaticResource BoolToVisibilityConverter}}">
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="44" /></Grid.RowDefinitions>
+                <DockPanel>
+                    <Button x:Name="HeightUnpin" DockPanel.Dock="Right" Style="{StaticResource HeightOverlayButtonStyle}" Command="{Binding UnpinCommand}"
+                            ToolTip="{views:ThreeDText Key=ThreeD.HeightImage.Unpin, Korean='고정 해제', English='Unpin'}" AutomationProperties.AutomationId="HeightUnpin"
+                            AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}"><ui:SymbolIcon Symbol="Dismiss24" FontSize="15" /></Button>
+                    <ToggleButton x:Name="HeightProfileX" Content="X" Command="{Binding ProfileAxisCommand}" CommandParameter="X"
+                                  IsChecked="{Binding PinnedProfile.IsX, Mode=OneWay, FallbackValue=False}" Style="{StaticResource HeightOverlayToggleStyle}"
+                                  ToolTip="{views:ThreeDText Key=ThreeD.HeightImage.ProfileX, Korean='X 단면', English='X profile'}"
+                                  AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}" AutomationProperties.AutomationId="HeightProfileX" />
+                    <ToggleButton x:Name="HeightProfileY" Content="Y" Command="{Binding ProfileAxisCommand}" CommandParameter="Y"
+                                  IsChecked="{Binding PinnedProfile.IsY, Mode=OneWay, FallbackValue=False}" Style="{StaticResource HeightOverlayToggleStyle}"
+                                  ToolTip="{views:ThreeDText Key=ThreeD.HeightImage.ProfileY, Korean='Y 단면', English='Y profile'}"
+                                  AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}" AutomationProperties.AutomationId="HeightProfileY" />
+                    <TextBlock Text="{Binding PinnedProfile.AxisRange}" VerticalAlignment="Center" FontSize="11.5"
+                               Margin="6,0,2,0" Foreground="{DynamicResource ThreeD.TextBrush}" TextWrapping="Wrap" />
+                </DockPanel>
+                <DockPanel Grid.Row="1">
+                    <Grid Margin="0,0,6,0" TextBlock.FontSize="11" TextBlock.Foreground="{DynamicResource ThreeD.SecondaryTextBrush}">
+                        <TextBlock VerticalAlignment="Top" Text="{Binding PinnedProfile.Maximum, StringFormat={}{0:0.##}}" />
+                        <TextBlock VerticalAlignment="Bottom" Text="{Binding PinnedProfile.Minimum, StringFormat={}{0:0.##}}" />
+                    </Grid>
+                    <Canvas x:Name="HeightPinChart" ClipToBounds="True" Background="{DynamicResource ThreeD.ViewportBrush}"
+                            SizeChanged="HeightPinChart_SizeChanged" IsHitTestVisible="False">
+                        <Path x:Name="HeightPinTrace" Stroke="{StaticResource HeightProfile.LineBrush}" StrokeThickness="1.25" StrokeLineJoin="Round" />
+                        <Line x:Name="HeightPinGuide" Stroke="{DynamicResource ThreeD.InfoBrush}" StrokeDashArray="3 2" />
+                        <Ellipse x:Name="HeightPinDot" Width="7" Height="7" Fill="{StaticResource HeightProfile.LineBrush}" Stroke="{StaticResource HeightProfile.OutlineBrush}" />
+                    </Canvas>
+                </DockPanel>
+            </Grid>
+        </Border>
+
+        <Border x:Name="HeightImageCursorStatus" Grid.Row="3"
                 Height="24"
                 Padding="10,0"
                 Background="#1A1A1A"

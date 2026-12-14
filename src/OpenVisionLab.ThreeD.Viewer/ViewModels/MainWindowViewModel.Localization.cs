@@ -14,6 +14,7 @@ public sealed partial class MainWindowViewModel
             nameof(SelectedColorMode),
             nameof(C3DHeightLegendMode),
             nameof(C3DHeightLegendInformation),
+            nameof(C3DHeightRangeStatus),
             nameof(RenderDensityModes),
             nameof(ImportedMeshLayerLabel),
             nameof(GlbSampleSummary),

@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Windows;
 using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Viewer.Models;
+using OpenVisionLab.ThreeD.Viewer.Rendering;
 using SharpGL;
 
 namespace OpenVisionLab.ThreeD.Viewer;
@@ -41,6 +42,11 @@ public sealed partial class OpenVisionThreeDViewerControl
         try
         {
             var point = c3dSample.ReadPoint(row, column);
+            if (!ViewerC3DGridDisplayGeometry.InHeightSlice(viewModel.C3DHeightSlice, point.RawValue))
+            {
+                PublishThreeDGridHover(null);
+                return false;
+            }
             lastPublishedThreeDGridHover = null;
             PublishThreeDGridHover(CreateThreeDGridCursor(point));
             return true;
@@ -115,6 +121,14 @@ public sealed partial class OpenVisionThreeDViewerControl
         return value;
     }
 
+    private void OnHeightSliceChanged()
+    {
+        linkedHeightHoverSampling.Reset();
+        if (lastPublishedThreeDGridHover is { } hover
+            && !ViewerC3DGridDisplayGeometry.InHeightSlice(viewModel.C3DHeightSlice, hover.RawHeight))
+            PublishThreeDGridHover(null);
+    }
+
     private void ResetC3DGridHoverForSourceChange()
     {
         var hadPublishedHover = lastPublishedThreeDGridHover is not null;
@@ -133,7 +147,8 @@ public sealed partial class OpenVisionThreeDViewerControl
     private void DrawLinkedHeightCursor(OpenGL gl)
     {
         if (LinkedHeightCursor is not { IsValid: true } cursor
-            || c3dSample is null)
+            || c3dSample is null
+            || !ViewerC3DGridDisplayGeometry.InHeightSlice(viewModel.C3DHeightSlice, cursor.RawHeight))
         {
             return;
         }

@@ -1,0 +1,190 @@
+<Window x:Class="OpenVisionLab.ThreeD.Shell.Views.Workbench.PadReviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        xmlns:app="clr-namespace:OpenVisionLab.ThreeD.Shell"
+        xmlns:chrome="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="{app:ThreeDText Key=ThreeD.PadReview.Title, Korean='패드 검증', English='Pad validation'}" AutomationProperties.AutomationId="PadReviewWindow"
+        Width="1000" Height="660" MinWidth="800" MinHeight="500" WindowStyle="None" WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" FontSize="13"
+        Background="{DynamicResource ThreeD.AppBackgroundBrush}" Foreground="{DynamicResource ThreeD.TextBrush}">
+    <chrome:WindowChrome.WindowChrome>
+        <chrome:WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
+    </chrome:WindowChrome.WindowChrome>
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Show"/>
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource ThreeD.SecondaryTextBrush}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+    <Border BorderBrush="{DynamicResource ThreeD.DividerBrush}" BorderThickness="1" Background="{DynamicResource ThreeD.AppBackgroundBrush}">
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Background="{DynamicResource ThreeD.StudioChromeBrush}" Height="44">
+                <ui:Button DockPanel.Dock="Right" Click="Close_Click" Margin="0,6,10,6" chrome:WindowChrome.IsHitTestVisibleInChrome="True"
+                           Content="{app:ThreeDText Key=ThreeD.PadReview.Close, Korean='닫기', English='Close'}"/>
+                <TextBlock DockPanel.Dock="Left" Text="{app:ThreeDText Key=ThreeD.PadReview.Title, Korean='패드 검증', English='Pad validation'}" FontWeight="SemiBold"
+                           FontSize="16" Margin="18,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="StatusText" Text="{Binding Status}" Style="{StaticResource Caption}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="16,14,16,0" Visibility="{Binding InViewer, Converter={StaticResource Show}}">
+                <ui:Button x:Name="BackToList" Click="Back_Click" Content="{app:ThreeDText Key=ThreeD.PadReview.Back, Korean='목록', English='List'}" Margin="0,0,16,0"/>
+                <ui:Button x:Name="PreviousPad" IsEnabled="{Binding HasPrevious}" Click="Move_Click" Content="{app:ThreeDText Key=ThreeD.PadReview.Previous, Korean='이전', English='Previous'}"/>
+                <TextBlock Text="{Binding Position}" Margin="10,0" VerticalAlignment="Center"/>
+                <ui:Button x:Name="NextPad" IsEnabled="{Binding HasNext}" Click="Move_Click" Content="{app:ThreeDText Key=ThreeD.PadReview.Next, Korean='다음', English='Next'}"/>
+                <ContentControl x:Name="ViewerMenu" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                <ui:Button x:Name="LocateSource" DockPanel.Dock="Right" Click="Locate_Click" IsEnabled="{Binding CanView}" Content="{app:ThreeDText Key=ThreeD.PadReview.Locate, Korean='원본 찾기', English='Locate source'}"/>
+                <ui:Button x:Name="FitAllPads" DockPanel.Dock="Right" Margin="0,0,14,0" Click="Fit_Click" Content="{app:ThreeDText Key=ThreeD.PadReview.FitAll, Korean='전체', English='Fit all'}"/>
+                <ui:Button x:Name="FitPad" DockPanel.Dock="Right" Margin="0,0,8,0" Click="Fit_Click" Content="{app:ThreeDText Key=ThreeD.PadReview.FitPad, Korean='ROI 확대', English='Fit ROI'}"/>
+                <TextBlock x:Name="SourceName" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="12,0" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="16,14,16,12" Visibility="{Binding InList, Converter={StaticResource Show}}">
+                <ui:Button x:Name="LoadReview" DockPanel.Dock="Right" Click="Load_Click" IsEnabled="{Binding Ready}" Appearance="Primary"
+                           Content="{app:ThreeDText Key=ThreeD.PadReview.Load, Korean='결과 보기', English='View results'}" Margin="8,0,0,0"/>
+                <ui:Button x:Name="ClearRecords" DockPanel.Dock="Right" Content="{app:ThreeDText Key=ThreeD.PadReview.Clear, Korean='비우기', English='Clear'}"
+                           AutomationProperties.Name="{app:ThreeDText Key=ThreeD.PadReview.ClearRecords, Korean='검사 기록 목록 비우기', English='Clear record list'}"
+                           IsEnabled="{Binding CanClear}" Click="Clear_Click"/>
+                <Grid IsEnabled="{Binding CanBrowse}">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition Width="0.9*"/></Grid.ColumnDefinitions>
+                    <DockPanel Grid.Column="0" Margin="0,0,8,0">
+                        <ui:Button x:Name="RecipeBrowse" Tag="Recipe" Click="Browse_Click" Content="{app:ThreeDText Key=ThreeD.PadReview.Recipe, Korean='레시피', English='Recipe'}"/>
+                        <TextBlock Text="{Binding RecipeName}" ToolTip="{Binding Recipe}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DockPanel Grid.Column="1" Margin="0,0,8,0">
+                        <ui:Button x:Name="LabelsBrowse" Tag="Labels" Click="Browse_Click" Content="{app:ThreeDText Key=ThreeD.PadReview.Labels, Korean='패드 라벨', English='Pad labels'}"/>
+                        <TextBlock Text="{Binding LabelName}" ToolTip="{Binding LabelPath}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DockPanel Grid.Column="2" Margin="0,0,8,0">
+                        <ui:Button x:Name="RecordsBrowse" Tag="Records" Click="Browse_Click" Content="{app:ThreeDText Key=ThreeD.PadReview.Records, Korean='기록 추가', English='Add records'}"/>
+                        <TextBlock Text="{Binding RecordCount}" ToolTip="{Binding RecordNames}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Grid>
+            </DockPanel>
+            <Grid Margin="16,0,16,16">
+                <DockPanel>
+                    <DockPanel.Style><Style TargetType="DockPanel"><Style.Triggers><DataTrigger Binding="{Binding Loaded}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></DockPanel.Style>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,2,0,8">
+                        <TextBlock Text="{app:ThreeDText Key=ThreeD.PadReview.Input, Korean='검사 기록', English='Run records'}" Style="{StaticResource Caption}"/>
+                    </DockPanel>
+                    <ListBox ItemsSource="{Binding Paths}" Background="{DynamicResource ThreeD.PanelBrush}" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{app:ThreeDText Key=ThreeD.PadReview.Input, Korean='검사 기록', English='Run records'}">
+                        <ListBox.ItemTemplate><DataTemplate>
+                            <TextBlock Margin="8,6" Text="{Binding}" TextWrapping="Wrap"/>
+                        </DataTemplate></ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+                <DockPanel Visibility="{Binding Loaded, Converter={StaticResource Show}}" Background="{DynamicResource ThreeD.AppBackgroundBrush}">
+                    <StackPanel DockPanel.Dock="Top" Background="{DynamicResource ThreeD.PanelHeaderBrush}" Visibility="{Binding InList, Converter={StaticResource Show}}">
+                        <DockPanel Margin="14,5">
+                            <TextBlock Text="{app:ThreeDText Key=ThreeD.PadReview.PadCounts, Korean='Test · 패드', English='Test · Pads'}" Width="104" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="PadSummary" Text="{Binding PadSummary}"/>
+                        </DockPanel>
+                        <DockPanel Margin="14,5">
+                            <TextBlock Text="{app:ThreeDText Key=ThreeD.PadReview.FileCounts, Korean='Test · 파일', English='Test · Files'}" Width="104" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="FileSummary" Text="{Binding FileSummary}"/>
+                        </DockPanel>
+                    </StackPanel>
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="3*" MinWidth="444"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+                        <Grid x:Name="ViewerPanel" Margin="0,0,12,0" Visibility="{Binding InViewer, Converter={StaticResource Show}}">
+                            <ContentControl x:Name="ViewerSlot" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                            <TextBlock x:Name="ViewerMessage" TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                       IsHitTestVisible="False" AutomationProperties.LiveSetting="Polite"/>
+                        </Grid>
+                        <DockPanel x:Name="ListPanel" Margin="0,0,12,0" Visibility="{Binding InList, Converter={StaticResource Show}}">
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                                <ComboBox x:Name="Scope" Width="188" SelectedIndex="{Binding Scope, Mode=TwoWay}"
+                                          AutomationProperties.Name="{app:ThreeDText Key=ThreeD.PadReview.Scope, Korean='표시 범위', English='Show'}">
+                                    <ComboBoxItem Content="{app:ThreeDText Key=ThreeD.PadReview.Issues, Korean='Test · 불일치 및 제외', English='Test · Issues'}"/>
+                                    <ComboBoxItem Content="{app:ThreeDText Key=ThreeD.PadReview.All, Korean='Test · 전체', English='Test · All'}"/>
+                                    <ComboBoxItem Content="Tuning"/>
+                                </ComboBox>
+                                <TextBlock Text="{app:ThreeDText Key=ThreeD.PadReview.Search, Korean='검색', English='Search'}" Margin="12,0,8,0" Style="{StaticResource Caption}"/>
+                                <TextBox x:Name="Query" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center"
+                                         AutomationProperties.Name="{app:ThreeDText Key=ThreeD.PadReview.SearchBy, Korean='로트, 시편, 패드, 결함 검색', English='Search lot, sample, pad or defect'}"/>
+                            </DockPanel>
+                            <Grid DockPanel.Dock="Top" Margin="11,2,11,8">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="76"/><ColumnDefinition Width="76"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Style="{StaticResource Caption}" HorizontalAlignment="Left" Text="{app:ThreeDText Key=ThreeD.PadReview.Name, Korean='시편 · 패드', English='Sample · Pad'}"/>
+                                <TextBlock x:Name="ExpectedHeader" Grid.Column="1" Style="{StaticResource Caption}" HorizontalAlignment="Center" Text="{app:ThreeDText Key=ThreeD.PadReview.Expected, Korean='정답', English='Label'}"/>
+                                <TextBlock x:Name="ActualHeader" Grid.Column="2" Style="{StaticResource Caption}" HorizontalAlignment="Center" Text="{app:ThreeDText Key=ThreeD.PadReview.Result, Korean='판정', English='Result'}"/>
+                                <TextBlock x:Name="CategoryHeader" Grid.Column="3" Style="{StaticResource Caption}" HorizontalAlignment="Center" Text="{app:ThreeDText Key=ThreeD.PadReview.Kind, Korean='분류', English='Category'}"/>
+                            </Grid>
+                            <Grid>
+                                <ListBox x:Name="Pads" SelectionChanged="Pads_SelectionChanged" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                         AutomationProperties.Name="{app:ThreeDText Key=ThreeD.PadReview.Pads, Korean='패드 목록', English='Pad list'}" Background="{DynamicResource ThreeD.PanelBrush}" Padding="0" BorderThickness="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Visible">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="10,7">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="76"/><ColumnDefinition Width="76"/><ColumnDefinition Width="112"/></Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding ShortName}" TextWrapping="Wrap" ToolTip="{Binding Identity}"/>
+                                                <TextBlock x:Name="ExpectedCell" Grid.Column="1" Text="{Binding Expected}" HorizontalAlignment="Center"/>
+                                                <TextBlock x:Name="ActualCell" Grid.Column="2" Text="{Binding Actual}" HorizontalAlignment="Center"/>
+                                                <TextBlock x:Name="CategoryCell" Grid.Column="3" Text="{Binding Category}" HorizontalAlignment="Center" FontWeight="SemiBold"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <TextBlock Text="{Binding Empty}" Style="{StaticResource Caption}" HorizontalAlignment="Center" IsHitTestVisible="False"/>
+                            </Grid>
+                        </DockPanel>
+                        <Border Grid.Column="1" Background="{DynamicResource ThreeD.PanelBrush}" Padding="14,10,10,10">
+                            <ScrollViewer x:Name="DetailScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding HasSelection, Converter={StaticResource Show}}">
+                                <StackPanel Margin="0,0,6,0">
+                                    <DockPanel>
+                                        <ui:Button x:Name="Open3D" DockPanel.Dock="Right" Content="3D" Margin="6,0,0,0"
+                                                   IsEnabled="{Binding CanView}" Visibility="{Binding InList, Converter={StaticResource Show}}" Click="Open3D_Click"
+                                                   AutomationProperties.Name="{app:ThreeDText Key=ThreeD.PadReview.Show3D, Korean='선택 패드 3D 보기', English='View selected pad in 3D'}"/>
+                                        <TextBlock x:Name="DetailName" Text="{Binding Selected.ShortName}" ToolTip="{Binding Selected.Identity}" TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding Selected.ShortContext}" TextTrimming="CharacterEllipsis" Style="{StaticResource Caption}" Margin="0,3,0,8"/>
+                                    <TextBlock Text="{Binding Decision}" TextWrapping="Wrap" Margin="0,0,0,10" FontWeight="SemiBold"
+                                               Visibility="{Binding InViewer, Converter={StaticResource Show}}"/>
+                                    <Viewbox MaxHeight="106" Stretch="Uniform" Visibility="{Binding HasMap, Converter={StaticResource Show}}">
+                                        <ItemsControl ItemsSource="{Binding Regions}" Width="{Binding GridWidth}" Height="{Binding GridHeight}"
+                                                      Background="{DynamicResource ThreeD.AppBackgroundBrush}" ClipToBounds="True">
+                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemContainerStyle>
+                                                <Style TargetType="ContentPresenter">
+                                                    <Setter Property="Canvas.Left" Value="{Binding X}"/>
+                                                    <Setter Property="Canvas.Top" Value="{Binding Y}"/>
+                                                </Style>
+                                            </ItemsControl.ItemContainerStyle>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Rectangle Width="{Binding Width}" Height="{Binding Height}" StrokeThickness="0.24" Stroke="{DynamicResource ThreeD.AppBackgroundBrush}">
+                                                        <Rectangle.Style>
+                                                            <Style TargetType="Rectangle">
+                                                                <Setter Property="Fill" Value="{DynamicResource ThreeD.InputBorderBrush}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Current}" Value="True">
+                                                                        <Setter Property="Fill" Value="{DynamicResource ThreeD.AccentBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Rectangle.Style>
+                                                    </Rectangle>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Viewbox>
+                                    <TextBlock x:Name="DetailLocation" Text="{Binding Location}" TextWrapping="Wrap" Margin="0,6,0,8"/>
+                                    <Border Background="{DynamicResource ThreeD.DividerBrush}" Height="1" Margin="0,0,0,8"/>
+                                    <TextBlock Text="{app:ThreeDText Key=ThreeD.PadReview.Mean, Korean='평균 두께', English='Mean thickness'}" Style="{StaticResource Caption}"/>
+                                    <TextBlock x:Name="DetailValue" Text="{Binding Mean}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{app:ThreeDText Key=ThreeD.PadReview.Limits, Korean='허용 범위', English='Limits'}" Style="{StaticResource Caption}"/>
+                                    <TextBlock x:Name="DetailRange" Text="{Binding Limits}" FontSize="15" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                    <StackPanel Margin="0,14,0,0" Visibility="{Binding Selected.LongName, Converter={StaticResource Show}, FallbackValue=Collapsed}">
+                                        <TextBlock x:Name="FullName" Text="{Binding Selected.Identity}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Selected.Context}" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+                </DockPanel>
+            </Grid>
+        </DockPanel>
+    </Border>
+</Window>

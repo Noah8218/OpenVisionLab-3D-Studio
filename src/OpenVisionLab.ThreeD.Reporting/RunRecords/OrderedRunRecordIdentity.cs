@@ -33,6 +33,10 @@ public sealed record OrderedRunRecordIdentity(
             new FileInfo(fullSourcePath).Length);
     }
 
+    // A read failure can precede verification. Only a captured execution hash can contradict the admitted source.
+    public bool ConflictsWithExecutionSource(string executionSha256) =>
+        !string.IsNullOrEmpty(executionSha256) && !string.Equals(SourceSha256, executionSha256, StringComparison.OrdinalIgnoreCase);
+
     private static string HashFile(string path)
     {
         using var stream = File.OpenRead(path);

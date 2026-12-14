@@ -105,8 +105,8 @@ internal sealed class ToolWorkbenchPreparationPresetAssistantOwner : INotifyProp
                 isPreparationPresetReviewActive = false;
                 isPreparationPresetDraftApplied = false;
                 preparationPresetAssistantSummary = localize(
-                    "프리셋 선택이 변경되었습니다. 새 제안을 다시 검토하세요.",
-                    "Preset selection changed. Review the new proposal again.");
+                    "프리셋 변경 · 새 설정 검토 필요",
+                    "Preset changed. Review the new settings.");
             }
 
             OnPropertyChanged();
@@ -151,8 +151,8 @@ internal sealed class ToolWorkbenchPreparationPresetAssistantOwner : INotifyProp
         isPreparationPresetReviewActive = false;
         isPreparationPresetDraftApplied = false;
         preparationPresetAssistantSummary = localize(
-            "필터 설정을 분석하세요.",
-            "Analyze filter settings.");
+            "필터 설정 분석 대기",
+            "Filter analysis pending");
         NotifyState();
     }
 
@@ -254,8 +254,8 @@ internal sealed class ToolWorkbenchPreparationPresetAssistantOwner : INotifyProp
                 $"프리셋 3개 · 현재 {current.DisplayName}",
                 $"3 presets · current {current.DisplayName}")
             : localize(
-                "프리셋을 선택하세요.",
-                "Select a preset.");
+                "프리셋 미선택",
+                "No preset selected");
         OnPropertyChanged(nameof(SelectedPreparationPreset));
         NotifyState();
     }

@@ -37,6 +37,9 @@ public sealed record C3DHeightImageAlignmentEvaluation(
 /// </summary>
 public static class C3DHeightImageAlignmentAdapter
 {
+    public static (double X, double Y) GetReferenceCenter(ToolRecipeGridRectangle template) =>
+        (template.Column + template.ColumnCount / 2d, template.Row + template.RowCount / 2d);
+
     public static C3DHeightImageAlignmentEvaluation Evaluate(
         C3DHeightImageAlignmentInput input,
         CancellationToken cancellationToken = default)
@@ -231,8 +234,7 @@ public static class C3DHeightImageAlignmentAdapter
                 $"Height-image alignment angle is outside the declared acceptance range. Angle={best.Angle:0.###}°, Range={input.AngleMinimumDegrees}..{input.AngleMaximumDegrees}°.");
         }
 
-        var referenceCenterX = input.TemplateSelection.Column + input.TemplateSelection.ColumnCount / 2d;
-        var referenceCenterY = input.TemplateSelection.Row + input.TemplateSelection.RowCount / 2d;
+        var (referenceCenterX, referenceCenterY) = GetReferenceCenter(input.TemplateSelection);
         var pose = new C3DHeightImageAlignmentPose(
             best.Center.X - referenceCenterX,
             best.Center.Y - referenceCenterY,

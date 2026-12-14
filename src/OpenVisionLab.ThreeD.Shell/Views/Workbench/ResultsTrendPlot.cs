@@ -91,7 +91,7 @@ public sealed class ResultsTrendPlot : FrameworkElement
         if (IsKeyboardFocusWithin)
         {
             var selected = points[Math.Clamp(selectedIndex, 0, points.Count - 1)];
-            Text(drawing, $"{selected.Metric.ValueText} {selected.Unit} · {selected.Status}",
+            Text(drawing, $"{selected.Metric.ValueText} {selected.Unit} · {selected.DisplayVerdict}",
                 new Point(plot.Left + 100, 5), 11, Brush("ThreeD.TextBrush"));
         }
         for (var index = 0; index < points.Count; index++)
@@ -101,8 +101,8 @@ public sealed class ResultsTrendPlot : FrameworkElement
             var y = plot.Bottom - plot.Height * (point.Metric.Value / magnitude - low) / span;
             var position = new Point(x, y);
             renderedPoints.Add(position);
-            var sameSettings = index > 0 && point.Metric.SettingsIdentity == points[index - 1].Metric.SettingsIdentity;
-            if (sameSettings) drawing.DrawLine(new Pen(Brush("ThreeD.AccentBrush"), 1), renderedPoints[index - 1], position);
+            if (index > 0 && point.CanJoinTo(points[index - 1]))
+                drawing.DrawLine(new Pen(Brush("ThreeD.AccentBrush"), 1), renderedPoints[index - 1], position);
             else if (index > 0)
                 drawing.DrawLine(new Pen(Brush("ThreeD.DividerBrush"), 1) { DashStyle = DashStyles.Dash },
                     new Point(x - 4, plot.Top), new Point(x - 4, plot.Bottom));
@@ -132,7 +132,7 @@ public sealed class ResultsTrendPlot : FrameworkElement
         base.OnMouseMove(args);
         hoverIndex = FindPoint(args.GetPosition(this));
         ToolTip = hoverIndex >= 0 && Points is { } points
-            ? $"{points[hoverIndex].Snapshot.SourceName} · {points[hoverIndex].Metric.ValueText} {points[hoverIndex].Unit}\n{points[hoverIndex].Status} · {points[hoverIndex].RecordedAt}\n{points[hoverIndex].RecipeIdentity}"
+            ? $"{points[hoverIndex].Snapshot.SourceName} · {points[hoverIndex].Metric.ValueText} {points[hoverIndex].Unit}\n{points[hoverIndex].DisplayVerdict} · {points[hoverIndex].RecordedAt}\n{points[hoverIndex].RecipeIdentity}"
             : null;
         InvalidateVisual();
     }

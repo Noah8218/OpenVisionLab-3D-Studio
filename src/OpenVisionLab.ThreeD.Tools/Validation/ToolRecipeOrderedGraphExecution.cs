@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
+using OpenVisionLab.Vision3D.FeatureExtraction;
 
 namespace OpenVisionLab.ThreeD.Tools;
 
@@ -33,6 +34,7 @@ public sealed record ToolRecipeOrderedGraphStepResult(
     public C3DOutlierCellMap? OutlierMask { get; init; }
     [JsonIgnore]
     public C3DNinePointSurfaceCompensationEvaluation? NinePointCompensation { get; init; }
+    internal IReadOnlyList<HeightDifferenceEdgeScanlineDiagnostics>? Scanlines { get; init; }
 }
 
 public sealed record ToolRecipeSemanticIdentityEvidence(
@@ -47,7 +49,10 @@ public sealed record ToolRecipeOrderedGraphExecutionResult(
     string SourceContentSha256,
     SourceQualityReport? SourceQuality,
     ToolRecipeDocument ReboundDocument,
-    IReadOnlyList<ToolRecipeOrderedGraphStepResult> Steps);
+    IReadOnlyList<ToolRecipeOrderedGraphStepResult> Steps)
+{
+    internal string? RejectedSourceSha256 { get; init; }
+}
 
 /// <summary>
 /// Replays the currently executable typed recipe graph against one explicit
@@ -91,6 +96,30 @@ public static class ToolRecipeOrderedGraphExecution
             return false;
         }
 
+        var usedInputs = document.Steps.Where(step => step.OutputEnabled)
+            .SelectMany(step => step.InputEntityIds)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var selection in document.Selections ?? [])
+        {
+            var binding = selection.SourceBinding;
+            if (!usedInputs.Contains(selection.Id)
+                || !string.Equals(selection.RootSourceId, document.Source.Id, StringComparison.OrdinalIgnoreCase)
+                || !IsRawC3DBinding(binding))
+            {
+                continue;
+            }
+
+            // Match the authored teaching source before the binding is replaced with the sample identity.
+            if ((document.Source.GridWidth is { } width && binding.GridWidth != width)
+                || (document.Source.GridHeight is { } height && binding.GridHeight != height)
+                || (!string.IsNullOrWhiteSpace(document.Source.ContentSha256)
+                    && !string.Equals(binding.ContentSha256, document.Source.ContentSha256, StringComparison.OrdinalIgnoreCase)))
+            {
+                message = $"Raw C3D selection '{selection.Id}' has a stale teaching binding. Its grid or SHA-256 differs from the authored source. Re-teach the selection before ordered replay.";
+                return false;
+            }
+        }
+
         message =
             $"Ready to replay {document.Steps.Count} authored typed step(s) in recipe order "
             + "against same-grid C3D samples.";
@@ -101,17 +130,36 @@ public static class ToolRecipeOrderedGraphExecution
         ToolRecipeDocument document,
         string sourcePath,
         SourceQualityReport? existingSourceQuality = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        Execute(document, sourcePath, existingSourceQuality, cancellationToken, expectedSourceSha256: null);
+
+    public static ToolRecipeOrderedGraphExecutionResult ExecuteWithSectionEvidence(
+        ToolRecipeDocument document, string sourcePath, CancellationToken cancellationToken = default) =>
+        Execute(document, sourcePath, null, cancellationToken, expectedSourceSha256: null, captureSections: true);
+
+    internal static ToolRecipeOrderedGraphExecutionResult Execute(
+        ToolRecipeDocument document,
+        string sourcePath,
+        SourceQualityReport? existingSourceQuality,
+        CancellationToken cancellationToken,
+        string? expectedSourceSha256,
+        bool captureSections = false)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
         var stopwatch = Stopwatch.StartNew();
+        if (expectedSourceSha256 is not null && !ToolRecipeValidationSampleDefinition.IsValidSourceSha256(expectedSourceSha256))
+        {
+            return Error(document, string.Empty, "Validation sample expectedSourceSha256 must contain exactly 64 hexadecimal characters.", stopwatch.Elapsed, []);
+        }
         if (!CanExecute(document, out var capabilityMessage))
         {
             return Error(document, string.Empty, capabilityMessage, stopwatch.Elapsed, []);
         }
 
         SourceQualityReport? sourceQuality = null;
+        var calibrated = document.Source.MeasurementEvidence?.State == HeightMeasurementEvidenceState.CalibratedPhysical;
+        var verifiedSourceSha256 = string.Empty;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -119,6 +167,14 @@ public static class ToolRecipeOrderedGraphExecution
             if (!File.Exists(path)) throw new FileNotFoundException("Validation sample does not exist.", path);
 
             var identity = ToolRecipeSelectionSourceBindingVerifier.ReadIdentity(path);
+            if (expectedSourceSha256 is not null
+                && !string.Equals(expectedSourceSha256, identity.ContentSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                stopwatch.Stop();
+                return Error(document, string.Empty,
+                    $"Validation sample content changed at the saved path. Expected SHA-256 {expectedSourceSha256}, found {identity.ContentSha256}.",
+                    stopwatch.Elapsed, []) with { RejectedSourceSha256 = identity.ContentSha256 };
+            }
             if (document.Source.GridWidth is not { } expectedWidth
                 || document.Source.GridHeight is not { } expectedHeight)
             {
@@ -141,6 +197,20 @@ public static class ToolRecipeOrderedGraphExecution
                 identity.ContentSha256,
                 identity.GridWidth,
                 identity.GridHeight);
+            verifiedSourceSha256 = snapshot.ContentSha256;
+            if (calibrated)
+            {
+                if (string.Equals(snapshot.Unit.Trim(), "raw-height", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException("A raw-height source cannot be used with calibrated physical evidence.");
+                }
+                if (existingSourceQuality is null
+                    && !string.Equals(document.Source.ContentSha256, verifiedSourceSha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException(
+                        "Calibrated physical replay requires the pinned recipe source or matching Source Quality for this exact sample and calibration.");
+                }
+            }
             sourceQuality = existingSourceQuality is null
                 ? C3DSourceQualityAnalyzer.Create(
                     snapshot,
@@ -162,8 +232,10 @@ public static class ToolRecipeOrderedGraphExecution
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var step = rebound.Steps[index];
-                var execution = !step.OutputEnabled
-                    ? new ToolRecipeOrderedGraphStepExecution(
+                ToolRecipeOrderedGraphStepExecution execution;
+                if (!step.OutputEnabled)
+                {
+                    execution = new ToolRecipeOrderedGraphStepExecution(
                         new ToolResult(
                             step.ToolName,
                             ResultStatus.Warning,
@@ -171,8 +243,24 @@ public static class ToolRecipeOrderedGraphExecution
                             TimeSpan.Zero,
                             [],
                             []),
-                        null)
-                    : ToolRecipeOrderedGraphStepExecutor.Execute(rebound, step, artifacts, cancellationToken);
+                        null);
+                }
+                else
+                {
+                    var stepStarted = Stopwatch.GetTimestamp();
+                    try
+                    {
+                        execution = ToolRecipeOrderedGraphStepExecutor.Execute(rebound, step, artifacts, cancellationToken, captureSections);
+                    }
+                    catch (Exception exception) when (IsControlledExecutionException(exception))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        execution = new ToolRecipeOrderedGraphStepExecution(
+                            new ToolResult(step.ToolName, ResultStatus.Error, $"[{step.Id}] {exception.Message}",
+                                Stopwatch.GetElapsedTime(stepStarted), [], []),
+                            null);
+                    }
+                }
                 var semanticFingerprint = (execution.Output as ToolRecipeHeightMeasurementOutput)?.SemanticFingerprint;
                 if (step.ToolId == ToolRecipeNinePointSurfaceCompensationExecution.ToolId && execution.Output is C3DHeightFieldSnapshot compensated)
                 {
@@ -203,6 +291,7 @@ public static class ToolRecipeOrderedGraphExecution
                     execution.SignedDeltaBackgroundSubtraction)
                 {
                     RuntimeOutput = execution.Output,
+                    Scanlines = execution.Scanlines,
                     OutlierMask = execution.OutlierMask,
                     NinePointCompensation = execution.NinePointCompensation,
                     ColorSnapshot = (execution.Output as ToolRecipeHeightMeasurementOutput)?.ColorSnapshot,
@@ -301,24 +390,22 @@ public static class ToolRecipeOrderedGraphExecution
         {
             throw;
         }
-        catch (Exception exception) when (exception is IOException
-            or UnauthorizedAccessException
-            or InvalidDataException
-            or ArgumentException
-            or InvalidOperationException
-            or NotSupportedException
-            or OverflowException)
+        catch (Exception exception) when (IsControlledExecutionException(exception))
         {
             stopwatch.Stop();
             return Error(
                 document,
-                string.Empty,
+                calibrated && sourceQuality is null ? verifiedSourceSha256 : string.Empty,
                 exception.Message,
                 stopwatch.Elapsed,
                 [],
                 sourceQuality);
         }
     }
+
+    private static bool IsControlledExecutionException(Exception exception) => exception is
+        IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException
+        or InvalidOperationException or NotSupportedException or OverflowException;
 
     private static SourceQualityReport RequireCompatibleSourceQuality(
         SourceQualityReport report,
@@ -339,39 +426,48 @@ public static class ToolRecipeOrderedGraphExecution
         }
 
         if (!report.TryValidateGridDiagnostics(out _)
+            || report.Source is not { } source
+            || report.Grid is not { } grid
+            || report.Coordinates is not { } coordinates
+            || !string.Equals(source.Format, "C3D", StringComparison.OrdinalIgnoreCase)
             || !string.Equals(
-                report.Source.EntityId,
+                source.EntityId,
                 snapshot.EntityId,
                 StringComparison.OrdinalIgnoreCase)
-            || report.Source.ByteLength != snapshot.ByteLength
+            || source.ByteLength != snapshot.ByteLength
             || !string.Equals(
-                report.Source.ContentSha256,
+                source.ContentSha256,
                 snapshot.ContentSha256,
                 StringComparison.OrdinalIgnoreCase)
             || !string.Equals(
-                report.Source.RootSourceSha256,
+                source.RootSourceSha256,
                 snapshot.RootSourceSha256,
                 StringComparison.OrdinalIgnoreCase)
-            || report.Grid.Width != snapshot.Width
-            || report.Grid.Height != snapshot.Height
-            || report.Grid.CellCount != snapshot.Values.Length
+            || grid.Width != snapshot.Width
+            || grid.Height != snapshot.Height
+            || grid.CellCount != snapshot.Values.Length
+            || !C3DSourceQualityAnalyzer.MatchesCoverageCountsAndRatios(snapshot, report.Coverage)
             || !string.Equals(
-                report.Coordinates.Unit,
+                coordinates.Unit,
                 snapshot.Unit,
                 StringComparison.Ordinal)
             || !string.Equals(
-                report.Coordinates.FrameId,
+                coordinates.FrameId,
                 snapshot.FrameId,
                 StringComparison.Ordinal)
             || report.EffectiveMeasurementEvidence
                 != normalizedMeasurementEvidence)
         {
             throw new InvalidDataException(
-                "Existing Source Quality does not match the exact ordered-run source identity, grid, unit, or frame.");
+                "Existing Source Quality does not match the exact ordered-run source identity, format, grid, coverage, unit, frame, or measurement evidence.");
         }
 
         return report;
     }
+
+    private static bool IsRawC3DBinding(ToolRecipeSelectionSourceBinding binding) =>
+        string.Equals(binding.Format, "C3D", StringComparison.OrdinalIgnoreCase)
+        && string.IsNullOrWhiteSpace(binding.OwnerEntityId);
 
     private static ToolRecipeDocument RebindRawSource(
         ToolRecipeDocument document,
@@ -397,8 +493,7 @@ public static class ToolRecipeOrderedGraphExecution
                         }
                     };
                 }
-                if (!string.Equals(selection.SourceBinding.Format, "C3D", StringComparison.OrdinalIgnoreCase)
-                    || !string.IsNullOrWhiteSpace(selection.SourceBinding.OwnerEntityId))
+                if (!IsRawC3DBinding(selection.SourceBinding))
                 {
                     return selection;
                 }
@@ -553,6 +648,12 @@ public static class ToolRecipeOrderedGraphExecution
             sourceQuality,
             document,
             steps);
+
+    public static bool MatchesCompletedStatus(ToolRecipeDocument recipe, IReadOnlyList<InspectionRunStepResult> steps, ResultStatus status) =>
+        steps.Count > 0 && steps.Count == recipe.Steps.Count
+        && steps.Select(step => step.RecipeIndex).Order().SequenceEqual(Enumerable.Range(0, steps.Count))
+        && steps.All(step => recipe.Steps[step.RecipeIndex].OutputEnabled || step.Status == ResultStatus.Warning)
+        && Aggregate(steps.Select(step => step.Status)) == status;
 
     private static ResultStatus Aggregate(IEnumerable<ResultStatus> statuses)
     {

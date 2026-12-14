@@ -19,6 +19,10 @@ public sealed record ToolRecipeDocument(
     string? InspectionTarget = null,
     string? Description = null)
 {
+    // Versioned optional review metadata. It never changes a step's execution context.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ToolRecipeGroupCalculation? GroupCalculation { get; init; }
+
     public const int MaximumMetadataFieldLength = 500;
     public const string LegacySchemaVersion = "1.0";
     public const string SelectionSchemaVersion = "1.1";
@@ -263,6 +267,10 @@ public sealed record ToolRecipeStep(
 }
 
 public sealed record ToolRecipeStepGroup(string Id, string Name);
+
+/// <summary>Ordered direct inputs to the closed set of group operations. No expression text is persisted.</summary>
+public sealed record ToolRecipeGroupCalculation(int FormulaVersion, string GroupId, string MetricId, string Unit,
+    IReadOnlyList<string> StepIds, string LeftStepId, string RightStepId);
 
 /// <summary>
 /// Explicit, recipe-relative reference to a published signed-delta evidence

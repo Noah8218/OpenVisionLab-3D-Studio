@@ -340,7 +340,8 @@ public sealed partial class ToolWorkbenchViewModel
 
     private void SetValidationSetDefinitionDirty(bool value) => validationSetWorkspace.SetValidationSetDefinitionDirty(value);
 
-    private void SaveValidationSetDefinition(string recipePath, bool markClean = true) => validationSetWorkspace.SaveValidationSetDefinition(recipePath, markClean);
+    private void SaveValidationSetDefinition(string recipePath, bool markClean = true, string? savedRecipeName = null) =>
+        validationSetWorkspace.SaveValidationSetDefinition(recipePath, markClean, savedRecipeName);
 
     private void SaveValidationThresholdCorrectionEvidence(string recipePath) => validationSetWorkspace.SaveValidationThresholdCorrectionEvidence(recipePath);
 

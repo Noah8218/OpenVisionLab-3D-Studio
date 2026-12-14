@@ -23,6 +23,30 @@ public sealed record C3DLevelSurfaceEvaluation(
     C3DLevelFrameQualityEvidence? QualityEvidence = null,
     C3DLevelSurfaceCoordinateFrameChain? FrameChain = null);
 
+public sealed record C3DLevelFitComparison(
+    ResultStatus PrimaryStatus,
+    C3DLevelingTransform LeastSquares,
+    C3DLevelFrameQualityEvidence Quality,
+    C3DLevelDatumDiagnostic Datum);
+
+public sealed record C3DLevelDatumDiagnostic(
+    string FitPolicy,
+    double MaximumAbsoluteHeightResidual,
+    int MinimumInlierCount,
+    double MinimumInlierRatio,
+    double FittedSlopeX,
+    double FittedSlopeZ,
+    double FittedIntercept,
+    int InputSampleCount,
+    int InlierSampleCount,
+    double InlierHeightResidualRms,
+    double InlierHeightResidualPeakToValley,
+    double InlierPlaneDistanceRms,
+    IReadOnlyList<int> ReferenceGridIndices,
+    IReadOnlyList<double> HeightResiduals,
+    IReadOnlyList<int> InlierGridIndices,
+    IReadOnlyList<int> RejectedGridIndices);
+
 /// <summary>
 /// Fits one least-squares height plane to the unique finite cells in one or
 /// more explicit reference rectangles, then detrends Y while preserving the
@@ -40,24 +64,7 @@ public static class C3DLevelSurfaceRule
         try
         {
             ValidateInput(input);
-            var numerical = new LevelSurfaceTool().Execute(
-                input.Source.Height,
-                input.Source.Width,
-                input.Source.Values.ToArray(),
-                input.ReferenceSelections.Select(selection =>
-                {
-                    var rectangle = selection.GridRectangle!;
-                    return new LevelSurfaceRegion(
-                        rectangle.Row,
-                        rectangle.Column,
-                        rectangle.RowCount,
-                        rectangle.ColumnCount);
-                }).ToArray(),
-                new LevelSurfaceOptions
-                {
-                    MinimumValidSampleCount = input.MinimumValidSampleCount
-                },
-                cancellationToken);
+            var numerical = ExecuteSurface(input, null, cancellationToken);
             if (!numerical.Success)
             {
                 throw new InvalidDataException(numerical.Message);
@@ -209,6 +216,84 @@ public static class C3DLevelSurfaceRule
                 double.NaN);
         }
     }
+
+    /// <summary>
+    /// Compares the saved fit with a diagnostic datum on the same verified input.
+    /// Only the saved fit owns the recipe status and level-frame quality.
+    /// </summary>
+    public static C3DLevelFitComparison CompareFits(
+        C3DLevelSurfaceInput input,
+        double maximumAbsoluteHeightResidual,
+        double minimumInlierRatio,
+        CancellationToken cancellationToken = default)
+    {
+        if (!double.IsFinite(maximumAbsoluteHeightResidual) || maximumAbsoluteHeightResidual <= 0
+            || !double.IsFinite(minimumInlierRatio) || minimumInlierRatio is <= 0.5 or > 1)
+        {
+            throw new ArgumentException("Expected a positive finite height residual and an inlier ratio in (0.5,1].");
+        }
+
+        var primary = Evaluate(input, cancellationToken);
+        if (primary.Transform is null || primary.QualityEvidence is null)
+        {
+            throw new InvalidDataException(primary.Result.Message);
+        }
+
+        var datum = ExecuteSurface(input, new DatumPlaneFitOptions
+        {
+            MaximumAbsoluteHeightResidual = maximumAbsoluteHeightResidual,
+            MinimumInlierCount = input.MinimumValidSampleCount,
+            MinimumInlierRatio = minimumInlierRatio
+        }, cancellationToken);
+        if (!datum.Success || datum.DatumPlaneFitEvidence is not { Success: true, Plane: { } plane } evidence)
+        {
+            throw new InvalidDataException(datum.Message);
+        }
+
+        // Datum evidence is indexed by the SDK's unique finite reference list, not by the source grid.
+        var grid = datum.ReferenceSampleIndices;
+        if (grid.Count != primary.Transform.ReferenceSampleCount || grid.Count != evidence.InputSampleCount
+            || grid.Count != evidence.HeightResiduals.Count)
+        {
+            throw new InvalidDataException("Datum and least-squares references do not cover the same finite sample count.");
+        }
+
+        return new C3DLevelFitComparison(
+            primary.Result.Status, primary.Transform, primary.QualityEvidence,
+            new C3DLevelDatumDiagnostic(
+                DeterministicDatumPlaneFitTool.Semantics,
+                evidence.MaximumAbsoluteHeightResidual, evidence.MinimumInlierCount, evidence.MinimumInlierRatio,
+                datum.FittedSlopeX, datum.FittedSlopeZ, datum.FittedIntercept,
+                evidence.InputSampleCount, evidence.InlierSampleCount,
+                evidence.InlierHeightResidualRms, datum.ReferenceResidualPeakToValley, plane.RootMeanSquareDistance,
+                grid, evidence.HeightResiduals,
+                evidence.InlierSampleIndices.Select(index => grid[index]).ToArray(),
+                evidence.RejectedSampleIndices.Select(index => grid[index]).ToArray()));
+    }
+
+    private static LevelSurfaceResult ExecuteSurface(
+        C3DLevelSurfaceInput input,
+        DatumPlaneFitOptions? datumOptions,
+        CancellationToken cancellationToken) =>
+        new LevelSurfaceTool().Execute(
+            input.Source.Height,
+            input.Source.Width,
+            input.Source.Values.ToArray(),
+            input.ReferenceSelections.Select(selection =>
+            {
+                var rectangle = selection.GridRectangle!;
+                return new LevelSurfaceRegion(
+                    rectangle.Row,
+                    rectangle.Column,
+                    rectangle.RowCount,
+                    rectangle.ColumnCount);
+            }).ToArray(),
+            new LevelSurfaceOptions
+            {
+                MinimumValidSampleCount = input.MinimumValidSampleCount,
+                DatumPlaneFitOptions = datumOptions
+            },
+            cancellationToken);
 
     public static C3DLevelSurfaceCoordinateFrameChain CreateFrameChain(
         C3DHeightFieldSnapshot source,

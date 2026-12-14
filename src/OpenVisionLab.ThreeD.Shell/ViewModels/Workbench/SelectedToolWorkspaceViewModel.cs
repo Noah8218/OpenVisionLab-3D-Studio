@@ -203,10 +203,12 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             var isCurrent = string.Equals(artifact.Id, currentEntityId, StringComparison.OrdinalIgnoreCase);
             var isMap = artifact.Contract.Contains("HeightField", StringComparison.OrdinalIgnoreCase)
                 || artifact.Contract.Contains("C3D", StringComparison.OrdinalIgnoreCase);
+            var isEdgeInput = port.Contract.Contains("EdgePointSet", StringComparison.Ordinal)
+                && artifact.Contract == "EdgePointSet";
             var precedes = artifact.PipelineStep is null
                 || int.TryParse(artifact.PipelineStep.Order, out var producerOrder) && int.TryParse(step.Order, out var consumerOrder)
                 && producerOrder < consumerOrder;
-            if (!isCurrent && (!isMap || !precedes || !isInputCompatible(port, artifact.Id))) continue;
+            if (!isCurrent && (!(isMap || isEdgeInput) || !precedes || !isInputCompatible(port, artifact.Id))) continue;
             yield return new SelectedToolInputChoice(port, artifact.Id, artifact.DisplayName, isInputAvailable(artifact.Id));
         }
         if (!projection.Artifacts.Any(artifact => string.Equals(artifact.Id, currentEntityId, StringComparison.OrdinalIgnoreCase)))
@@ -397,11 +399,11 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             return new(
                 localization.Resolve(
                     "ThreeD.Workbench.ThicknessExample",
-                    "기준면과 측정면의 ROI를 지정하고 규격을 확인한 뒤 선택 도구를 실행하세요.",
-                    "Set the reference and measurement ROIs, confirm the limits, then run the selected tool."),
+                    "기준·측정 ROI와 두께 한계 설정 후 선택 Tool 실행",
+                    "Set reference and measurement ROIs and thickness limits. Run selected tool."),
                 localization.Resolve(
                     "ThreeD.Workbench.ThicknessExpectedOverlay",
-                    "기준면 대비 부호 있는 H축 두께, 유효 샘플 수와 허용값 상태",
+                    "기준면 대비 부호 있는 H축 두께, 사용 샘플 수와 허용값 상태",
                     "Signed H-axis thickness relative to the fitted reference surface, valid-sample count, and tolerance status"));
         }
 
@@ -410,12 +412,12 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             return new(
                 localization.Resolve(
                     "ThreeD.Workbench.HeightThresholdBackgroundRemovalExample",
-                    "입력의 높이 기준값과 유지 방향을 설정한 뒤 선택 도구를 실행하세요.",
-                    "Set the input height threshold and keep direction, then run the selected tool."),
+                    "기준 높이와 유지 방향",
+                    "Height threshold and side to keep"),
                 localization.Resolve(
                     "ThreeD.Workbench.HeightThresholdBackgroundRemovalExpectedOverlay",
-                    "원본과 같은 격자의 별도 출력에 유지 셀과 결측 셀을 표시합니다.",
-                    "Retained and missing cells in a separate output with the same grid as the source."));
+                    "원본과 같은 Grid 크기 · 유지 및 제외 셀",
+                    "Retained and missing cells on a separate grid of the original size"));
         }
 
         if (string.Equals(step.ToolId, "signed-delta-background-subtraction", StringComparison.OrdinalIgnoreCase))
@@ -423,12 +425,12 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             return new(
                 localization.Resolve(
                     "ThreeD.Workbench.SignedDeltaBackgroundSubtractionExample",
-                    "현재 입력과 저장된 배경을 연결하고 격자·좌표계가 일치하는지 확인한 뒤 선택 도구를 실행하세요.",
-                    "Connect the current input and saved background, confirm matching grids and frames, then run the selected tool."),
+                    "입력과 배경의 Grid·좌표계 일치 필요",
+                    "Input and saved background must share the grid and frame."),
                 localization.Resolve(
                     "ThreeD.Workbench.SignedDeltaBackgroundSubtractionExpectedOverlay",
-                    "현재 입력에서 배경을 뺀 높이 차이와 결측 수가 표시됩니다. 높이 차이 0은 결측으로 처리하지 않습니다.",
-                    "Height differences and missing counts are shown. A zero height difference is not treated as missing."));
+                    "입력과 배경의 높이 차이 · 값 없는 셀 수 · 0을 측정값으로 유지",
+                    "Input minus background and missing count. Zero is valid."));
         }
 
         if (string.Equals(step.ToolId, "height-difference-edge", StringComparison.OrdinalIgnoreCase))
@@ -436,12 +438,12 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             return new(
                 localization.Resolve(
                     "ThreeD.Workbench.HeightDifferenceEdgeExample",
-                    "처리한 높이 맵과 검색 영역을 연결하고 방향·최소 높이 차이를 설정한 뒤 선택 도구를 실행하세요. 검출한 점을 3D Line Fit에 연결할 수 있습니다.",
-                    "Connect the processed height map and search region, set the direction and minimum height difference, then run the selected tool. Connect the detected points to 3D Line Fit."),
+                    "높이맵·검색 ROI 연결, 방향·최소 높이 차이 설정 후 선택 Tool 실행",
+                    "Set processed map, search ROI, direction and minimum height difference. Run selected tool."),
                 localization.Resolve(
                     "ThreeD.Workbench.HeightDifferenceEdgeExpectedOverlay",
-                    "예상: 각 스캔라인에서 선택된 인접 높이 차이의 중간점이 에지 점 집합으로 표시됩니다. 결측 쌍은 건너뜁니다.",
-                    "Expected: the selected adjacent-height pair midpoint from each scanline is recorded in an EdgePointSet. Missing pairs are skipped and the input map is unchanged."));
+                    "에지 점 집합 · 스캔라인별 인접 쌍의 중점, 높이값이 없는 쌍 제외 · 입력 맵 유지",
+                    "EdgePointSet of adjacent pair midpoints per scanline. Missing pairs skipped. Input unchanged."));
         }
 
         if (string.Equals(step.ToolId, "three-d-line-fit", StringComparison.OrdinalIgnoreCase))
@@ -449,12 +451,12 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             return new(
                 localization.Resolve(
                     "ThreeD.Workbench.ThreeDLineFitExample",
-                    "높이 차이 에지 결과를 연결하고 잔차·유효점 기준을 적용한 뒤 선택 도구를 실행하세요.",
-                    "Connect the Height Difference Edge result, apply residual and inlier limits, then run the selected tool."),
+                    "높이 차이 에지 연결, 잔차·인라이어 기준 설정 후 선택 Tool 실행",
+                    "Set height edges, residual and inlier limits. Run selected tool."),
                 localization.Resolve(
                     "ThreeD.Workbench.ThreeDLineFitExpectedOverlay",
-                    "예상: 기준을 통과한 점에 맞춘 3D 선과 피팅 근거가 생성됩니다. 잔차·유효점·스캔라인 범위를 충족하지 않으면 유효한 선을 만들지 않습니다.",
-                    "Expected: a 3D line and fit evidence are produced from points that pass the gates. If residual, inlier, or scanline-span limits are not met, no valid line is produced."));
+                    "3D 직선과 피팅 결과 · 잔차·인라이어·스캔라인 범위 미충족 시 직선 없음",
+                    "3D line and fit results require the residual, inlier and scanline span limits to be met."));
         }
 
         if (string.Equals(step.ToolId, "physical-edge-gap-flush", StringComparison.OrdinalIgnoreCase))
@@ -462,12 +464,12 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             return new(
                 localization.Resolve(
                     "ThreeD.Workbench.PhysicalEdgeGapFlushExample",
-                    "첫째·둘째 직선과 각 직선에 대응하는 에지 점을 순서대로 연결한 뒤 선택 도구를 실행하세요.",
-                    "Connect the first and second lines and their corresponding edge points in order, then run the selected tool."),
+                    "직선 1·2와 각 직선의 Edge 점을 같은 순서로 연결",
+                    "Match edge points to lines 1 and 2 in order."),
                 localization.Resolve(
                     "ThreeD.Workbench.PhysicalEdgeGapFlushExpectedOverlay",
-                    "틈새·단차와 측정 유효성을 확인하세요. 허용 범위와 입력 일치 여부는 결과 상세에서 확인할 수 있습니다.",
-                    "Check gap, flush, and measurement validity. Limits and input correspondence are available in result details."));
+                    "갭·단차 · 측정 가능 여부 · 허용 범위 · 입력 일치 여부",
+                    "Gap, flush, validity, limits and input identity"));
         }
 
         if (string.Equals(step.ToolId, "connected-region", StringComparison.OrdinalIgnoreCase))
@@ -475,12 +477,12 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             return new(
                 localization.Resolve(
                     "ThreeD.Workbench.ConnectedRegionExample",
-                    "처리된 높이 입력을 연결하고 연결 방향을 확인한 뒤 선택 도구를 실행하세요.",
-                    "Connect the processed height input, confirm connectivity, then run the selected tool."),
+                    "처리한 높이맵과 연결 방향",
+                    "Processed height map and connectivity"),
                 localization.Resolve(
                     "ThreeD.Workbench.ConnectedRegionExpectedOverlay",
-                    "예상: 원본 격자 위에 연결 영역별 셀과 경계 상자가 표시됩니다.",
-                    "Expected: connected-region cells and bounding boxes appear on the source grid; the input and upstream output stay unchanged."));
+                    "원본 격자의 연결 영역별 셀과 경계 상자 · 원본 및 이전 출력 유지",
+                    "Cells and bounds by region on the source grid. Source and upstream output unchanged."));
         }
 
         if (string.Equals(step.ToolId, "domain-mask", StringComparison.OrdinalIgnoreCase))
@@ -488,12 +490,12 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             return new(
                 localization.Resolve(
                     "ThreeD.Workbench.DomainMaskExample",
-                    "높이 입력과 영역을 연결하세요. 검출 영역을 쓰는 경우 원본·검출 입력·검출 영역이 같은 입력에 속하는지 확인한 뒤 실행하세요.",
-                    "Connect the height input and region. For a detected region, confirm that the source, detection input, and region belong to the same input, then run."),
+                    "높이맵과 영역 · 원본과 검출 영역의 입력 일치 필요",
+                    "Height map and region. Source and detection inputs must match."),
                 localization.Resolve(
                     "ThreeD.Workbench.DomainMaskExpectedOverlay",
-                    "선택한 영역의 높이값과 결측값은 유지하고 영역 밖은 결측으로 표시합니다.",
-                    "Expected: v1 keeps values in the typed domain. v2 keeps raw values only at the selected detected-region cells, marks all other cells missing in a separate same-grid HeightField, and leaves both raw and detection inputs unchanged."));
+                    "선택 영역의 높이만 출력 · 원본과 검출 입력 유지",
+                    "Keep domain values (v1) or the selected region’s raw values (v2). Outside cells marked missing on a separate grid. Inputs unchanged."));
         }
 
         if (string.Equals(step.ToolId, "connected-region-gate", StringComparison.OrdinalIgnoreCase))
@@ -501,12 +503,12 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             return new(
                 localization.Resolve(
                     "ThreeD.Workbench.ConnectedRegionGateExample",
-                    "원본 입력, 영역 검출에 사용한 높이 맵, 검출 영역을 연결하세요. 검사할 영역과 커버리지·높이 기준을 설정한 뒤 선택 도구를 실행하세요.",
-                    "Connect the original input, the height map used to detect regions, and the detected regions. Select the region and set coverage and height limits, then run the selected tool."),
+                    "원본 · 검출 높이맵 · 검출 영역 · 커버리지와 높이 기준",
+                    "Source, detection height map, detected region, coverage and height limits"),
                 localization.Resolve(
                     "ThreeD.Workbench.ConnectedRegionGateExpectedOverlay",
-                    "선택한 검출 영역의 유효 셀 비율과 평균 높이 판정을 표시합니다. 입력과 영역의 연결 관계도 확인할 수 있습니다. 영역이 없거나 원본이 다르면 검사 오류 또는 판정 불가로 표시합니다.",
-                    "Expected: finite coverage, mean-height Pass/Fail, raw/detection/region provenance, and state are shown for one selected detected region. Missing or mismatched provenance remains error/not-evaluated and is not converted to expected-object absence."));
+                    "값이 있는 셀의 비율·평균 높이 판정 · 영역 누락 또는 원본 불일치 시 오류 또는 판정 불가",
+                    "Valid cell ratio and mean height. Missing region or mismatched source prevents evaluation."));
         }
 
         if (string.Equals(step.ToolId, "grid-polygon-domain", StringComparison.OrdinalIgnoreCase))
@@ -514,12 +516,12 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             return new(
                 localization.Resolve(
                     "ThreeD.Workbench.GridPolygonDomainExample",
-                    "높이 입력과 현재 다각형 영역을 연결한 뒤 선택 도구를 실행하세요.",
-                    "Connect the height input and current polygon region, then run the selected tool."),
+                    "높이맵과 다각형 ROI",
+                    "Height map and polygon ROI"),
                 localization.Resolve(
                     "ThreeD.Workbench.GridPolygonDomainExpectedOverlay",
-                    "영역에 포함된 셀이 표시됩니다.",
-                    "Included cells are shown. Input heights and units remain unchanged."));
+                    "영역 내 셀 표시 · 입력 높이와 단위 유지",
+                    "Cells inside the region. Source heights and units unchanged."));
         }
 
         if (string.Equals(step.ToolId, "editable-region", StringComparison.OrdinalIgnoreCase))
@@ -527,12 +529,12 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             return new(
                 localization.Resolve(
                     "ThreeD.Workbench.EditableRegionExample",
-                    "연결 영역 도구를 먼저 실행한 뒤 사용할 영역 번호를 선택하고 현재 도구를 실행하세요.",
-                    "Run Connected Region first, select the region index to use, then run the current tool."),
+                    "연결 영역 실행 후 영역 번호 선택",
+                    "Run Connected Region, then select the region number."),
                 localization.Resolve(
                     "ThreeD.Workbench.EditableRegionExpectedOverlay",
-                    "선택한 영역에 해당하는 원본 격자의 셀과 경계를 강조합니다. 연결 영역 전체 결과는 유지됩니다.",
-                    "Expected: the selected region's exact source-grid cells and bounds are highlighted while the full Connected Region output remains intact."));
+                    "선택 영역의 원본 셀과 경계 강조 · 전체 연결 영역 유지",
+                    "Selected source cells and bounds highlighted. All connected regions retained."));
         }
 
         var usesEditableRegion =
@@ -546,23 +548,23 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             return new(
                 localization.Resolve(
                     "ThreeD.Workbench.CompletenessEditableRegionExample",
-                    "기준 영역을 두 번째 입력으로, 편집 영역 결과를 세 번째 입력으로 연결한 뒤 선택 도구를 실행하세요.",
-                    "Connect the reference region as input 2 and the editable-region result as input 3, then run the selected tool."),
+                    "입력 2 기준 영역 · 입력 3 편집 영역",
+                    "Input 2 — reference region. Input 3 — edited region."),
                 localization.Resolve(
                     "ThreeD.Workbench.CompletenessEditableRegionExpectedOverlay",
-                    "검사 영역과 셀별 판정이 표시됩니다. 편집 영역의 경계를 기준으로 검사합니다.",
-                    "The inspection region and cell decisions are shown. Inspection uses the editable region bounds."));
+                    "편집 영역 경계 기준 · 셀별 판정",
+                    "Cell decisions within the edited region bounds"));
         }
 
         return new(
             localization.Resolve(
                 "ThreeD.Workbench.GenericToolExample",
-                "입력과 영역을 확인하고 설정값을 적용한 뒤 선택 도구를 실행하세요.",
-                "Confirm inputs and regions, apply parameters, then run the selected tool."),
+                "입력 · ROI · 적용된 설정",
+                "Input, ROI and applied settings"),
             localization.Resolve(
                 "ThreeD.Workbench.GenericToolExpectedOverlay",
-                "예상: 현재 도구의 입력·영역·결과와 검토 정보가 표시됩니다.",
-                "Expected: this tool's inputs, regions, result, and review information are shown; the source remains unchanged."));
+                "입력 · 영역 · 검사 결과 · 검토 정보 · 원본 유지",
+                "Inputs, regions and results for review. Source unchanged."));
     }
 
     private sealed record ToolGuidance(string Example, string ExpectedOverlay);

@@ -247,7 +247,8 @@ public static class ToolRecipeLabeledEvidenceAnalyzer
             return;
         }
 
-        foreach (var sample in result.Samples.Where(sample => sample.EffectiveExpectation != ToolRecipeValidationExpectation.Unset))
+        foreach (var sample in result.Samples.Where(sample => sample.EffectiveExpectation != ToolRecipeValidationExpectation.Unset
+            && sample.HasConfirmedSourceIdentity))
         {
             C3DHeightFieldSnapshot source;
             try
@@ -269,7 +270,8 @@ public static class ToolRecipeLabeledEvidenceAnalyzer
                 continue;
             }
             if (source.Width != document.Source.GridWidth
-                || source.Height != document.Source.GridHeight)
+                || source.Height != document.Source.GridHeight
+                || !string.Equals(source.ContentSha256, sample.SourceContentSha256, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

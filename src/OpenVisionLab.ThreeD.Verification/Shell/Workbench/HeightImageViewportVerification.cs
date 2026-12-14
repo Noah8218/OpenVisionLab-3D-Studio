@@ -177,14 +177,21 @@ internal static class HeightImageViewportVerification
             model.ActualPixelsCommand.Execute(null);
             await Settle();
             checks.Add(("ActualPixels", model.ZoomPercent == 100 && image.Width == 640 && image.Height == 480, $"zoom={model.ZoomPercent};image={image.Width}x{image.Height}"));
+            // Layout during zoom can synthesize a mouse move under the desktop pointer.
+            // This case owns its test cursor, independently of the pointer's physical position.
+            var hitTest = view.IsHitTestVisible;
+            view.IsHitTestVisible = false;
+            await Settle();
             model.UpdateHover(2, 1);
             model.ZoomInCommand.Execute(null);
             await Settle();
             var peerCursor = (System.Windows.Shapes.Path)view.FindName("LinkedCursorPeerMarker");
-            checks.Add(("CursorZoomPreservesNativeCellAndGlyphSize", model.ZoomPercent == 125 && Canvas.GetLeft(peerCursor) + peerCursor.Width / 2.0 == 3.125
+            checks.Add(("CursorZoomPreservesNativeCellAndGlyphSize", model.ZoomPercent == 125
+                && model.LinkedCursorColumn == 2 && model.LinkedCursorRow == 1 && Canvas.GetLeft(peerCursor) + peerCursor.Width / 2.0 == 3.125
                 && Canvas.GetTop(peerCursor) + peerCursor.Height / 2.0 == 1.875 && peerCursor.Width == 18 && peerCursor.Height == 18 && peerCursor.StrokeThickness == 1.2,
                 $"zoom={model.ZoomPercent};native={model.LinkedCursorColumn},{model.LinkedCursorRow};peer={peerCursor.Width}x{peerCursor.Height}"));
             model.ClearHover();
+            view.IsHitTestVisible = hitTest;
             await ZoomAndPan();
             var oldBitmap = image.Source;
             await Load("source.viewport.second");

@@ -63,7 +63,15 @@ public sealed class ThreeDIntegrationRunRecordPublication : IDisposable
         string existingRunRecordPath,
         string transactionDirectory,
         IntegrationInspectionContextV2? correlationContext = null,
-        IReadOnlyList<ThreeDIntegrationEvidenceArtifact>? additionalEvidence = null)
+        IReadOnlyList<ThreeDIntegrationEvidenceArtifact>? additionalEvidence = null) =>
+        CreateCore(existingRunRecordPath, transactionDirectory, correlationContext, additionalEvidence, notMeasured: false);
+
+    internal static ThreeDIntegrationRunRecordPublication CreateRegisteredHeight(ThreeDRegisteredHeightInspection inspection,
+        string transactionDirectory, IntegrationInspectionContextV2 context) =>
+        CreateCore(inspection.RecordPath, transactionDirectory, context, [inspection.Evidence], inspection.NotMeasured);
+
+    private static ThreeDIntegrationRunRecordPublication CreateCore(string existingRunRecordPath, string transactionDirectory,
+        IntegrationInspectionContextV2? correlationContext, IReadOnlyList<ThreeDIntegrationEvidenceArtifact>? additionalEvidence, bool notMeasured)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(existingRunRecordPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(transactionDirectory);
@@ -108,7 +116,9 @@ public sealed class ThreeDIntegrationRunRecordPublication : IDisposable
                 {
                     EnsureRunRecordCorrelation(correlationContext, runRecord);
                 }
-                (outcome, disposition) = MapStatus(runRecord.Status);
+                (outcome, disposition) = notMeasured && runRecord.Status == ResultStatus.Warning
+                    ? (IntegrationInspectionOutcome.NotMeasured, IntegrationInspectionDisposition.Indeterminate)
+                    : MapStatus(runRecord.Status);
                 metrics = CreateMetrics(runRecord);
                 artifact = new IntegrationArtifactReference(
                     IntegrationArtifactRoles.RunRecord,

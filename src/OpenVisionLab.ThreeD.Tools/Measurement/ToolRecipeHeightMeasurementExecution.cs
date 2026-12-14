@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 using SdkGapFlushInspectionOptions = OpenVisionLab.Vision3D.Inspection.GapFlushInspectionOptions;
 using SdkGapFlushInspectionTool = OpenVisionLab.Vision3D.Inspection.GapFlushInspectionTool;
 using SdkGapFlushRegionStatistics = OpenVisionLab.Vision3D.Inspection.GapFlushRegionStatistics;
@@ -37,7 +38,34 @@ public sealed record ToolRecipeHeightMeasurementOutput(
     C3DConnectedRegionGateOutput? ConnectedRegionGate = null)
 {
     public HeightMeasurementColorSnapshot? ColorSnapshot { get; init; }
+
+    [JsonIgnore]
+    public InspectionAppliedMeasurementRoi? AppliedMeasurementRoi { get; init; }
+
+    [JsonIgnore]
+    public ThicknessReferenceCoverage? ReferenceCoverage { get; init; }
+
+    [JsonIgnore]
+    public HeightMeasurementSection? Section { get; init; }
 }
+
+public sealed record HeightMeasurementSection(
+    string InputContentSha256,
+    ToolRecipeGridRectangle Rectangle,
+    int SampleCount,
+    IEnumerable<(int Column, double U, double Height)> Samples);
+
+public enum ThicknessReferenceCoverageInputKind { C3D, HeightField, TransformedHeightField }
+
+public sealed record ThicknessReferenceCoverage(
+    string InputEntityId,
+    string InputContentSha256,
+    ThicknessReferenceCoverageInputKind InputKind,
+    ToolRecipeGridRectangle ReferenceRectangle,
+    IReadOnlyList<ThicknessReferenceCoverageZone> Zones);
+
+public sealed record ThicknessReferenceCoverageZone(
+    ToolRecipeGridRectangle Rectangle, int TotalCellCount, int FiniteCellCount, int MissingCellCount);
 
 public sealed record ToolRecipeHeightMeasurementEvaluation(
     ToolResult Result,
@@ -114,7 +142,19 @@ public static class ToolRecipeHeightMeasurementExecution
         C3DTransformedHeightField? publishedTransformedHeightField,
         C3DEditableRegionArtifact? publishedEditableRegionArtifact,
         string? recipeDirectory = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        Execute(document, stepId, publishedHeightField, publishedTransformedHeightField, publishedEditableRegionArtifact,
+            recipeDirectory, cancellationToken, captureSections: false);
+
+    internal static ToolRecipeHeightMeasurementEvaluation Execute(
+        ToolRecipeDocument document,
+        string stepId,
+        C3DHeightFieldSnapshot? publishedHeightField,
+        C3DTransformedHeightField? publishedTransformedHeightField,
+        C3DEditableRegionArtifact? publishedEditableRegionArtifact,
+        string? recipeDirectory,
+        CancellationToken cancellationToken,
+        bool captureSections)
     {
         if (!TryPrepare(
                 document,
@@ -139,6 +179,8 @@ public static class ToolRecipeHeightMeasurementExecution
         ToolRecipeHeightMeasurementFailure? failure = null;
         C3DCompletenessGridMetricOutput? completenessGrid = null;
         HeightMeasurementColorSnapshot? colorSnapshot = null;
+        ThicknessReferenceCoverage? referenceCoverage = null;
+        HeightMeasurementSection? section = null;
         if (string.Equals(step.ToolId, "completeness-grid", StringComparison.Ordinal))
         {
             var profile = C3DCompletenessGridProfile.FromRecipeParameters(
@@ -210,6 +252,7 @@ public static class ToolRecipeHeightMeasurementExecution
             result = evaluation.Result;
             evidence = $"H-axis thickness mean {evaluation.Mean:G6} | min {evaluation.Minimum:G6} | max {evaluation.Maximum:G6} | reference {evaluation.ReferenceSampleCount:N0} | measurement {evaluation.MeasurementSampleCount:N0} finite samples";
             failure = CreateThicknessFailure(evaluation, minimumSamples);
+            referenceCoverage = CreateThicknessReferenceCoverage(prepared, document.Source.Id, cancellationToken);
             if (evaluation.ReferencePlane is { } plane && result.Status is ResultStatus.Pass or ResultStatus.Fail
                 && step.AcceptanceLimitsConfigured != false)
                 colorSnapshot = CreateThicknessColorSnapshot(prepared, plane, minimum, maximum, cancellationToken);
@@ -354,6 +397,13 @@ public static class ToolRecipeHeightMeasurementExecution
         {
             var roi = prepared.MeasurementRoi!;
             var samples = CreateCrossSectionSamples(prepared, roi, cancellationToken);
+            // Keep the exact SDK input. Only an explicit evidence export materializes a second copy.
+            if (captureSections)
+            {
+                section = new HeightMeasurementSection(
+                    prepared.InputContentSha256, prepared.Selections[0].GridRectangle!, samples.Count,
+                    samples.Select(sample => (sample.Index, sample.AxisPosition, sample.ScalarHeight)));
+            }
             var expectedWidth = ParseNonNegative(Parameter(step, "ExpectedWidth"), "ExpectedWidth");
             var widthTolerance = ParseNonNegative(Parameter(step, "WidthTolerance"), "WidthTolerance");
             var expectedHeightRange = ParseNonNegative(Parameter(step, "ExpectedHeightRange"), "ExpectedHeightRange");
@@ -439,13 +489,36 @@ public static class ToolRecipeHeightMeasurementExecution
             result,
             evidence,
             completenessGrid,
-            semanticFingerprint) { ColorSnapshot = colorSnapshot };
+            semanticFingerprint)
+        {
+            ColorSnapshot = colorSnapshot,
+            ReferenceCoverage = referenceCoverage,
+            Section = section,
+            AppliedMeasurementRoi = result.Status == ResultStatus.Error ? null
+                : CaptureMeasurementRoi(prepared, document.Source.Id, semanticFingerprint)
+        };
         failure ??= result.Status == ResultStatus.Error
             ? new ToolRecipeHeightMeasurementFailure(
                 ToolRecipeHeightMeasurementFailureReason.ExecutionError)
             : null;
         cancellationToken.ThrowIfCancellationRequested();
         return new ToolRecipeHeightMeasurementEvaluation(result, output, failure);
+    }
+
+    private static InspectionAppliedMeasurementRoi? CaptureMeasurementRoi(
+        PreparedHeightMeasurement prepared, string sourceId, string fingerprint)
+    {
+        var step = prepared.Step;
+        if (step.ToolId is not ("thickness" or "warpage") || prepared.InputEntityId != sourceId
+            || prepared.InspectionRegionArtifact is not null || prepared.MeasurementRoi is not { } roi)
+            return null;
+
+        // Capture the actual SDK input, not the teaching document used to start the inspection.
+        var selection = prepared.Selections[^1];
+        var snapshot = new InspectionAppliedMeasurementRoi(prepared.InputContentSha256, sourceId,
+            prepared.FrameId, prepared.Unit, prepared.Width, prepared.Height, selection.Id,
+            new ToolRecipeGridRectangle(roi.Row, roi.Column, roi.RowCount, roi.ColumnCount), "");
+        return snapshot with { EvidenceSha256 = snapshot.ComputeDigest(step.Id, step.ToolId, step.OutputEntityId, fingerprint) };
     }
 
     private static ToolRecipeHeightMeasurementFailure? CreateThicknessFailure(
@@ -593,7 +666,26 @@ public static class ToolRecipeHeightMeasurementExecution
         string? recipeDirectory,
         out PreparedHeightMeasurement? prepared,
         out string message,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        TryPrepareCore(document, stepId, publishedHeightField, publishedTransformedHeightField,
+            publishedEditableRegionArtifact, recipeDirectory, out prepared, out message, cancellationToken, null);
+
+    // A readiness query cannot return an executable measurement or retain the display grid.
+    public static bool CheckViewerReadiness(ToolRecipeDocument document, string stepId, string? recipeDirectory,
+        C3DSourceReadLease lease, out string message) =>
+        TryPrepareCore(document, stepId, null, null, null, recipeDirectory, out _, out message, CancellationToken.None, lease);
+
+    private static bool TryPrepareCore(
+        ToolRecipeDocument document,
+        string stepId,
+        C3DHeightFieldSnapshot? publishedHeightField,
+        C3DTransformedHeightField? publishedTransformedHeightField,
+        C3DEditableRegionArtifact? publishedEditableRegionArtifact,
+        string? recipeDirectory,
+        out PreparedHeightMeasurement? prepared,
+        out string message,
+        CancellationToken cancellationToken,
+        C3DSourceReadLease? lease)
     {
         prepared = null;
         cancellationToken.ThrowIfCancellationRequested();
@@ -691,6 +783,16 @@ public static class ToolRecipeHeightMeasurementExecution
                     ? Path.GetFullPath(source.Path)
                     : Path.GetFullPath(Path.Combine(recipeDirectory ?? Environment.CurrentDirectory, source.Path));
                 cancellationToken.ThrowIfCancellationRequested();
+                if (lease is not null)
+                {
+                    if (inspectionRegionArtifact is not null
+                        || !lease.Matches(path, source.ContentSha256, source.GridWidth.Value, source.GridHeight.Value)
+                        || lease.ByteLength != source.ByteLength.Value
+                        || string.IsNullOrWhiteSpace(source.Id) || string.IsNullOrWhiteSpace(source.Unit) || string.IsNullOrWhiteSpace(source.FrameId))
+                        throw new InvalidDataException("C3D source identity does not match the teaching recipe.");
+                    message = RawReadyMessage(step, twoRoi);
+                    return true;
+                }
                 var snapshot = C3DHeightFieldSnapshot.LoadVerified(
                     path, source.Id, source.Unit, source.FrameId, source.ByteLength.Value,
                     source.ContentSha256, source.GridWidth.Value, source.GridHeight.Value, cancellationToken);
@@ -708,9 +810,7 @@ public static class ToolRecipeHeightMeasurementExecution
                     step, selections, snapshot.EntityId, snapshot.ContentSha256, snapshot.Unit, snapshot.FrameId,
                     snapshot.Height, snapshot.Width, CopyValues(snapshot.Values, cancellationToken), null,
                     twoRoi ? rois[0] : null, rois[^1], inspectionRegionArtifact);
-                message = twoRoi
-                    ? $"{step.ToolName} v1 is ready from the verified raw C3D and ordered Reference/Measurement GridRectangles."
-                    : $"{step.ToolName} v1 is ready from the verified raw C3D and source-owned GridRectangle.";
+                message = RawReadyMessage(step, twoRoi);
                 return true;
             }
 
@@ -795,6 +895,10 @@ public static class ToolRecipeHeightMeasurementExecution
             return false;
         }
     }
+
+    private static string RawReadyMessage(ToolRecipeStep step, bool twoRoi) => twoRoi
+        ? $"{step.ToolName} v1 is ready from the verified raw C3D and ordered Reference/Measurement GridRectangles."
+        : $"{step.ToolName} v1 is ready from the verified raw C3D and source-owned GridRectangle.";
 
     public sealed record PreparedHeightMeasurement(
         ToolRecipeStep Step,
@@ -1179,6 +1283,38 @@ public static class ToolRecipeHeightMeasurementExecution
                 statistics.FiniteCellCount,
                 statistics.Mean,
                 statistics.Mean);
+    }
+
+    private static ThicknessReferenceCoverage? CreateThicknessReferenceCoverage(
+        PreparedHeightMeasurement prepared, string rootSourceId, CancellationToken cancellationToken)
+    {
+        var reference = prepared.Selections[0].GridRectangle!;
+        var topRows = reference.RowCount / 2;
+        var leftColumns = reference.ColumnCount / 2;
+        var rows = new[] { (reference.Row, topRows), (reference.Row + topRows, reference.RowCount - topRows) };
+        var columns = new[] { (reference.Column, leftColumns), (reference.Column + leftColumns, reference.ColumnCount - leftColumns) };
+        var zones = new List<ThicknessReferenceCoverageZone>(4);
+        var statisticsTool = new SdkHeightMapRegionStatisticsTool();
+        foreach (var (row, rowCount) in rows)
+        foreach (var (column, columnCount) in columns)
+        {
+            if (rowCount == 0 || columnCount == 0) continue;
+            cancellationToken.ThrowIfCancellationRequested();
+            var rectangle = new ToolRecipeGridRectangle(row, column, rowCount, columnCount);
+            var statistics = statisticsTool.Execute(
+                prepared.Height, prepared.Width, prepared.Values, ToSdkRegion(ToRoi(rectangle)), cancellationToken);
+            if (!statistics.Success) return null;
+            zones.Add(new ThicknessReferenceCoverageZone(
+                rectangle, statistics.TotalCellCount, statistics.FiniteCellCount, statistics.MissingCellCount));
+        }
+
+        // Preparation has already verified the artifact binding against the actual published input.
+        var inputKind = string.Equals(prepared.InputEntityId, rootSourceId, StringComparison.OrdinalIgnoreCase)
+            ? ThicknessReferenceCoverageInputKind.C3D
+            : prepared.ReferenceGridProfile is null
+                ? ThicknessReferenceCoverageInputKind.HeightField
+                : ThicknessReferenceCoverageInputKind.TransformedHeightField;
+        return new ThicknessReferenceCoverage(prepared.InputEntityId, prepared.InputContentSha256, inputKind, reference, zones.AsReadOnly());
     }
 
     private static (Vector3 Position, double Height) ReconstructPoint(

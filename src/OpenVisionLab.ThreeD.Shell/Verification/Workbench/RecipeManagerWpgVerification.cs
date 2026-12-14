@@ -87,6 +87,50 @@ internal static class RecipeManagerWpgVerification
             foreach (var language in new[] { OpenVisionLanguage.Korean, OpenVisionLanguage.English })
             {
                 OpenVisionLanguageService.SetLanguage(language, save: false);
+                if (language == OpenVisionLanguage.Korean)
+                {
+                    var fieldTypes = typeof(ThicknessStepProperties).Assembly.GetTypes()
+                        .Where(type => type.Namespace == typeof(ThicknessStepProperties).Namespace && type.IsSealed
+                            && !type.IsAbstract && type.Name.EndsWith("StepProperties", StringComparison.Ordinal))
+                        .OrderBy(type => type.Name, StringComparer.Ordinal);
+                    var unmatched = new List<string>();
+                    var catalog = new List<object>();
+                    foreach (var type in fieldTypes)
+                    {
+                        var draftSample = Activator.CreateInstance(type)!;
+                        if (type.GetProperty("UnmappedParameters") is { CanWrite: true } extra)
+                            extra.SetValue(draftSample, "Additional=1");
+                        var fields = TypeDescriptor.GetProperties(LocalizedPropertyGridObject.Create(draftSample));
+                        foreach (PropertyDescriptor field in fields)
+                        {
+                            var property = type.GetProperty(field.Name);
+                            if (property?.IsDefined(typeof(DisplayNameAttribute), true) != true) continue;
+                            var description = field.Description;
+                            if (description.Length > 0 && !description.Any(c => c is >= '가' and <= '힣'))
+                                unmatched.Add(type.Name + "." + field.Name);
+                            catalog.Add(new { owner = type.Name, field.Name, field.DisplayName, description });
+                        }
+                    }
+                    File.WriteAllText(Path.Combine(imageRoot, "field-help-ko.json"), System.Text.Json.JsonSerializer.Serialize(catalog));
+                    Check("Korean field help has no untranslated descriptions", catalog.Count > 0 && unmatched.Count == 0,
+                        $"fields={catalog.Count}; unmatched={string.Join(',', unmatched)}");
+                    var edge = TypeDescriptor.GetProperties(LocalizedPropertyGridObject.Create(new PhysicalEdgeGapFlushStepProperties()));
+                    var regions = TypeDescriptor.GetProperties(LocalizedPropertyGridObject.Create(new GapFlushStepProperties()));
+                    foreach (var (field, physical, regional) in new[]
+                    {
+                        ("ExpectedGap", "비교축", "첫 영역"),
+                        ("GapTolerance", "공차 판정 사용 시", "기준 간격"),
+                        ("ExpectedFlush", "대응 스캔선", "영역 평균"),
+                        ("FlushTolerance", "공차 판정 사용 시", "기준 단차")
+                    })
+                    {
+                        Check("gap and flush descriptions follow the input type",
+                            edge[field]?.Description.Contains(physical, StringComparison.Ordinal) == true
+                            && regions[field]?.Description.Contains(regional, StringComparison.Ordinal) == true
+                            && edge[field]?.Description != regions[field]?.Description,
+                            $"{field}; edge={edge[field]?.Description}; regions={regions[field]?.Description}");
+                    }
+                }
                 foreach (var width in new[] { 266d, 296d })
                 {
                     var label = $"{language}-{width:F0}";
@@ -152,6 +196,93 @@ internal static class RecipeManagerWpgVerification
                         && surface.Background.ToString() == "#FF2A2A2A" && surface.BorderBrush.ToString() == "#FF828282",
                         $"{label}; bg={surface.Background}; border={surface.BorderBrush}; radius={surface.CornerRadius}");
                     Check("one outer scroll owner", !FindVisualChildren<ScrollViewer>(conditions).Concat(FindVisualChildren<ScrollViewer>(acceptance)).Any(s => s.IsVisible && s.Name != "PART_ContentHost"), label);
+                    var conditionHelp = FindVisualChildren<Button>(conditions).Where(b => b.Name == "ParameterHelpButton" && b.IsVisible).ToArray();
+                    var limitHelp = FindVisualChildren<Button>(acceptance).Where(b => b.Name == "ParameterHelpButton" && b.IsVisible).ToArray();
+                    var conditionPopup = (System.Windows.Controls.Primitives.Popup)conditions.FindName("ParameterHelpPopup");
+                    var limitPopup = (System.Windows.Controls.Primitives.Popup)acceptance.FindName("ParameterHelpPopup");
+                    var allHelp = conditionHelp.Concat(limitHelp).ToArray();
+                    var unit = language == OpenVisionLanguage.Korean ? "셀" : "cells";
+                    bool UnitVisible() => FindVisualChildren<TextBlock>(conditions).Any(text => text.IsVisible && text.Text == unit);
+                    Check("descriptions stay outside the form until requested", conditionHelp.Length == 2 && limitHelp.Length == 2
+                        && !conditionPopup.IsOpen && !limitPopup.IsOpen && UnitVisible()
+                        && allHelp.All(b => !b.Focusable && !b.IsTabStop && !string.IsNullOrWhiteSpace(b.Tag as string)
+                            && AutomationProperties.GetAutomationId(b) == "ParameterHelp"
+                            && AutomationProperties.GetName(b) == $"{b.Content} {(language == OpenVisionLanguage.Korean ? "도움말" : "Help")}"
+                            && !FindVisualChildren<TextBlock>(panel).Any(text => text.IsVisible && text.Text == (string)b.Tag)),
+                        $"{label}; conditions={conditionHelp.Length}; limits={limitHelp.Length}; unit={unit}");
+                    void HelpClick(Button button)
+                    {
+                        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+                        Layout();
+                    }
+                    void HelpKey(TextBox field, Key key)
+                    {
+                        var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(field), Environment.TickCount, key)
+                            { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                        field.RaiseEvent(args);
+                        var openedDuringKey = conditionPopup.IsOpen || limitPopup.IsOpen;
+                        Layout();
+                        var container = field as DependencyObject;
+                        while (container is not null && container is not PropertyContainer)
+                            container = VisualTreeHelper.GetParent(container);
+                        var button = container is PropertyContainer owner ? owner.Template.FindName("ParameterHelpButton", owner) as Button : null;
+                        lines.Add($"HelpKey | {label}; field={AutomationProperties.GetAutomationId(field)}; key={key}; handled={args.Handled}; repeat={args.IsRepeat}; modifiers={Keyboard.Modifiers}; help={button?.Name}; focus={field.IsKeyboardFocused}; immediate={openedDuringKey}; conditions={conditionPopup.IsOpen}; limits={limitPopup.IsOpen}");
+                    }
+                    void CheckPopup(RecipeStepPropertyGridHost host, Button button, string scenario)
+                    {
+                        var popup = (System.Windows.Controls.Primitives.Popup)host.FindName("ParameterHelpPopup");
+                        var isolated = !(ReferenceEquals(popup, limitPopup) ? conditionPopup : limitPopup).IsOpen;
+                        var body = (TextBlock)host.FindName("ParameterHelpBody");
+                        var card = (Border)popup.Child;
+                        var mounted = popup.IsOpen && body.IsVisible && PresentationSource.FromVisual(card) is not null;
+                        var position = mounted ? new Rect(card.PointToScreen(new Point()), card.RenderSize) : Rect.Empty;
+                        var bounds = mounted ? body.TransformToAncestor(card).TransformBounds(new Rect(body.RenderSize)) : Rect.Empty;
+                        var caption = FindVisualChildren<TextBlock>(VisualTreeHelper.GetParent(button)).Single(text => text.Name == "ParameterCaption");
+                        var anchor = button.PointToScreen(new Point(button.ActualWidth, 0));
+                        Check("help is bound to the matching field, isolated and fully within the monitor", mounted && isolated
+                            && ReferenceEquals(popup.PlacementTarget, button) && body.Text == (string)button.Tag
+                            && (string)button.Content == caption.Text && FindVisualChildren<TextBlock>(card).Any(t => t.Text == caption.Text)
+                            && body.TextWrapping == TextWrapping.Wrap && bounds.Width > 0 && bounds.Height > 0
+                            && bounds.Left >= card.Padding.Left && bounds.Right <= card.ActualWidth - card.Padding.Right + .5
+                            && bounds.Bottom <= card.ActualHeight - card.Padding.Bottom + .5
+                            && workArea.Contains(position) && position.Width <= 320.5 && position.Left >= anchor.X + 3
+                            && caption.PointToScreen(new Point(caption.ActualWidth, 0)).X <= anchor.X - button.ActualWidth + .5,
+                            $"{label}; {scenario}; caption={caption.Text}; anchor={anchor}; popup={position}; body={bounds}; isolated={isolated}; text={body.Text}");
+                        if (mounted) Capture(card, label + "-help-" + scenario);
+                    }
+                    var priorMinimum = minimum.Text;
+                    HelpKey(minimum, Key.F1);
+                    CheckPopup(acceptance, limitHelp[0], "initial-F1");
+                    var helpFocus = (Border)minimum.Template.FindName("ParameterFocusOutline", minimum);
+                    Check("F1 opens help with the editor focus outline intact", minimum.IsKeyboardFocused
+                        && AutomationProperties.GetAcceleratorKey(limitHelp[0]) == "F1"
+                        && helpFocus.IsVisible && helpFocus.BorderThickness == new Thickness(2)
+                        && Equals(helpFocus.BorderBrush, minimum.FindResource("ThreeD.FocusBrush")),
+                        $"{label}; focus={minimum.IsKeyboardFocused}; outline={helpFocus.IsVisible}; brush={helpFocus.BorderBrush}");
+                    Capture(panel, label + "-editor-focus-F1");
+                    HelpKey(minimum, Key.F1);
+                    Check("second F1 closes the same help without leaving the editor", minimum.IsKeyboardFocused && !limitPopup.IsOpen, label);
+                    HelpClick(conditionHelp[0]);
+                    CheckPopup(conditions, conditionHelp[0], "sample");
+                    HelpClick(conditionHelp[1]);
+                    CheckPopup(conditions, conditionHelp[1], "reference");
+                    HelpClick(conditionHelp[1]);
+                    Check("same button closes help and preserves focus", !conditionPopup.IsOpen && minimum.IsKeyboardFocused, label);
+                    HelpClick(limitHelp[0]);
+                    CheckPopup(acceptance, limitHelp[0], "minimum");
+                    HelpClick(limitHelp[0]);
+                    maximum.Focus();
+                    HelpKey(maximum, Key.F1);
+                    CheckPopup(acceptance, limitHelp[1], "maximum-F1");
+                    HelpKey(maximum, Key.Escape);
+                    Check("Escape keeps focus and edit values", !limitPopup.IsOpen && maximum.IsKeyboardFocused
+                        && minimum.Text == priorMinimum && draft.MinimumThickness == 7.75 && draft.MaximumThickness == 8.25 && UnitVisible(), label);
+                    sample.Focus();
+                    HelpKey(sample, Key.F1);
+                    CheckPopup(conditions, conditionHelp[0], "sample-F1");
+                    HelpKey(sample, Key.Tab);
+                    Check("Tab closes help and advances to reference RMS", !conditionPopup.IsOpen && referenceFit.IsKeyboardFocused, label);
+                    minimum.Focus();
                     var expression = minimum.GetBindingExpression(TextBox.TextProperty)!;
                     minimum.SetCurrentValue(TextBox.TextProperty, "7.8");
                     var validWithoutUpdate = expression.ValidateWithoutUpdate();
@@ -171,6 +302,14 @@ internal static class RecipeManagerWpgVerification
                         && invalidSurface.Background.ToString() == "#FF2A2226" && errorText.Foreground.ToString() == "#FFF29D9F" && !ToolTipService.GetIsEnabled(minimum),
                         $"{label}; border={invalidSurface.BorderBrush}; error={errorText.Foreground}; bg={invalidSurface.Background}");
                     Capture(panel, label + "-invalid");
+                    var priorError = errorText.Text;
+                    HelpKey(minimum, Key.F1);
+                    CheckPopup(acceptance, limitHelp[0], "invalid-F1");
+                    HelpKey(minimum, Key.Escape);
+                    Check("help leaves validation, binding and draft intact", !limitPopup.IsOpen && minimum.IsKeyboardFocused
+                        && minimum.Text == "not-a-number" && errorText.Text == priorError && errorText.IsVisible && Validation.GetHasError(minimum)
+                        && ReferenceEquals(expression, minimum.GetBindingExpression(TextBox.TextProperty)) && draft.MinimumThickness == 7.8
+                        && ReferenceEquals(draft, acceptance.SelectedObject) && draft.MinimumValidSampleCount == 3000 && UnitVisible(), label);
                     minimum.SetCurrentValue(TextBox.TextProperty, "7.75");
                     var recovered = acceptance.CommitPendingEdit(out var recoveredMessage);
                     Layout();
@@ -762,8 +901,10 @@ internal static class RecipeManagerWpgVerification
             Check("input contract summary preserves declared units/frame without calibration claim",
                 reopenedRecipe.SourceContractSummary.Contains(reopenedRecipe.Source.Unit, StringComparison.Ordinal)
                 && reopenedRecipe.SourceContractSummary.Contains(reopenedRecipe.Source.FrameId, StringComparison.Ordinal)
-                && (reopenedRecipe.SourceContractSummary.Contains("Declared", StringComparison.Ordinal)
-                    || reopenedRecipe.SourceContractSummary.Contains("선언", StringComparison.Ordinal)), reopenedRecipe.SourceContractSummary);
+                && (reopenedRecipe.SourceContractSummary.Contains("Input unit:", StringComparison.Ordinal)
+                    && reopenedRecipe.SourceContractSummary.Contains("Physical calibration: see input details", StringComparison.Ordinal)
+                    || reopenedRecipe.SourceContractSummary.Contains("입력 단위:", StringComparison.Ordinal)
+                    && reopenedRecipe.SourceContractSummary.Contains("Calibration: 입력 정보 참조", StringComparison.Ordinal)), reopenedRecipe.SourceContractSummary);
             using (var failedCopy = new ToolWorkbenchViewModel(Path.Combine(firstUseRoot, "failed-copy-recent.json")))
             {
                 failedCopy.TryOpenTeachingRecipe(variantBasePath, out _);
@@ -931,7 +1072,7 @@ internal static class RecipeManagerWpgVerification
                 && string.Equals(staleSetup.FirstRecipeSourcePath, staleSource, StringComparison.OrdinalIgnoreCase)
                 && !staleSetup.IsFirstRecipeSetupValid
                 && !staleSetup.CreateFirstRecipeCommand.CanExecute(null)
-                && staleSetup.FirstRecipeSetupStatus == "The saved recipe folder is unavailable. Select it again."
+                && staleSetup.FirstRecipeSetupStatus == "Saved recipe folder unavailable · Select again"
                 && string.IsNullOrWhiteSpace(staleSetup.RecipePath)
                 && string.IsNullOrWhiteSpace(staleSetup.Source.Path)
                 && staleSetup.PipelineSteps.Count == 0
@@ -972,10 +1113,12 @@ internal static class RecipeManagerWpgVerification
             var englishSource = workbench.LocalizedSourceReadinessSummary;
             var englishPath = workbench.LocalizedRecipePathSummary;
             var englishState = workbench.LocalizedRecipeStateSummary;
+            var englishNotice = workbench.RecipeValidationNotice;
             OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.Korean, save: false);
             var koreanSource = workbench.LocalizedSourceReadinessSummary;
             var koreanPath = workbench.LocalizedRecipePathSummary;
             var koreanState = workbench.LocalizedRecipeStateSummary;
+            var koreanNotice = workbench.RecipeValidationNotice;
             OpenVisionLanguageService.SetLanguage(originalLanguage, save: false);
             Check(
                 "Recipe Center source and save-path status switch between English and Korean",
@@ -987,12 +1130,15 @@ internal static class RecipeManagerWpgVerification
             Check(
                 "saveable empty recipe is labeled as execution-incomplete rather than structurally invalid",
                 englishState == "Recipe: 1 execution requirement(s) | Modified"
+                && englishNotice == "1 execution requirement(s)"
+                && koreanNotice == "실행 준비 필요 1개"
                 && koreanState == "레시피: 실행 준비 필요 1개 | 수정됨",
                 $"en={englishState} | ko={koreanState}");
             Check(
                 "language change notifies all Recipe Center computed status properties",
                 localizedPropertyChanges.Contains(nameof(ToolWorkbenchViewModel.LocalizedSourceReadinessSummary), StringComparer.Ordinal)
                 && localizedPropertyChanges.Contains(nameof(ToolWorkbenchViewModel.LocalizedRecipePathSummary), StringComparer.Ordinal)
+                && localizedPropertyChanges.Contains(nameof(ToolWorkbenchViewModel.RecipeValidationNotice), StringComparer.Ordinal)
                 && localizedPropertyChanges.Contains(nameof(ToolWorkbenchViewModel.LocalizedRecipeStateSummary), StringComparer.Ordinal),
                 string.Join(",", localizedPropertyChanges.Distinct(StringComparer.Ordinal)));
             Check(
@@ -1021,6 +1167,31 @@ internal static class RecipeManagerWpgVerification
                 "successful zero-step save refreshes the localized saved state",
                 savedLocalizedState == "Recipe: 1 execution requirement(s) | Saved",
                 savedLocalizedState);
+            using (var ready = new ToolWorkbenchViewModel(Path.Combine(fixtureRoot, "footer-recent.json")))
+            {
+                if (!ready.TryOpenTeachingRecipe(emptyRecipePath, out var footerError)) throw new InvalidDataException(footerError);
+                AddTool(ready, "filter");
+                try
+                {
+                    OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.Korean, save: false);
+                    var modified = ready.LocalizedRecipeStateSummary;
+                    var modifiedNotice = ready.RecipeValidationNotice;
+                    var savedReady = ready.TrySaveTeachingRecipe(Path.Combine(fixtureRoot, "footer-recipe.ov3d-recipe.json"), out footerError);
+                    var savedState = ready.LocalizedRecipeStateSummary;
+                    var savedNotice = ready.RecipeValidationNotice;
+                    OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.English, save: false);
+                    Check("ready recipe keeps save status in the header and frees footer space without executing inspection",
+                        savedReady && modified == "수정됨" && savedState == "저장됨"
+                        && modifiedNotice == "" && savedNotice == "" && ready.RecipeValidationNotice == ""
+                        && ready.HeaderRecipeSaveStateText == "Saved"
+                        && ready.LocalizedRecipeStateSummary == "Saved" && ready.CurrentOrderedRunResult is null,
+                        $"modified={modified}, saved={savedState}, english={ready.LocalizedRecipeStateSummary}, error={footerError}");
+                }
+                finally
+                {
+                    OpenVisionLanguageService.SetLanguage(originalLanguage, save: false);
+                }
+            }
             var filter = AddTool(workbench, "filter");
             Check(
                 "first valid inspection step keeps Save enabled and makes execution validation ready",
@@ -2101,6 +2272,15 @@ internal static class RecipeManagerWpgVerification
             var koreanReferenceFrameCategory = koreanReferenceFrame?.Category;
             var koreanCoverageDisplayName = koreanCoverage?.DisplayName;
             var koreanCoverageCategory = koreanCoverage?.Category;
+            var edgeCoverage = TypeDescriptor.GetProperties(LocalizedPropertyGridObject.Create(new PhysicalEdgeGapFlushStepProperties()))
+                [nameof(PhysicalEdgeGapFlushStepProperties.MinimumCoverageRatio)];
+            var matchCoverage = TypeDescriptor.GetProperties(LocalizedPropertyGridObject.Create(new SurfaceMatchStepProperties()))
+                [nameof(SurfaceMatchStepProperties.MinimumCoverageRatio)];
+            Check("coverage labels identify grid cells, paired scanlines and the model surface",
+                koreanCoverage?.Description.Contains("셀", StringComparison.Ordinal) == true
+                && edgeCoverage?.DisplayName == "최소 스캔선 매칭 비율"
+                && matchCoverage?.DisplayName == "최소 표면 Coverage",
+                $"grid={koreanCoverageDisplayName}, edge={edgeCoverage?.DisplayName}, match={matchCoverage?.DisplayName}");
             var lineDraft = new TwoPointLineStepProperties { OutputRole = "SecondEdge" };
             var localizedLine = LocalizedPropertyGridObject.Create(lineDraft);
             var constructionDescriptor = TypeDescriptor.GetProperties(localizedLine)[nameof(TwoPointLineStepProperties.ConstructionPolicy)]!;
@@ -2126,8 +2306,8 @@ internal static class RecipeManagerWpgVerification
             var closedEnumCaptions = new[]
             {
                 (nameof(FilterStepProperties.Method), "중앙값"),
-                (nameof(FilterStepProperties.MissingValuePolicy), "누락 위치 유지"),
-                (nameof(FilterStepProperties.BoundaryPolicy), "경계 안 이웃 셀")
+                (nameof(FilterStepProperties.MissingValuePolicy), "값 없는 위치 유지"),
+                (nameof(FilterStepProperties.BoundaryPolicy), "경계 안의 주변 셀")
             };
             var initialCaptionFailures = closedEnumCaptions.Where(expected =>
             {
@@ -2141,12 +2321,12 @@ internal static class RecipeManagerWpgVerification
             var termEdgeDraft = new HeightDifferenceEdgeStepProperties { Polarity = HeightDifferenceEdgePolarity.Rising };
             var localizedEdge = LocalizedPropertyGridObject.Create(termEdgeDraft);
             var polarityDescriptor = TypeDescriptor.GetProperties(localizedEdge)[nameof(HeightDifferenceEdgeStepProperties.Polarity)]!;
-            var fallingValue = polarityDescriptor.Converter.ConvertFromInvariantString("하강 에지");
+            var fallingValue = polarityDescriptor.Converter.ConvertFromInvariantString("하강 Edge");
             polarityDescriptor.SetValue(localizedEdge, fallingValue);
             var standardPolarities = polarityDescriptor.Converter.GetStandardValues()!.Cast<object>().ToArray();
             Check("localized enum input round-trips to the original option and retains standard values",
                 termEdgeDraft.Polarity == HeightDifferenceEdgePolarity.Falling
-                && polarityDescriptor.Converter.ConvertToInvariantString(termEdgeDraft.Polarity) == "하강 에지"
+                && polarityDescriptor.Converter.ConvertToInvariantString(termEdgeDraft.Polarity) == "하강 Edge"
                 && polarityDescriptor.Converter.ConvertFromInvariantString("Rising") is HeightDifferenceEdgePolarity.Rising
                 && standardPolarities.All(value => value is HeightDifferenceEdgePolarity),
                 $"raw={termEdgeDraft.Polarity};options={standardPolarities.Length}");
@@ -2158,7 +2338,7 @@ internal static class RecipeManagerWpgVerification
             host.UpdateLayout();
             Check("rendered localized enum selection updates the same typed draft",
                 termEdgeDraft.Polarity == HeightDifferenceEdgePolarity.Rising
-                && FindVisualChildren<TextBlock>(polarityEditor).Any(text => text.Text == "상승 에지"),
+                && FindVisualChildren<TextBlock>(polarityEditor).Any(text => text.Text == "상승 Edge"),
                 $"raw={termEdgeDraft.Polarity};rendered={string.Join(";", FindVisualChildren<TextBlock>(polarityEditor).Select(text => text.Text))}");
             var domainDraft = new DomainMaskStepProperties();
             host.SelectedObject = domainDraft;
@@ -2182,7 +2362,7 @@ internal static class RecipeManagerWpgVerification
                 lineTool.InputContractDisplay == "높이 데이터 + 점(2)" && lineTool.OutputContractDisplay == "직선"
                 && localizedLineStep.FlowInputs[0].ContractDisplay == "높이 데이터" && localizedLineStep.FlowInputs[1].ContractDisplay == "점(2)"
                 && lineTool.InputContract == "Raw C3D HeightField + PointSet(2)" && lineTool.OutputContract == "LineFeature"
-                && ThreeDLocalization.Shared.DisplayedOutputs == "뷰어 결과" && ThreeDLocalization.Shared.Discard == "변경 취소",
+                && ThreeDLocalization.Shared.DisplayedOutputs == "Viewer 결과" && ThreeDLocalization.Shared.Discard == "변경 취소",
                 $"input={lineTool.InputContractDisplay};output={lineTool.OutputContractDisplay};ids={localizedLineStep.InputEntityIdsText}");
 
             OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.English, save: false);
@@ -2206,8 +2386,8 @@ internal static class RecipeManagerWpgVerification
                 "WPG display metadata localizes without renaming the typed Re-grid properties",
                 koreanReferenceFrame?.Name == nameof(RegridHeightMapStepProperties.ReferenceFrameId)
                 && koreanReferenceFrameDisplayName == "기준 좌표계 ID"
-                && koreanReferenceFrameCategory == "기준 그리드"
-                && koreanCoverageDisplayName == "최소 유효 셀 비율"
+                && koreanReferenceFrameCategory == "기준 Grid"
+                && koreanCoverageDisplayName == "최소 셀 Coverage"
                 && koreanCoverageCategory == "결과 적용 조건"
                 && englishReferenceFrame?.Name == nameof(RegridHeightMapStepProperties.ReferenceFrameId)
                 && englishReferenceFrameDisplayName == "Reference frame ID"

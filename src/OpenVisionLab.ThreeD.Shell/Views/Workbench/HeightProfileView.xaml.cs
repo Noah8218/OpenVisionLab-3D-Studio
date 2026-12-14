@@ -151,7 +151,7 @@ public sealed partial class HeightProfileView : UserControl, IDisposable
                 canvas.Children.Add(hatch);
                 if (UseTeachingDrawerLayout)
                 {
-                    var caption = new TextBlock { Text = ThreeDLocalization.Shared.Resolve("ThreeD.Profile.Missing", "결측", "Missing"), Foreground = hatch.Background, FontSize = 11, TextAlignment = TextAlignment.Center, Width = bandWidth, IsHitTestVisible = false };
+                    var caption = new TextBlock { Text = ThreeDLocalization.Shared.Resolve("ThreeD.Profile.Missing", "값 없음", "Missing"), Foreground = hatch.Background, FontSize = 11, TextAlignment = TextAlignment.Center, Width = bandWidth, IsHitTestVisible = false };
                     Canvas.SetLeft(caption, left);
                     Canvas.SetTop(caption, 4);
                     canvas.Children.Add(caption);

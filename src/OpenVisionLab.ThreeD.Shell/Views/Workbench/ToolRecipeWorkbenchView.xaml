@@ -76,13 +76,13 @@
         <dock:OpenVisionDockWorkspaceView Grid.Column="0"
                                       x:Name="DockWorkspace"
                                       ToolLibraryTitle="{Binding Localization.ToolLibrary}"
-                                      CompactToolLibraryTitle="{views:ThreeDText Key=ThreeD.Workspace.CompactToolLibrary, Korean='도구 추가', English='Add Tool'}"
+                                      CompactToolLibraryTitle="{views:ThreeDText Key=ThreeD.Workspace.CompactToolLibrary, Korean='Tool 추가', English='Add Tool'}"
                                       DataLayersTitle="{Binding Localization.RecipeFlow}"
-                                      CompactDataLayersTitle="{views:ThreeDText Key=ThreeD.Workspace.CompactRecipeFlow, Korean='도구 연결', English='Tool Flow'}"
+                                      CompactDataLayersTitle="{views:ThreeDText Key=ThreeD.Workspace.CompactRecipeFlow, Korean='Tool 연결', English='Tool Flow'}"
                                       ViewerTitle="{Binding Localization.Viewer}"
                                       ResultsTitle="{Binding Localization.ResultsWorkspaceTitle}"
-                                      ToolInspectorTitle="{views:ThreeDText Key=ThreeD.Workspace.SelectedTool, Korean='선택 도구', English='Selected Tool'}"
-                                      CompactToolInspectorTitle="{views:ThreeDText Key=ThreeD.Workspace.CompactSelectedTool, Korean='도구 설정', English='Tool Settings'}"
+                                      ToolInspectorTitle="{views:ThreeDText Key=ThreeD.Workspace.SelectedTool, Korean='선택 Tool', English='Selected Tool'}"
+                                      CompactToolInspectorTitle="{views:ThreeDText Key=ThreeD.Workspace.CompactSelectedTool, Korean='Tool 설정', English='Tool Settings'}"
                                       EvidenceTitle="{Binding Localization.PipelineValidation}"
                                       ValidationEvidenceTitle="{views:ThreeDText Key=ThreeD.Inspection.InputFiles, Korean='검사 파일', English='Inspection files'}"
                                       ValidationSamplesTitle="{Binding Workbench.Localization.ValidationSetSamples}"
@@ -594,7 +594,7 @@
                     IsVisibleChanged="OnToolLibraryScopeIsVisibleChanged"
                     KeyboardNavigation.DirectionalNavigation="Cycle"
                     KeyboardNavigation.TabNavigation="Cycle"
-                    AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.ToolPicker, Korean='검사 도구 선택', English='Choose inspection tool'}">
+                    AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.ToolPicker, Korean='검사 Tool 선택', English='Choose inspection tool'}">
                 <Grid>
                     <workbench:ToolLibraryView x:Name="ToolLibraryDialogContent"
                                                DataContext="{Binding Workbench}" />
@@ -607,9 +607,9 @@
                                VerticalAlignment="Top"
                                Icon="{ui:SymbolIcon Dismiss24}"
                                Click="CloseToolLibraryButton_Click"
-                               ToolTip="{views:ThreeDText Key=ThreeD.Command.CloseToolPicker, Korean='도구 선택 닫기', English='Close tool picker'}"
+                               ToolTip="{views:ThreeDText Key=ThreeD.Command.CloseToolPicker, Korean='Tool 선택 닫기', English='Close tool picker'}"
                                AutomationProperties.AutomationId="CloseToolLibrary"
-                               AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.CloseToolPicker, Korean='도구 선택 닫기', English='Close tool picker'}" />
+                               AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.CloseToolPicker, Korean='Tool 선택 닫기', English='Close tool picker'}" />
                 </Grid>
             </Border>
         </Border>

@@ -129,7 +129,7 @@ internal sealed class ToolWorkbenchValidationSetReviewOwner : INotifyPropertyCha
         get
         {
             var localization = ThreeDLocalization.Shared;
-            if (selectedSample is null) return localization.Resolve("ThreeD.Validation.SelectSampleReadout", "샘플을 선택하세요.", "Select a sample.");
+            if (selectedSample is null) return localization.Resolve("ThreeD.Validation.SelectSampleReadout", "샘플 미선택", "No sample selected");
             var column = selectedDistributionOutput?.Column;
             var step = column is null ? null : selectedSample.Steps.FirstOrDefault(item => item.StepId == column.StepId);
             var metric = step?.Metrics.FirstOrDefault(item => item.Name == column!.MetricName && item.Unit == column.Unit);

@@ -301,7 +301,7 @@ internal sealed class SourceQualityAcquisitionProvenanceEditor : INotifyProperty
                     ? localization.SourceAcquisitionDirectionInvalid
                 : HasPendingAcquisitionProvenanceChanges
                     ? localization.SourceAcquisitionReady
-                    : localization.SourceAcquisitionNoChanges;
+                    : string.Empty;
 
     public string AcquisitionPersistenceSummary => IsAcquisitionProvenancePersisted
         ? localization.SourceAcquisitionPersisted

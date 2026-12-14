@@ -31,6 +31,7 @@ internal static class SignedDeltaResultsReopenVerification
             }
         }
 
+        var originalLanguage = OpenVisionLanguageService.CurrentLanguage;
         try
         {
             Directory.CreateDirectory(reportDirectory);
@@ -179,6 +180,7 @@ internal static class SignedDeltaResultsReopenVerification
                     ? "sidecar reference missing"
                     : $"path={persistedSidecar.Path};artifact={persistedSidecar.ContentSha256};grid={persistedSidecar.GridOriginColumn},{persistedSidecar.GridOriginRow};unit={persistedSidecar.Unit};frame={persistedSidecar.FrameId}");
 
+            OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.Korean, save: false);
             using var shell = new ShellMainWindowViewModel(
                 runRecordPath: recordPath,
                 recentRunRecordsPath: Path.Combine(root, "recent-run-records.json"),
@@ -199,17 +201,29 @@ internal static class SignedDeltaResultsReopenVerification
                 && operatorSummary.Contains("Evidence-only", StringComparison.OrdinalIgnoreCase)
                 && operatorSummary.Contains("C3D", StringComparison.OrdinalIgnoreCase),
                 operatorSummary.Replace(Environment.NewLine, " | "));
+            OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.English, save: false);
+            var loadedEnglish = shell.LoadRunRecord(recordPath, out var englishLoadMessage);
+            var englishValiditySummary = shell.ResultsValueValiditySummary;
             Check(
                 "Results validity projection preserves provenance and no-recompute contract",
-                validitySummary.Contains("SignedDeltaHeightField", StringComparison.Ordinal)
+                loadedEnglish
+                && validitySummary.Contains("SignedDeltaHeightField", StringComparison.Ordinal)
                 && validitySummary.Contains(currentHash, StringComparison.Ordinal)
                 && validitySummary.Contains(backgroundHash, StringComparison.Ordinal)
                 && validitySummary.Contains(artifact.ContentSha256, StringComparison.Ordinal)
-                && (validitySummary.Contains("finite zero", StringComparison.OrdinalIgnoreCase)
-                    || validitySummary.Contains("finite zero는", StringComparison.Ordinal))
-                && (validitySummary.Contains("not converted", StringComparison.OrdinalIgnoreCase)
-                    || validitySummary.Contains("변환하지 않습니다", StringComparison.Ordinal)),
-                validitySummary.Replace(Environment.NewLine, " | "));
+                && validitySummary.Contains("부호 있는 높이 차이 · raw-height · 0을 측정값으로 유지", StringComparison.Ordinal)
+                && validitySummary.Contains("paired=3; missing=1; zero=1; +=1; -=1", StringComparison.Ordinal)
+                && persistedArtifact is { Values.Count: 4 }
+                && persistedArtifact.Values[0] == 0d
+                && double.IsNaN(persistedArtifact.Values[3])
+                && englishValiditySummary.Contains("SignedDeltaHeightField", StringComparison.Ordinal)
+                && englishValiditySummary.Contains(currentHash, StringComparison.Ordinal)
+                && englishValiditySummary.Contains(backgroundHash, StringComparison.Ordinal)
+                && englishValiditySummary.Contains(artifact.ContentSha256, StringComparison.Ordinal)
+                && englishValiditySummary.Contains("finite zero", StringComparison.OrdinalIgnoreCase)
+                && englishValiditySummary.Contains("not converted to C3D missing", StringComparison.OrdinalIgnoreCase),
+                $"KO: {validitySummary.Replace(Environment.NewLine, " | ")} | "
+                + $"EN: {(loadedEnglish ? englishValiditySummary.Replace(Environment.NewLine, " | ") : englishLoadMessage)}");
             Check(
                 "Inspection step projection exposes the persisted signed-delta distribution",
                 stepSummary.Contains("signed delta", StringComparison.OrdinalIgnoreCase)
@@ -233,6 +247,10 @@ internal static class SignedDeltaResultsReopenVerification
                 CultureInfo.InvariantCulture,
                 $"SignedDeltaResultsReopen|FAIL|checks={passed}/{total}|report={fullReportPath}|error={exception.Message}");
             return false;
+        }
+        finally
+        {
+            OpenVisionLanguageService.SetLanguage(originalLanguage, save: false);
         }
     }
 }

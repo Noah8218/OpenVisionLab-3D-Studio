@@ -546,7 +546,61 @@ public sealed partial class OpenVisionThreeDViewerControl
     private void DrawC3DHeightGrid(OpenGL gl)
     {
         var renderProxy = GetC3DRenderProxy();
-        var positions = GetC3DRenderPositions(renderProxy);
+        if (viewModel.C3DHeightSlice is not { } slice)
+        {
+            DrawC3DGridGeometry(gl, renderProxy, GetC3DRenderPositions(renderProxy));
+            return;
+        }
+
+        var grid = c3dSample!;
+        if (slice.Maximum < grid.Min || slice.Minimum > grid.Max) return;
+
+        // Keep the two clip equations in grid coordinates. Moving the camera and pose
+        // into projection avoids losing a boundary vertex to eye-space rounding.
+        var emphasis = viewModel.C3DHeightEmphasis;
+        var bounds = ViewerC3DGridDisplayGeometry.GetSliceBounds(slice, grid.Mean, C3DHeightGrid.ViewerHeightScale, emphasis);
+        var positions = c3dRenderPositionCache.GetOrCreate(renderProxy, ModelTransform.Identity, emphasis);
+        var camera = new float[16];
+        gl.GetFloat(OpenGL.GL_MODELVIEW_MATRIX, camera);
+        gl.PushAttrib(OpenGL.GL_TRANSFORM_BIT | OpenGL.GL_ENABLE_BIT);
+        try
+        {
+            gl.MatrixMode(OpenGL.GL_PROJECTION);
+            gl.PushMatrix();
+            try
+            {
+                gl.MultMatrix(camera);
+                gl.MultMatrix(ViewerC3DGridDisplayGeometry.GetColumnMajorPose(viewModel.C3DModelTransform));
+                gl.MatrixMode(OpenGL.GL_MODELVIEW);
+                gl.PushMatrix();
+                try
+                {
+                    gl.LoadIdentity();
+                    gl.ClipPlane(OpenGL.GL_CLIP_PLANE0, [0d, 1d, 0d, -bounds.Lower]);
+                    gl.ClipPlane(OpenGL.GL_CLIP_PLANE1, [0d, -1d, 0d, bounds.Upper]);
+                    gl.Enable(OpenGL.GL_CLIP_PLANE0);
+                    gl.Enable(OpenGL.GL_CLIP_PLANE1);
+                    DrawC3DGridGeometry(gl, renderProxy, positions);
+                }
+                finally
+                {
+                    gl.PopMatrix();
+                }
+            }
+            finally
+            {
+                gl.MatrixMode(OpenGL.GL_PROJECTION);
+                gl.PopMatrix();
+            }
+        }
+        finally
+        {
+            gl.PopAttrib();
+        }
+    }
+
+    private void DrawC3DGridGeometry(OpenGL gl, C3DHeightGridRenderProxy renderProxy, Vector3[] positions)
+    {
         var geometryStyle = viewModel.Display.EffectiveSettings.GeometryStyle;
         var wireframeLodLevel = interactionWireframeLodActive
             && geometryStyle == ViewerGeometryStyle.Wireframe

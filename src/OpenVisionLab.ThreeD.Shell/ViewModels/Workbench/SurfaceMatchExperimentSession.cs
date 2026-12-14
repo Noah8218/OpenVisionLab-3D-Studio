@@ -25,9 +25,9 @@ internal sealed class SurfaceMatchExperimentSession : IDisposable
     private bool isRunning;
     private bool isCandidateDisplayed;
     private string statusKorean =
-        "설정값을 비교하려면 적용된 정합 결과를 먼저 불러오세요.";
+        "비교할 정합 결과 없음 · 적용된 결과 필요";
     private string statusEnglish =
-        "Load a published match result before comparing parameters.";
+        "Comparison requires a published match";
     private string? stepStateBeforePreview;
     private int disposalState;
 
@@ -90,7 +90,7 @@ internal sealed class SurfaceMatchExperimentSession : IDisposable
             || policy is null)
         {
             SetStatus(
-                "정합 설정값이 유효하지 않아 후보 미리보기를 시작할 수 없습니다.",
+                "정합 설정 오류 · 후보 미리보기 불가",
                 message);
             return false;
         }
@@ -155,8 +155,8 @@ internal sealed class SurfaceMatchExperimentSession : IDisposable
             isCandidateDisplayed = true;
             step.State = "Preview ready";
             SetStatus(
-                "후보는 임시 결과입니다. 적용된 결과와 비교한 뒤 결과를 적용하거나 후보를 취소하세요.",
-                "Candidate is temporary. Compare it with Published, then Publish explicitly or discard it.");
+                "임시 후보 · 적용된 결과와 비교 후 적용 또는 취소",
+                "Draft match. Compare with the published match before applying or discarding.");
             requestDisplay(Candidate!);
             appendLog(
                 "Preview",
@@ -174,7 +174,7 @@ internal sealed class SurfaceMatchExperimentSession : IDisposable
             isCandidateDisplayed = false;
             RestoreStepState(step);
             SetStatus(
-                "후보 미리보기가 취소되었습니다. 적용 정보는 그대로 유지됩니다.",
+                "Preview 취소 · 기존 설정 유지",
                 "Candidate Preview cancelled. Published evidence remains active.");
             ShowPublished();
             return false;
@@ -249,8 +249,8 @@ internal sealed class SurfaceMatchExperimentSession : IDisposable
         stepStateBeforePreview = null;
         step.State = "Published";
         SetStatus(
-            "후보를 미리보기 그대로 적용했습니다. 다른 비교를 시작하려면 설정값을 편집하고 미리보기를 실행하세요.",
-            "Candidate published exactly as previewed. Edit parameters and Preview to start another comparison.");
+            "미리보기 결과 적용 완료 · 추가 비교는 설정 변경 후 미리보기",
+            "Preview applied. Edit settings and preview again to compare.");
         requestDisplay(published);
         appendLog(
             "Publish",
@@ -316,7 +316,7 @@ internal sealed class SurfaceMatchExperimentSession : IDisposable
         }
 
         SetStatus(
-            "후보를 취소했습니다. 적용된 결과는 유지됩니다.",
+            "후보 취소 · 기존 결과 유지",
             "Candidate discarded. Published evidence remains active.");
         ShowPublished();
     }
@@ -334,8 +334,8 @@ internal sealed class SurfaceMatchExperimentSession : IDisposable
         isCandidateDisplayed = false;
         RestoreStepState(step);
         SetStatus(
-            "미리보기 이후 설정값이 변경되어 후보가 오래된 상태입니다. 적용하기 전에 다시 미리보기를 실행하세요.",
-            "Parameters changed after Preview. The candidate is stale; Preview again before Publish.");
+            "설정 변경 · 적용 전 미리보기 필요",
+            "Settings changed. Preview again before applying.");
         ShowPublished();
     }
 
@@ -356,8 +356,8 @@ internal sealed class SurfaceMatchExperimentSession : IDisposable
         stepStateBeforePreview = null;
         notifyPublishedEvidenceChanged();
         SetStatus(
-            "적용 기준선이 준비되었습니다. 설정값 변경을 적용한 뒤 직접 미리보기하여 비교하세요.",
-            "Published baseline ready. Apply parameter changes, then Preview explicitly to compare.");
+            "비교 기준 준비 완료 · 설정 적용 후 미리보기",
+            "Baseline ready. Apply settings and preview to compare.");
     }
 
     public bool ClearAcquisitionDirectionEvidence()
@@ -396,8 +396,8 @@ internal sealed class SurfaceMatchExperimentSession : IDisposable
         stepStateBeforePreview = null;
         notifyPublishedEvidenceChanged();
         SetStatus(
-            "설정값을 비교하려면 적용된 정합 결과를 먼저 불러오세요.",
-            "Load a published match result before comparing parameters.");
+            "비교할 정합 결과 없음 · 적용된 결과 필요",
+            "Comparison requires a published match");
     }
 
     private void SetCandidate(SurfaceMatchEvaluationResult result)

@@ -2,180 +2,219 @@
 
 English | [한국어](README.ko.md)
 
-Teach inspection steps on 3D data, save a recipe, and apply it to compatible files.
+Measure height, flatness, warpage and step height from 3D scans.
 
-OpenVisionLab 3D Studio is a Windows desktop application for setting up and
-repeating rule-based inspections on local 3D data. Connect tool inputs, define
-inspection regions and set limits, then review the measurements and results
-for each file.
+Set regions of interest (ROIs) and limits on a reference C3D scan and save the recipe.
+Run it on a batch of files, then select a failed step to see the measurement location in 3D and in cross section.
 
 [![CI](https://github.com/Noah8218/OpenVisionLab-3D-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/Noah8218/OpenVisionLab-3D-Studio/actions/workflows/ci.yml)
 ![Windows](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4) ![.NET](https://img.shields.io/badge/.NET-10-512BD4) [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
-![Inspecting eight synthetic PCB scans with one recipe: five pass, three fail with the failing value and limit](docs/assets/openvisionlab-3d-pcb-lot-inspection-en.gif)
+![Batch inspection example showing the warpage measurement on PCB-A03](docs/assets/openvisionlab-3d-pcb-lot-inspection-en.gif)
 
-One recipe inspects a lot of eight synthetic PCB scans. Five boards pass; the
-bowed, twisted and thin boards fail, and each failure shows its value and limit.
+**Example · PCB warpage**
 
-## Try it in 3 steps
+The same recipe checked eight boards. **Five passed and three failed.**
+On PCB-A03, the peak-to-valley (PV) reading of **610.88** exceeded the limit of **296**. Select **Board warpage** and switch to **Height** to see the measured region.
+The texture shows the surface-mount components. The color map shows height differences.
 
-1. Clone `https://github.com/Noah8218/OpenVisionLab-3D-Studio.git` and enter the repository directory.
-2. [Build and run the Shell](#build-from-source).
-3. In **Recipe Center**, open the [Thickness Coupon Recipe](3D/Samples/ThicknessCouponV1/inspection-recipe.ov3d-recipe.json).
-   Keep its paired input file in the same folder. See the [sample guide](3D/Samples/ThicknessCouponV1/README.md) for the input and declared
-   `raw-height` units.
+## Quick start
 
-If you already have a self-contained Windows package, extract it and run
-`OpenVisionLab.ThreeD.Shell.exe`. Its .NET runtime is included. Follow the
-[Windows package quick start](docs/OPENVISIONLAB_3D_WINDOWS_PACKAGE_QUICK_START.md).
+1. Run `git clone https://github.com/Noah8218/OpenVisionLab-3D-Studio.git` and open the repository folder.
+2. [Build and run 3D Studio](#build-from-source).
+3. Press `Ctrl+O` to open the [Thickness Coupon recipe](3D/Samples/ThicknessCouponV1/inspection-recipe.ov3d-recipe.json), then `Ctrl+F5` to inspect all eight pads. Keep the [sample C3D file](3D/Samples/ThicknessCouponV1/README.md) in the recipe folder.
+
+The [Windows package](docs/OPENVISIONLAB_3D_WINDOWS_PACKAGE_QUICK_START.md) includes the .NET runtime. Extract it and run `OpenVisionLab 3D Studio.exe`.
 
 ## What it does
 
-- Connect compatible tool inputs and define ROIs in a Recipe.
-- Prepare a height map and measure Warpage or datum-referenced Thickness.
-- Inspect compatible files as a batch and review per-file results and saved Run Records.
-- View 3D data, height images and sections, with aligned appearance textures on C3D height maps.
+- **Teaching** — Connect tool inputs and set ROIs. Each preparation step keeps the original height map intact.
+- **Measurement** — Measure height relative to a reference plane, flatness, warpage, gap, flush and volume.
+- **Viewer** — Switch between 3D, Height and Section, or use Split to compare the same location in two views.
+- **Run Records** — Reopen a run to review each file’s verdict, measurements and limits.
 
-## From input to inspection results
+| Validate menu | Results |
+| --- | --- |
+| [Pad validation](#pad-validation) | False rejects, escapes and 3D location |
+| [Package inspection](#package-inspection) | Bump height, diameter, pitch, bridges |
+| [Profile inspection](#profile-inspection) | A–B profiles and 3D coordinates |
+| [ROI tracking](#roi-tracking) | Mark errors, translation, rotation |
+| [Filter comparison](#filter-comparison) | False rejects and escapes by filter |
+| [Measurement history](#measurement-history) | Calibration periods, GR&R and process capability |
 
-Open a recipe and its 3D input, adjust the teaching settings, run the inspection,
-and open the results for a file.
+## From teaching to batch inspection
 
-![Teaching a PCB recipe: board thickness, IC height and board warpage on a textured synthetic scan](docs/assets/openvisionlab-3d-pcb-teach-en.png)
+![PCB texture and measurement regions for board thickness, IC height and warpage](docs/assets/openvisionlab-3d-pcb-teach-en.png)
 
-1. Open a saved recipe, or create one and load a 3D file.
-2. Add tools, connect compatible inputs, and define the required ROIs.
-3. Apply the settings and run the selected tool to check its result.
-4. Save the recipe, then add compatible files to the inspection list.
-5. Run the inspection and review each file's status, values and limits.
-6. Open a saved record to review the conditions and results from that run.
+1. Open a recipe or load a C3D scan into a new recipe.
+2. Add a tool, connect its inputs and set the ROIs.
+3. Apply the settings and press `F5` to run the selected tool.
+4. Save the recipe and add files to the inspection list.
+5. Run the inspection. The results table shows each file’s verdict, measurements and limits.
+6. Open a Run Record to review the settings and results from an earlier inspection.
 
-Loading a file, selecting a result, editing parameters, restoring saved setup
-or changing display settings does not start an inspection or sample validation.
+Opening a file, editing settings, restoring a recipe or changing views does not start an inspection or validation run.
 
 ![The result table for a failing board, with its failing value and limit](docs/assets/openvisionlab-3d-pcb-result-ng-en.png)
 
-## Included Thickness Coupon tutorial data
+## Thickness Coupon example
 
-The repository and the self-contained package include a ready-to-run Thickness
-Coupon with eight independently inspectable pads.
+The repository and Windows package include this example. Each pad has a reference ROI and a measurement ROI.
 
 ![Thickness Coupon with paired reference and measurement ROIs](3D/Samples/ThicknessCouponV1/source-height-preview.png)
 
-| Item | Included value |
+| Item | Setting |
 | --- | --- |
-| Height grid | 1280 × 840 |
-| Layout | Eight pads in a 4 × 2 arrangement |
-| Recipe | Eight Thickness steps with 16 editable ROIs |
-| ROI contract | Reference and Measurement ROI remain on the same visible pad |
-| Declared unit | `raw-height` |
+| Height map | 1280 × 840 |
+| Pads | Eight in a 4 × 2 array |
+| Recipe | Eight Thickness steps and 16 editable ROIs |
+| ROI placement | Both ROIs on the same pad |
+| Unit | `raw-height` |
 
-Open this recipe from **Recipe Center → Open existing recipe**:
+Recipe path
 
 ```text
 3D\Samples\ThicknessCouponV1\inspection-recipe.ov3d-recipe.json
 ```
 
-The recipe keeps its C3D input beside the recipe file, so the complete example
-works after cloning or moving the whole package folder.
+If you move the example, keep the recipe and C3D file together.
 
-## Build the tool sequence
+## Tool sequence
 
-Combine preparation and measurement tools in the recipe. Set the inputs,
-regions and parameters for each step. Run the complete recipe to pass each
-created output to its connected downstream tools.
+Connect the output of a preparation tool to the input of a measurement tool. The recipe runs the steps in order.
 
-| Task | Tools | What to review |
+| Task | Tool | Result |
 | --- | --- | --- |
-| Prepare a height map | Median filter, noise removal, leveling, nine-point surface compensation, ROI crop | Input and processed height maps |
-| Measure surface warpage | Warpage | Peak-to-valley and RMS deviation within the ROI |
-| Measure height separation | Thickness | Signed height difference from the reference plane to the measurement region |
+| Prepare a height map | Median filter, noise removal, leveling, nine-point surface compensation, ROI crop | Original and processed height maps |
+| Surface warpage | Warpage | PV and RMS deviation within the ROI |
+| Thickness | Thickness | Signed height difference from the reference plane |
 
-Tool availability depends on the input type and required regions. Height-map
-measurement tools require a compatible height-map input. Meshes and point
-clouds can be viewed separately.
+Available tools depend on the input format and ROIs. Use C3D for height measurements. The Viewer can also display meshes and point clouds.
 
 <details>
-<summary>Other inspection tools and input limits</summary>
+<summary>Inspection tools and input formats</summary>
 
 ## Supported inspection work
 
-| Area | Current workflow |
+| Area | Supported operations |
 | --- | --- |
-| Input review | C3D recipe-source loading plus Viewer-only GLB, STL, LAS, and LAZ import, with progress/cancel, visible limitations, source-quality evidence, and optional source-frame sensor-to-scene direction |
-| Preparation | Median filtering, outlier removal, surface leveling and ROI crop. Each step saves a new height map and leaves the source unchanged; later tools can use that output |
-| Height inspection | Thickness, Warpage, Plane Flatness, Height Deviation, Gap/Flush, Volume, and grid/region statistics |
-| Geometry inspection | Point-pair and cross-section measurements, lines, planes, edges, landmarks, nominal/actual mesh comparison, and retained surface-match review |
-| Teaching | Edit rectangle, circle and polygon regions in the linked 3D view and the full-resolution height image, with explicit Review, Apply, Cancel and Delete actions. A polygon is stored as its outline; the separate Grid Polygon Domain step turns it into a grid region output |
-| Validation | Good, Bad, and Held-out sample roles; run results; failure analysis; threshold review; and held-out replay |
-| Evidence | Viewer overlays, metrics, reports, output comparison, retained match review, headless Runner records, and a privacy-safe support ZIP |
-| Recipe lifecycle | Save and restore ordered steps, inputs, parameters, ROI roles, outputs, and validation setup |
+| Input | Load C3D files, cancel loading, review Source Quality and set the sensor direction |
+| Preparation | Filter, level or crop a height map. Each step produces a new map for the next tool |
+| Height | Thickness, Warpage, Plane Flatness, Height Deviation, Gap/Flush, Volume and region statistics |
+| Geometry | Point-to-point distance, sections, lines, planes, edges, landmarks, nominal vs. actual meshes and saved Surface Match results |
+| Teaching | Preview, apply, cancel or delete rectangular, circular and polygonal ROIs in 3D and on the full-resolution height image |
+| Validation | Compare results with reference labels, investigate failures, tune thresholds and rerun test samples |
+| Results | ROI overlays, measurements, reports, output comparisons, match results, Runner records and a support ZIP that excludes personal data |
+| Recipes | Save and restore tool order, inputs, parameters, ROI roles, outputs and validation settings |
 
-Measurements use the unit declared by the source. A `raw-height` result is not
-automatically a calibrated physical measurement. Apply and verify the correct
-calibration and acceptance limits before using physical tolerances.
+The recipe stores each polygon as an outline. Use **Grid Polygon Domain** to select the cells inside it.
+Surface Match is available for reviewing saved results only.
 
-Use the import button in the 3D Viewer toolbar for supported local 3D data.
-`C3D` becomes the recipe input; `GLB`, `STL`, `LAS`, and `LAZ` are displayed in
-the Viewer only and leave the recipe input unchanged. `.gltf`, OBJ, PCD, XYZ,
-TIFF and RAW are not offered as general import formats.
+Opening a `C3D` file in the Viewer sets the recipe input. Opening a `GLB`, `STL`, `LAS` or `LAZ` file leaves that input unchanged.
+The general import command does not support `.gltf`, OBJ, PCD, XYZ, TIFF or RAW.
 
-Surface-match experiments remain review-only; they are not general inspection
-tools.
+`raw-height` is the height value stored in the source. Calibrate it before applying tolerances in millimeters.
 
 </details>
 
-## Warpage measurement
+### Validation examples
 
-Fit a reference plane to valid points in the selected ROI and review the
-surface deviations as peak-to-valley (PV) and RMS values. Nine-point surface
-compensation creates a separate corrected height map for subsequent inspection;
-the PCB example does not use it.
+The plots show results from example datasets. Heights use source units (`raw-height`) and planar distances use pixels (px).
 
-In the PCB example, the board warpage step reports a PV of 196.27 against a
-limit of 296 on the reference board. The bowed and twisted boards exceed that
-limit.
+#### Package inspection
 
-## Thickness measurement (height difference from a reference plane)
+**One bridge connects P4 and P5.** Select P4 and choose **Bridge → P5** to jump to the other bump.
+P3 has no detected bump. P6 has two candidates.
 
-Define a reference ROI and a measurement ROI. The Thickness tool reports the
-signed height difference along the height (H) axis between the fitted reference
-plane and the measurement region. This is datum-referenced height separation;
-it does not measure a paired upper and lower surface.
+![Six bump sites with P3 missing, a bridge between P4 and P5, and two candidates at P6](docs/assets/openvisionlab-3d-bump-map-en.png)
 
-In the PCB example, board thickness is measured from the reference table to the
-board (1709.92 against a limit of 1502–1913) and IC height from the board next
-to the IC to the IC top (1403.8 against 1234–1572). The bowed board measures
-2079.53 and fails the upper limit. Review the values and OK/Fail status in the 3D
-Viewer and in the result table.
+P1 and P2 have heights of 12 and 16, respectively. Both diameters are 11.97 px. The center-to-center pitch is 48 px.
 
-The wafer example measures thickness at nine points: the centre, four points at
-mid radius and four on the diagonals. Each point has its own reference ROI on the
-vacuum chuck, because the chuck plane is the datum.
+#### Profile inspection
 
-![Nine thickness points with their chuck reference regions on a synthetic wafer scan](docs/assets/openvisionlab-3d-wafer-teach-en.png)
+Overlay the reference and comparison profiles along A–B. Select **Next gap** to jump to a missing reading.
 
-A good wafer passes at all nine points and in the warpage step (PV ≤ 56).
-In the lot of eight wafers, the three defective ones fail at different places: a
-grinding pit only at the centre, a local bulge only at the point it covers, and a
-twisted wafer at the two diagonal points on opposite sides. All three also fail the
-warpage step. With **NG items only** on, the result table lists just the failing steps.
-A failing step is marked on its first row; the Minimum and Maximum rows show which value left the range.
+![Of 121 samples, the comparison profile has a gap at sample 33 and both profiles have a gap at samples 59–63](docs/assets/openvisionlab-3d-profile-comparison-en.png)
 
-![Inspecting eight synthetic wafers: the failing points and values appear per wafer](docs/assets/openvisionlab-3d-wafer-lot-inspection-en.gif)
+At sample 32, the reference height is 93.29 and the comparison height is 96.29, a difference of **+3.00**.
+Only the comparison trace breaks at sample 33. Both traces break at samples 59–63.
+
+#### ROI tracking
+
+Select **Check alignment** to see the position errors for reference mark A and verification mark B.
+The dashed outline shows the original ROI. The orange outline follows the part as it shifts and rotates.
+
+![The tracked ROI rotates and moves to include a point that has shifted outside the original ROI](docs/assets/openvisionlab-3d-roi-tracking-en.png)
+
+The circled point moved from (74, 38) to (81, 34). The mean height across the 48 cells in the tracked ROI is **12.73**.
+
+#### Filter comparison
+
+The same six scans were checked for warpage before filtering, after median filtering and after noise removal.
+The chart marks disagreements with the reference labels using `!`.
+
+![Raw data produces false rejects on A03 and B03. Both filters miss the pits on A02 and B02.](docs/assets/openvisionlab-3d-filter-results-en.png)
+
+Both filters reduced false rejects from two to zero. They also removed the one-cell-wide pits on **A02 and B02**, missing two of the four defective parts.
+
+#### Pad validation
+
+Filter results by lot or pad number. Pad P1 on S3 passed the thickness check with a mean of **8** within the **7–9** range.
+The reference label identifies a scratch, so pad validation counts the result as an **escape**.
+Select **3D** in that row to locate the measurement ROI.
+
+#### Measurement history
+
+In **Capability**, 60 baseline readings and 21 follow-up readings give **Cp 2.6884** and **Cpk 2.3043**.
+If process stability is unknown, the report gives the reason it cannot calculate these indices.
+
+## Warpage
+
+Warpage fits a reference plane to the heights in the ROI and reports PV and RMS deviation.
+PV is the difference between the highest and lowest deviations from that plane.
+
+In the PCB example, the reference board measures **193.63** PV, below the **296** limit. The bowed and twisted boards exceed it.
+Nine-point surface compensation creates a separate height map. This example uses the original map.
+
+## Thickness
+
+Thickness measures the height difference along the H axis between the plane fitted to the reference ROI and the measurement ROI.
+The sign indicates which side of the plane the measurement lies on. This tool uses a single height map.
+
+The PCB example uses two reference surfaces. Board thickness is measured from the table and IC height from the board surface next to the IC.
+
+| Measurement | Reading | Limits |
+| --- | ---: | ---: |
+| Board thickness | 1707.85 | 1502–1913 |
+| IC height | 1403.18 | 1234–1572 |
+
+On the bowed board **PCB-A03**, the thickness reading of **2078.05** exceeds the upper limit of **1913**.
+
+The wafer recipe checks nine points, one at the center, four at mid-radius and four on the diagonals.
+Each point uses its own reference ROI on the vacuum chuck.
+
+![Nine measurement points and their reference regions on the chuck in the wafer example](docs/assets/openvisionlab-3d-wafer-teach-en.png)
+
+A good wafer passes all nine thickness checks and the Warpage check (PV ≤ 56).
+Of the eight wafers, three exceed the warpage limit. Their thickness failures occur at different locations.
+
+- Grinding pit — center only
+- Local bulge — the point under the bulge
+- Twist — two diagonally opposite points
+
+Select **NG items only** to show failed steps. The first row of each step shows its verdict. The Minimum and Maximum rows show which values fell outside the limits.
+
+![Inspection results for eight wafers with measurements at each failed point](docs/assets/openvisionlab-3d-wafer-lot-inspection-en.gif)
 
 ## 3D viewing and textures
 
-Use 3D, height-image and section views to inspect the input and tool results.
-The viewer provides orbit, pan, fit, coordinate readouts and ROI overlays.
-Displayed numbers use up to two decimal places; calculations and saved values
-keep their original precision.
+Compare the input and tool results in 3D, Height or Section. The Viewer supports orbit, pan, fit, coordinate readouts and ROI overlays.
+The results table shows up to two decimal places. Calculations and saved values retain full precision.
 
-For a C3D height map, open **Color and height display**, then **Choose image…**
-to select an image aligned to the full height map. **Show texture** switches
-between the image and height colors; **Remove** clears the texture. The saved
-selection is restored for the same recipe and source after the image file
-is validated. Texture display does not change height values or inspection inputs.
+For a C3D scan, choose **Color and height display → Choose image…** and select an image aligned with the height map.
+Use **Show texture** to switch between the image and the height colors. **Remove** clears the texture.
+When you reopen the same recipe and input, Studio checks the image file before restoring the texture.
+Changing the texture leaves the height readings and inspection input unchanged.
 
 <details>
 <summary>Compact layout</summary>
@@ -184,27 +223,20 @@ is validated. Texture display does not change height values or inspection inputs
 
 </details>
 
-The PCB and wafer demonstrations use synthetic C3D scans from a laser-line-profiler
-model. The PCB has a generated appearance texture and simulated bow, twist and
-thin boards; the wafer has a simulated grinding pit, local bulge and twist. The
-wafer scans contain no isolated outlier pixels, as if the sensor firmware had
-rejected them, and the wafer height colours use a manual range of 10650–10730
-`raw-height` so that the surface variation is visible. The PCB and wafer inputs and
-recipes are not in the repository. Image brightness is not a height measurement,
-and the examples are not calibrated camera captures. The screenshots and animations
-show the English interface, and the mouse pointer in the animations is drawn at the
-recorded pointer position.
+The PCB and wafer examples use C3D files created to demonstrate different inspection conditions. The brightness of the PCB texture is independent of height.
+The wafer scans contain no isolated noise pixels. Their height display range is 10650–10730.
+The wafer GIF shows the pointer at its recorded positions.
 
-The bundled [Thickness Coupon](3D/Samples/ThicknessCouponV1/README.md) provides a
-ready-to-run recipe with declared `raw-height` units.
+The repository excludes the PCB and wafer demo scans and recipes.
+Use the bundled [Thickness Coupon](3D/Samples/ThicknessCouponV1/README.md) to run an inspection.
 
 ## Build from source
 
-Use Windows 10 build 19041 or later, or Windows 11, on x64, with Git, PowerShell
-5.1 or later, and the SDK selected by [global.json](global.json) (`10.0.300`, `latestFeature`).
-The viewer requires an OpenGL-compatible GPU and driver. Open
-`OpenVisionLab.ThreeDStudio.slnx` (or the equivalent `.sln`) and select
-`OpenVisionLab.ThreeD.Shell` as the startup project.
+Use Windows 10 build 19041 or later, or Windows 11 (x64), with Git and PowerShell 5.1 or later.
+[global.json](global.json) selects the .NET SDK (`10.0.300`, `latestFeature`).
+The Viewer requires a GPU and driver with OpenGL support.
+
+In Visual Studio, open `OpenVisionLab.ThreeDStudio.slnx` or the corresponding `.sln` and set `OpenVisionLab.ThreeD.Shell` as the startup project.
 
 ```powershell
 dotnet restore OpenVisionLab.ThreeDStudio.slnx
@@ -212,25 +244,21 @@ dotnet build OpenVisionLab.ThreeDStudio.slnx -c Release --no-restore
 dotnet run --project src/OpenVisionLab.ThreeD.Shell/OpenVisionLab.ThreeD.Shell.csproj -c Release --no-build
 ```
 
-Pinned dependencies are included in `third_party`; [NuGet.Config](NuGet.Config)
-configures package sources. A separate SDK checkout is not required.
-See [source setup and project navigation](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md) for details.
+The SDK packages in `third_party` let you build without a separate SDK checkout.
+See [NuGet.Config](NuGet.Config) for package sources and [Build environment setup](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md) for installation steps.
 
-Python 3.13 is required for the full independent verification suite, not for
-a normal source build or application launch. See the
-[development and verification guide](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#local-paths-and-tests)
-for test commands.
+The [full verification suite](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#local-paths-and-tests) requires Python 3.13. You can build and run 3D Studio without Python.
 
 <details>
 <summary>Check or install source-build prerequisites</summary>
 
-Check the machine without changing it:
+Check installed prerequisites without making changes.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup-development-environment.ps1 -CheckOnly -Scope Build
 ```
 
-Install missing build utilities by their fixed `winget` package IDs:
+Install missing utilities using the specified `winget` package IDs.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup-development-environment.ps1 -InstallMissing -Scope Build
@@ -241,26 +269,19 @@ The setup guide also covers a short NuGet cache and post-reinstall recovery.
 
 </details>
 
-The main application is `src/OpenVisionLab.ThreeD.Shell`.
-`src/OpenVisionLab.ThreeDStudio` is a Viewer-only host. Follow the
-[code navigation route](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#start-here)
-when choosing a startup project.
+[Choosing a startup project](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#start-here) compares the main app with the Viewer-only host (`src/OpenVisionLab.ThreeDStudio`).
 
 ## Create the self-contained Windows package
 
-From a source clone:
+Run this command from the repository root.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-windows-app.ps1
 ```
 
-The default output is
-`artifacts\release\openvisionlab-3d-studio-win-x64`. It is a folder-based,
-self-contained `win-x64` package with the application, samples, recipes,
-operator documentation, license notices, and a SHA-256 manifest.
-
-The package quick-start source is available at
-[Windows package quick start](docs/OPENVISIONLAB_3D_WINDOWS_PACKAGE_QUICK_START.md).
+The default output folder is `artifacts\release\openvisionlab-3d-studio-win-x64`.
+It contains the app, .NET runtime, samples, recipes, user documentation, license notices and a SHA-256 manifest.
+[Windows package quick start](docs/OPENVISIONLAB_3D_WINDOWS_PACKAGE_QUICK_START.md)
 
 ## Keyboard shortcuts
 
@@ -268,45 +289,43 @@ The package quick-start source is available at
 | --- | --- |
 | `Ctrl+N` | New recipe |
 | `Ctrl+O` | Open recipe |
-| `Ctrl+Shift+O` | Open C3D height input |
+| `Ctrl+Shift+O` | Open a C3D file |
 | `Ctrl+S` | Save recipe |
 | `Ctrl+Shift+S` | Save recipe as |
 | `F5` | Run the selected tool |
 | `Ctrl+F5` | Run the complete recipe |
-| `Enter` | Apply the current ROI candidate |
-| `Esc` | Cancel the current ROI candidate |
-| `Delete` | Delete the selected supported ROI or recipe item |
+| `Enter` | Apply the ROI |
+| `Esc` | Cancel the ROI edit |
+| `Delete` | Delete the selected ROI or recipe item |
 
 ## Documentation
 
-**Use the app:** [First inspection](docs/OPENVISIONLAB_3D_USER_TUTORIAL.md) · [Sample data](docs/OPENVISIONLAB_3D_SAMPLE_DATA.md)
+**Operators** · [First inspection](docs/OPENVISIONLAB_3D_USER_TUTORIAL.md) · [Sample data](docs/OPENVISIONLAB_3D_SAMPLE_DATA.md)
 
-**Develop:** [SDK package boundary](docs/OPENVISIONLAB_3D_VISION_SDK_PACKAGE_BOUNDARY_20260805.md) · [Executable and Viewer Host projects](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#start-here) · [Documentation index](docs/README.md)
+**Developers** · [SDK integration](docs/OPENVISIONLAB_3D_VISION_SDK_PACKAGE_BOUNDARY_20260805.md) · [Startup projects and Viewer Host](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#start-here) · [Documentation index](docs/README.md)
 
 - [Development and verification guide](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#local-paths-and-tests)
-- [Sample data and attribution](3D/PublicSamples/README.md)
-- Source Quality and the privacy-safe support bundle: see the [documentation index](docs/README.md).
-
 - [Contributor rules and versioning](AGENTS.md)
+- [Sample data and attribution](3D/PublicSamples/README.md)
+- [Source Quality and support ZIP export](docs/README.md)
 
-Current version: `v0.8.2` · [Changelog](CHANGELOG.md)
+Current version: `v0.9.0` · [Changelog](CHANGELOG.md)
 
 ## Status and limitations
 
-- The latest hosted Workbench checks fail in docking/render cleanup, threshold-candidate review and one initial property-editor caption. Cause classification is still in progress; this version is not fully CI-qualified.
-
-- This version is a public source release, not a production qualification.
-- Measurement units follow the input data; the bundled example declares `raw-height` units and is not a calibrated camera capture.
-- Tool selection can still pause the interface. Some native dialog recovery, floating-panel and held-button states remain unverified.
+- Verify accuracy and limits on your own parts before production use.
+- When switching SDK versions, recheck the reference angle and rotation limits for SIFT recipes.
+- Measurements use the input file’s units. The `raw-height` values in the examples are not calibrated sensor measurements.
+- Selecting a tool can briefly pause the interface. Recovery in some dialogs, floating panels and press-and-hold behavior still need testing.
 
 ## Part of OpenVisionLab
 
 | Project | What it does |
 | --- | --- |
-| [2D Workbench](https://github.com/Noah8218/OpenVisionLab) | Rule-based 2D inspection Recipes |
-| [3D Studio](https://github.com/Noah8218/OpenVisionLab-3D-Studio) | 3D teaching, Thickness and Warpage |
+| [2D Workbench](https://github.com/Noah8218/OpenVisionLab) | Rule-based 2D inspection recipes |
+| [3D Studio](https://github.com/Noah8218/OpenVisionLab-3D-Studio) | 3D inspection setup, dimensional measurements, geometry checks and batch inspection |
 | [Labeling Studio](https://github.com/Noah8218/OpenVisionLab-Labeling-Studio) | Labeling, training and model comparison |
-| [Machine Studio](https://github.com/Noah8218/OpenVisionLab-Machine-Studio) | Machine simulation before hardware |
+| [Machine Studio](https://github.com/Noah8218/OpenVisionLab-Machine-Studio) | Machine simulation before hardware setup |
 | [Vision SDK](https://github.com/Noah8218/OpenVisionLab-Vision-SDK) | Shared C# inspection library |
 
 ## License

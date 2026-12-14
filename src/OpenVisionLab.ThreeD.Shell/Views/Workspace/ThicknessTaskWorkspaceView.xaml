@@ -186,7 +186,7 @@
                         <TextBlock Margin="0,18,0,5"
                                    FontWeight="SemiBold"
                                    Text="{i18n:ThreeDText Key=ThreeD.Workbench.SelectedRoute, Korean='선택한 검사 단계', English='Selected inspection step'}" />
-                        <TextBlock Text="{i18n:ThreeDText Key=ThreeD.Shell.TaskWorkspace.ThicknessSelectedStep, Korean='두께 / C3D 격자 ROI', English='Thickness / C3D grid ROI'}" />
+                        <TextBlock Text="{i18n:ThreeDText Key=ThreeD.Shell.TaskWorkspace.ThicknessSelectedStep, Korean='두께 / C3D Grid ROI', English='Thickness / C3D grid ROI'}" />
                         <TextBlock Margin="0,3,0,0"
                                    Foreground="#6b7280"
                                    TextWrapping="Wrap"
@@ -290,7 +290,7 @@
                                    Foreground="#6b7280"
                                    FontSize="11"
                                    TextWrapping="Wrap"
-                                   Text="{i18n:ThreeDText Key=ThreeD.Shell.TaskWorkspace.WarpageUncalibratedHint, Korean='기준 평면과의 높이차를 검사합니다. 교정 정보가 없어 실제 휨량이나 GD&amp;T 평가값으로 사용할 수 없습니다.', English='This is an uncalibrated best-fit residual check. It does not establish physical Warpage or GD&amp;T evidence.'}" />
+                                   Text="{i18n:ThreeDText Key=ThreeD.Shell.TaskWorkspace.WarpageUncalibratedHint, Korean='기준 평면 대비 높이차 · 환산 전 · 실제 휨량 및 GD&amp;T 평가 불가', English='Height relative to the reference plane. Uncalibrated. Excludes physical warpage and GD&amp;T evaluation.'}" />
                     </StackPanel>
 
                     <StackPanel DataContext="{Binding ViewerEditor, ElementName=TaskWorkspaceRoot}"

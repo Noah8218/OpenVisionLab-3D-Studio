@@ -108,7 +108,6 @@
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <TextBlock FontSize="13" FontWeight="Normal" VerticalAlignment="Center" Text="{shell:ThreeDText Key=ThreeD.Inspection.FileQueueTitle, Korean='검사 파일', English='Inspection files'}" />
-                    <TextBlock Grid.Column="1" Margin="5,0,0,0" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="{Binding AllCount}" />
                     <ui:Button Grid.Column="3" Height="24" MinHeight="0" Padding="5,0" Icon="{ui:SymbolIcon Add16}" Content="{shell:ThreeDText Key=ThreeD.Inspection.Files, Korean='파일', English='Files'}" Command="{Binding AddFilesCommand}" AutomationProperties.AutomationId="InspectionAddFiles" AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Inspection.AddFiles, Korean='파일 추가', English='Add files'}" />
                     <ui:Button Grid.Column="4" Width="24" Height="24" MinWidth="0" MinHeight="0" Padding="4,0" Icon="{ui:SymbolIcon FolderOpen16}" Command="{Binding AddFolderCommand}" ToolTip="{shell:ThreeDText Key=ThreeD.Inspection.AddFolder, Korean='폴더 추가', English='Add folder'}" AutomationProperties.AutomationId="InspectionAddFolder" AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Inspection.AddFolder, Korean='폴더 추가', English='Add folder'}" />
                     <Menu Grid.Column="5" Background="Transparent" VerticalAlignment="Center">
@@ -127,6 +126,8 @@
                             <MenuItem Header="{shell:ThreeDText Key=ThreeD.Inspection.OpenRecord, Korean='선택 파일 실행 기록', English='Selected file Run Record'}" Command="{Binding OpenRunRecordCommand}" AutomationProperties.AutomationId="InspectionOpenRunRecord" />
                             <MenuItem Header="{shell:ThreeDText Key=ThreeD.Inspection.OpenPreviousRecord, Korean='이전 실행 기록', English='Previous Run Record'}" Command="{Binding OpenPreviousRunRecordCommand}" AutomationProperties.AutomationId="InspectionOpenPreviousRunRecord" />
                             <MenuItem Header="{shell:ThreeDText Key=ThreeD.Inspection.ExportCsv, Korean='CSV 내보내기', English='Export CSV'}" Command="{Binding ExportCsvCommand}" AutomationProperties.AutomationId="InspectionExportCsv" />
+                            <MenuItem Header="{shell:ThreeDText Key=ThreeD.Inspection.ExportHistory, Korean='측정 이력 내보내기', English='Export measurement history'}" Command="{Binding ExportReportCommand}" CommandParameter="History" AutomationProperties.AutomationId="InspectionExportHistory" />
+                            <MenuItem Header="{shell:ThreeDText Key=ThreeD.Inspection.ExportGroup, Korean='묶음 최소·최대 내보내기', English='Export group min/max'}" Command="{Binding ExportReportCommand}" CommandParameter="Group" AutomationProperties.AutomationId="InspectionExportGroup" />
                             <MenuItem Header="{shell:ThreeDText Key=ThreeD.Inspection.ReturnToTeaching, Korean='티칭으로 돌아가기', English='Return to teaching'}" Command="{Binding ReturnToTeachingCommand}" AutomationProperties.AutomationId="InspectionReturnToTeaching" />
                             <MenuItem Header="{shell:ThreeDText Key=ThreeD.Navigation.Results, Korean='결과', English='Results'}" Command="{Binding ResultsCommand, ElementName=QueueRoot}" CommandParameter="{x:Static shell:ShellWorkspaceMode.Review}" AutomationProperties.AutomationId="OpenInspectionResultsButton" />
                             <Separator />
@@ -144,7 +145,7 @@
                 <StackPanel>
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <TextBlock Margin="0,0,6,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" TextWrapping="Wrap" Text="{Binding ProcessedCountText}" AutomationProperties.AutomationId="InspectionQueueCounts" />
+                        <TextBlock Margin="0,0,6,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" TextWrapping="Wrap" Text="{Binding QueueProgressLabel}" AutomationProperties.AutomationId="InspectionQueueCounts" AutomationProperties.HelpText="{Binding ProcessingSummaryText}" />
                         <TextBlock Grid.Column="1" FontSize="12" LineHeight="23.2" LineStackingStrategy="BlockLineHeight" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" VerticalAlignment="Top" AutomationProperties.AutomationId="InspectionQueuePassRate">
                             <Run Text="{shell:ThreeDText Key=ThreeD.Inspection.PassRate, Korean='OK 비율', English='OK rate'}" /><Run Text=" " /><Run FontSize="16" FontWeight="650" Foreground="{DynamicResource ThreeD.TextBrush}" Text="{Binding PassRateText, Mode=OneWay}" />
                         </TextBlock>
@@ -171,7 +172,14 @@
                 </StackPanel>
             </Border>
                 <ScrollViewer Margin="10,0,10,6" MaxHeight="36" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                    <ScrollViewer.Style><Style TargetType="ScrollViewer"><Style.Triggers><DataTrigger Binding="{Binding SummaryText}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></ScrollViewer.Style>
+                    <ScrollViewer.Style>
+                        <Style TargetType="ScrollViewer">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SummaryText}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                <DataTrigger Binding="{Binding HasPendingRecordSave}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ScrollViewer.Style>
                     <TextBlock FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" TextWrapping="Wrap" Text="{Binding SummaryText}" AutomationProperties.AutomationId="InspectionQueueSummary" />
                 </ScrollViewer>
             </StackPanel>
@@ -226,7 +234,9 @@
                                             <ui:SymbolIcon Width="14" Height="14" VerticalAlignment="Center" Style="{StaticResource QueueStatusIconStyle}" />
                                             <StackPanel Grid.Column="1" Margin="7,0,7,0">
                                                 <DockPanel ToolTip="{Binding SourcePath}"><TextBlock DockPanel.Dock="Right" MaxWidth="90" FontSize="13" FontWeight="SemiBold" Text="{Binding FileNameDistinct, Mode=OneWay}" TextTrimming="CharacterEllipsis" /><TextBlock FontSize="13" FontWeight="Normal" Foreground="{DynamicResource ThreeD.DataMutedTextBrush}" Text="{Binding FileNamePrefix, Mode=OneWay}" TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="InspectionQueueFileName" /></DockPanel>
-                                                <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="{Binding StatusSummary}" TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="InspectionQueueFileSummary" />
+                                                <TextBlock Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="{Binding RowDetail}" TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="InspectionQueueFileSummary">
+                                                    <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding RowDetail}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                                </TextBlock>
                                             </StackPanel>
                                             <StackPanel Grid.Column="2" VerticalAlignment="Center">
                                                 <Border HorizontalAlignment="Right" Style="{StaticResource QueueStatusPillStyle}"><StackPanel Orientation="Horizontal"><Ellipse Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center" Fill="{Binding Path=(TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Border}}" /><TextBlock FontSize="12" FontWeight="Normal" Foreground="{Binding Path=(TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Border}}" Text="{Binding StateText}" AutomationProperties.AutomationId="InspectionQueueFileStatus" /></StackPanel></Border>
@@ -293,7 +303,7 @@
                 <StackPanel>
                     <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="{shell:ThreeDText Key=ThreeD.Inspection.RecordSaveFailed, Korean='검사 중단 · 기록 저장 실패', English='Inspection stopped · record save failed'}" />
                     <ScrollViewer MaxHeight="48" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.AutomationId="InspectionRecordSaveMessageScroll"><TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Text="{Binding SummaryText}" /></ScrollViewer>
-                    <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Text="{shell:ThreeDText Key=ThreeD.Inspection.SaveOnlyRecovery, Korean='계산 결과는 유지됩니다. 저장만 다시 시도하며, 남은 파일 검사는 직접 시작하세요.', English='Calculated results are kept. Retry saving only; start remaining inspections separately.'}" />
+                    <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Text="{shell:ThreeDText Key=ThreeD.Inspection.SaveOnlyRecovery, Korean='계산 결과 유지 · 저장만 재시도 · 남은 파일은 수동 실행', English='Results retained. Retry save only. Run remaining files separately.'}" />
                     <Button HorizontalAlignment="Left" Margin="0,6,0,0" MinHeight="30" Padding="8,4" Content="{shell:ThreeDText Key=ThreeD.Inspection.RetryRecordSaveOnly, Korean='기록 저장만 다시 시도', English='Retry saving record only'}" Command="{Binding RetryRecordSaveCommand}" AutomationProperties.AutomationId="InspectionRetryRecordSave" />
                 </StackPanel>
             </Border>

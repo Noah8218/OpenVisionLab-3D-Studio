@@ -259,7 +259,7 @@
             </Style.Triggers>
         </Style>
         <Style x:Key="ViewerPaletteItemStyle" TargetType="ListBoxItem">
-            <Setter Property="MinHeight" Value="40" /><Setter Property="Padding" Value="4" /><Setter Property="Margin" Value="0,0,5,0" />
+            <Setter Property="MinHeight" Value="41" /><Setter Property="Padding" Value="1,4" /><Setter Property="Margin" Value="0,0,5,0" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="FontSize" Value="12" /><Setter Property="Foreground" Value="{DynamicResource ThreeD.PrimaryTextBrush}" />
             <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
@@ -299,7 +299,7 @@
                 <ToggleButton Style="{StaticResource ViewportToolToggleStyle}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.Rotate, Korean='회전', English='Rotate'}" IsChecked="{Binding Presentation.IsRotateMode, ElementName=Root, Mode=OneWay}" Command="{Binding Presentation.RotateCommand, ElementName=Root}" AutomationProperties.AutomationId="ViewerRotate" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Viewer.Rotate, Korean='회전', English='Rotate'}"><ui:SymbolIcon Symbol="ArrowSync24" FontSize="16" /></ToggleButton>
                 <ToggleButton Style="{StaticResource ViewportToolToggleStyle}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.Move, Korean='이동', English='Move'}" IsChecked="{Binding Presentation.IsMoveMode, ElementName=Root, Mode=OneWay}" Command="{Binding Presentation.MoveCommand, ElementName=Root}" AutomationProperties.AutomationId="ViewerMove" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Viewer.Move, Korean='이동', English='Move'}"><ui:SymbolIcon Symbol="ArrowMove24" FontSize="16" /></ToggleButton>
                 <Border Width="1" Margin="3,4,5,4" Background="#464646" />
-                <ToggleButton Style="{StaticResource ViewerRoiToggleStyle}" IsChecked="{Binding Presentation.IsRoiMode, ElementName=Root, Mode=OneWay}" Command="{Binding RoiCaptureCommand, ElementName=Root}" ToolTipService.ShowOnDisabled="True" ToolTip="{views:ThreeDText Key=ThreeD.Workbench.Roi.CaptureSelectedToolAccessible, Korean='선택 도구 ROI 그리기 또는 교체', English='Draw or replace selected tool ROI'}" AutomationProperties.AutomationId="ViewerRoiCapture" AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}"><ui:SymbolIcon Symbol="SelectAllOff24" FontSize="16" /></ToggleButton>
+                <ToggleButton Style="{StaticResource ViewerRoiToggleStyle}" IsChecked="{Binding Presentation.IsRoiMode, ElementName=Root, Mode=OneWay}" Command="{Binding RoiCaptureCommand, ElementName=Root}" ToolTipService.ShowOnDisabled="True" ToolTip="{views:ThreeDText Key=ThreeD.Workbench.Roi.CaptureSelectedToolAccessible, Korean='선택 Tool ROI 그리기 또는 교체', English='Draw or replace selected tool ROI'}" AutomationProperties.AutomationId="ViewerRoiCapture" AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}"><ui:SymbolIcon Symbol="SelectAllOff24" FontSize="16" /></ToggleButton>
                 <ToggleButton Style="{StaticResource ViewportToolToggleStyle}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.ProfileTool, Korean='단면 A-B 지정', English='Section A-B'}" IsChecked="{Binding Presentation.IsProfileMode, ElementName=Root, Mode=OneWay}" Command="{Binding Presentation.MeasureCommand, ElementName=Root}" AutomationProperties.AutomationId="ViewerMeasure" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Viewer.ProfileTool, Korean='단면 A-B 지정', English='Section A-B'}"><ui:SymbolIcon Symbol="Line24" FontSize="16" /></ToggleButton>
                 <Border Width="1" Margin="3,4,5,4" Background="#464646" />
                 <Button Style="{StaticResource ViewportToolButtonStyle}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.FitAll, Korean='전체 맞춤', English='Fit all'}" Command="{Binding Presentation.FitAllCommand, ElementName=Root}" AutomationProperties.AutomationId="ViewerFit" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Viewer.FitAll, Korean='전체 맞춤', English='Fit all'}"><ui:SymbolIcon Symbol="FullScreenMaximize24" FontSize="16" /></Button>
@@ -366,9 +366,14 @@
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource ThreeD.PrimaryTextBrush}"
                                            Text="{views:ThreeDText Key=ThreeD.R19.ViewerColorOptions, Korean='색상·높이 표시', English='Color and height display'}" />
+                                <UniformGrid Columns="3" Margin="0,0,12,8" Visibility="{Binding ShowC3DViewControls, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <Button Style="{StaticResource ViewerPresentationButtonStyle}" FocusVisualStyle="{StaticResource ViewportToolFocusVisualStyle}" Command="{Binding CameraViewCommand}" CommandParameter="Top" Content="Top" AutomationProperties.AutomationId="ViewerCameraTop" />
+                                    <Button Style="{StaticResource ViewerPresentationButtonStyle}" FocusVisualStyle="{StaticResource ViewportToolFocusVisualStyle}" Command="{Binding CameraViewCommand}" CommandParameter="ISO" Content="ISO" AutomationProperties.AutomationId="ViewerCameraISO" />
+                                    <Button Style="{StaticResource ViewerPresentationButtonStyle}" FocusVisualStyle="{StaticResource ViewportToolFocusVisualStyle}" Command="{Binding CameraViewCommand}" CommandParameter="Perspective" Content="{views:ThreeDText Key=ThreeD.Viewer.PerspectiveView, Korean='원근', English='Perspective'}" AutomationProperties.AutomationId="ViewerCameraPerspective" />
+                                </UniformGrid>
                                 <StackPanel Margin="0,0,0,12" Visibility="{Binding ShowTextureOptions, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <TextBlock FontWeight="SemiBold" Text="{views:ThreeDText Key=ThreeD.Texture.Title, Korean='2D 텍스처 영상', English='2D texture image'}" />
-                                    <TextBlock Margin="0,4,0,6" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Texture.Guidance, Korean='높이맵 전체에 맞춘 영상을 선택하세요. 왼쪽 위를 기준으로 표시합니다.', English='Use an image aligned to the full height map, with a top-left origin.'}" />
+                                    <TextBlock Margin="0,4,0,6" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Texture.Guidance, Korean='높이맵 전체와 정렬된 영상 · 좌측 상단 기준', English='Full height map • Top-left origin'}" />
                                     <WrapPanel>
                                         <Button Style="{StaticResource ViewerPresentationButtonStyle}" Margin="0,0,6,0" Command="{Binding LoadTextureCommand}" Content="{views:ThreeDText Key=ThreeD.Texture.SelectButton, Korean='영상 선택…', English='Choose image…'}" FocusVisualStyle="{StaticResource ViewportToolFocusVisualStyle}" AutomationProperties.AutomationId="ViewerLoadTexture" />
                                         <Button Style="{StaticResource ViewerPresentationButtonStyle}" Margin="0" Command="{Binding ClearTextureCommand}" Content="{views:ThreeDText Key=ThreeD.Texture.Remove, Korean='제거', English='Remove'}" FocusVisualStyle="{StaticResource ViewportToolFocusVisualStyle}" AutomationProperties.AutomationId="ViewerClearTexture" />
@@ -378,7 +383,7 @@
                                     <TextBlock Text="{Binding TextureError}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.WarningBrush}" FontSize="12" AutomationProperties.AutomationId="ViewerTextureError" />
                                 </StackPanel>
                                 <TextBlock Margin="0,0,0,5" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Viewer.Color, Korean='색상', English='Color'}" />
-                                <ListBox x:Name="PaletteSelector" Background="Transparent" BorderThickness="0" Padding="0"
+                                <ListBox x:Name="PaletteSelector" Margin="0,0,12,0" Background="Transparent" BorderThickness="0" Padding="0"
                                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                           ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                           ItemContainerStyle="{StaticResource ViewerPaletteItemStyle}"
@@ -399,13 +404,14 @@
                                         </Border>
                                         <TextBlock HorizontalAlignment="Center" TextWrapping="Wrap"><TextBlock.Style><Style TargetType="TextBlock">
                                             <Setter Property="Text"><Setter.Value><MultiBinding Converter="{StaticResource ViewerRuntimeTextConverter}"><Binding /><Binding Path="Revision" Source="{x:Static viewerLocalization:ViewerLocalization.Shared}" /></MultiBinding></Setter.Value></Setter>
-                                            <Style.Triggers><DataTrigger Binding="{Binding}" Value="ColorVisionAssist"><Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Viewer.ColorVisionAssist, Korean='색각 보조', English='Color vision assist'}" /></DataTrigger><DataTrigger Binding="{Binding}" Value="Solid"><Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Viewer.MonochromeShading, Korean='단색', English='Solid'}" /></DataTrigger></Style.Triggers>
+                                            <Style.Triggers><DataTrigger Binding="{Binding}" Value="Thermal"><Setter Property="FontSize" Value="11" /></DataTrigger><DataTrigger Binding="{Binding}" Value="ColorVisionAssist"><Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Viewer.ColorVisionAssist, Korean='색각 보조', English='Color vision assist'}" /></DataTrigger><DataTrigger Binding="{Binding}" Value="Solid"><Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Viewer.MonochromeShading, Korean='단색', English='Solid'}" /></DataTrigger></Style.Triggers>
                                         </Style></TextBlock.Style></TextBlock>
                                     </StackPanel></DataTemplate></ListBox.ItemTemplate>
                                 </ListBox>
                                 <TextBlock Margin="0,12,0,5" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Viewer.GeometryStyle, Korean='표현', English='Geometry'}" />
                                 <Border Style="{StaticResource ViewerDisplaySegmentGroupStyle}"><StackPanel Orientation="Horizontal">
                                     <RadioButton Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Viewer.Surface, Korean='면', English='Surface'}" IsChecked="{Binding IsSurfaceStyle, Mode=TwoWay}" IsEnabled="{Binding CanSelectSurfaceStyle}" AutomationProperties.AutomationId="ViewerGeometrySurface" />
+                                    <RadioButton Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Viewer.SurfaceGrid, Korean='Surface + Edges', English='Surface + Edges'}" IsChecked="{Binding IsSurfaceWithEdgesStyle, Mode=TwoWay}" IsEnabled="{Binding CanSelectSurfaceWithEdgesStyle}" Visibility="{Binding ShowC3DViewControls, Converter={StaticResource BoolToVisibilityConverter}}" AutomationProperties.AutomationId="ViewerGeometryEdges" />
                                     <RadioButton Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Viewer.Points, Korean='점', English='Points'}" IsChecked="{Binding IsPointsStyle, Mode=TwoWay}" IsEnabled="{Binding CanSelectPointsStyle}" AutomationProperties.AutomationId="ViewerGeometryPoints" />
                                 </StackPanel></Border>
                         <TextBlock Margin="0,12,0,5"
@@ -415,7 +421,7 @@
                         <Border Style="{StaticResource ViewerDisplaySegmentGroupStyle}"><StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="ViewerHeightRangeAuto" Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Legend.AutoFull, Korean='자동·전체', English='Auto full'}" IsChecked="{Binding IsAutomaticRange, Mode=TwoWay}" AutomationProperties.AutomationId="ViewerHeightRangeAuto" />
                             <RadioButton Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Legend.AutoDistribution, Korean='자동·분포', English='Distribution'}" IsChecked="{Binding IsDistributionRange, Mode=TwoWay}" AutomationProperties.AutomationId="ViewerHeightRangeDistribution" />
-                            <RadioButton Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Legend.Region, Korean='영역 기준', English='Region'}" IsChecked="{Binding IsRegionRange, Mode=TwoWay}" IsEnabled="{Binding CanUseRegionRange}" AutomationProperties.AutomationId="ViewerHeightRangeRegion" />
+                            <RadioButton Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Legend.Region, Korean='ROI 기준', English='Region'}" IsChecked="{Binding IsRegionRange, Mode=TwoWay}" IsEnabled="{Binding CanUseRegionRange}" AutomationProperties.AutomationId="ViewerHeightRangeRegion" />
                             <RadioButton x:Name="ViewerHeightRangeManual" Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.R19.HeightRangeManual, Korean='수동', English='Manual'}" IsChecked="{Binding IsManualRange, Mode=TwoWay}" AutomationProperties.AutomationId="ViewerHeightRangeManual" />
                         </StackPanel></Border>
                         <TextBlock Text="{Binding RegionRangeUnavailableReason}" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource ThreeD.MutedTextBrush}" FontSize="12" />
@@ -426,7 +432,7 @@
                         <Border Style="{StaticResource ViewerDisplaySegmentGroupStyle}"><StackPanel Orientation="Horizontal">
                             <RadioButton Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Legend.Continuous, Korean='연속', English='Continuous'}" IsChecked="{Binding IsContinuousHeightColor, Mode=TwoWay}" />
                             <RadioButton Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Legend.Bands, Korean='등높이 띠', English='Height bands'}" IsChecked="{Binding IsBandedHeightColor, Mode=TwoWay}" AutomationProperties.AutomationId="ViewerHeightColorBands" />
-                            <RadioButton Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Legend.Tolerance, Korean='허용 범위 색', English='Tolerance colours'}" IsChecked="{Binding IsToleranceHeightColor, Mode=TwoWay}" IsEnabled="{Binding CanUseMeasurementColor}" AutomationProperties.AutomationId="ViewerHeightColorTolerance" />
+                            <RadioButton Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Legend.Tolerance, Korean='허용 범위 색상', English='Tolerance colours'}" IsChecked="{Binding IsToleranceHeightColor, Mode=TwoWay}" IsEnabled="{Binding CanUseMeasurementColor}" AutomationProperties.AutomationId="ViewerHeightColorTolerance" />
                         </StackPanel></Border>
                         <TextBlock Text="{Binding MeasurementColorGuidance}" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource ThreeD.MutedTextBrush}" FontSize="12" />
                         <StackPanel Orientation="Horizontal" Margin="0,5,0,0" Visibility="{Binding IsBandedHeightColor, Converter={StaticResource BoolToVisibilityConverter}}">
@@ -486,25 +492,25 @@
                                    FontSize="12"
                                    TextWrapping="Wrap"
                                    Foreground="{DynamicResource ThreeD.WarningBrush}"
-                                   Text="{views:ThreeDText Key=ThreeD.R19.HeightEmphasisInvalid, Korean='높이 강조 값이 올바르지 않습니다.', English='The height emphasis value is not valid.'}"
+                                   Text="{views:ThreeDText Key=ThreeD.R19.HeightEmphasisInvalid, Korean='잘못된 높이 강조 값', English='Invalid height emphasis'}"
                                    Visibility="{Binding HasDisplaySettingsEmphasisError, Converter={StaticResource BoolToVisibilityConverter}}"
                                    AutomationProperties.AutomationId="ViewerHeightEmphasisValidation" />
                         <TextBlock Margin="0,8,0,0"
                                    FontSize="12"
                                    TextWrapping="Wrap"
                                    Foreground="{DynamicResource ThreeD.WarningBrush}"
-                                   Text="{views:ThreeDText Key=ThreeD.R19.HeightRangeInvalid, Korean='최솟값은 최댓값보다 작아야 합니다.', English='Minimum must be less than maximum.'}"
+                                   Text="{views:ThreeDText Key=ThreeD.R19.HeightRangeInvalid, Korean='최솟값 &lt; 최댓값', English='Minimum &lt; maximum'}"
                                    Visibility="{Binding HasDisplaySettingsRangeError, Converter={StaticResource BoolToVisibilityConverter}}"
                                    AutomationProperties.AutomationId="ViewerHeightRangeValidation" />
                         <TextBlock Margin="0,8,0,0"
                                    FontSize="12"
                                    TextWrapping="Wrap"
                                    Foreground="{DynamicResource ThreeD.WarningBrush}"
-                                   Text="{views:ThreeDText Key=ThreeD.R19.HeightRangeStale, Korean='입력이나 범위가 바뀌었습니다. 설정을 다시 여세요.', English='The input or range changed. Reopen display settings.'}"
+                                   Text="{views:ThreeDText Key=ThreeD.R19.HeightRangeStale, Korean='입력 또는 범위 변경 · 표시 설정 다시 열기', English='Input or range changed. Reopen display settings.'}"
                                    Visibility="{Binding HasDisplaySettingsStaleError, Converter={StaticResource BoolToVisibilityConverter}}"
                                    AutomationProperties.AutomationId="ViewerHeightRangeStale" />
-                        <CheckBox Margin="0,12,0,6" FontSize="12" IsChecked="{Binding FloorGridVisible, Mode=TwoWay}" Content="{views:ThreeDText Key=ThreeD.Viewer.FloorGrid, Korean='3D 바닥 격자와 눈금', English='3D floor grid and ticks'}" AutomationProperties.AutomationId="ViewerFloorGrid" />
-                        <CheckBox FontSize="12" IsChecked="{Binding HeightImage.ShowInvalidCells, ElementName=Root, Mode=TwoWay}" Content="{views:ThreeDText Key=ThreeD.Viewer.MissingHatch, Korean='결측 셀 빗금 (높이 보기)', English='Missing-cell hatch (height view)'}" AutomationProperties.AutomationId="ViewerMissingHatch" />
+                        <CheckBox Margin="0,12,0,6" FontSize="12" IsChecked="{Binding FloorGridVisible, Mode=TwoWay}" Content="{views:ThreeDText Key=ThreeD.Viewer.FloorGrid, Korean='바닥 Grid·눈금', English='3D floor grid and ticks'}" AutomationProperties.AutomationId="ViewerFloorGrid" />
+                        <CheckBox FontSize="12" IsChecked="{Binding HeightImage.ShowInvalidCells, ElementName=Root, Mode=TwoWay}" Content="{views:ThreeDText Key=ThreeD.Viewer.MissingHatch, Korean='빈 셀 빗금 표시', English='Missing-cell hatch (height view)'}" AutomationProperties.AutomationId="ViewerMissingHatch" />
                                 </StackPanel>
                             </ScrollViewer>
                         </Grid>

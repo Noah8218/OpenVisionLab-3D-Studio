@@ -390,8 +390,8 @@ internal sealed class ShellSmokeScenarioRunner : IDisposable
                             Title = DialogText("ThreeD.Dialog.RecipeSave.Title", "레시피 저장", "Save Recipe"),
                             Message = DialogText(
                                 "ThreeD.Dialog.RecipeSave.Failed",
-                                "레시피 파일을 저장할 수 없습니다. 표시된 파일 또는 구조 오류를 확인하세요.",
-                                "The recipe file could not be saved. Check the listed file or structural error."),
+                                "레시피 저장 실패 · 파일 또는 구조 오류 확인",
+                                "Recipe save failed. Check file or structure errors."),
                             Details = "Access to the selected recipe folder was denied.",
                             Kind = WpfMessageDialogKind.Warning,
                             Buttons = WpfMessageDialogButtons.OK
@@ -765,6 +765,16 @@ internal sealed class ShellSmokeScenarioRunner : IDisposable
                 {
                     return;
                 }
+                // Capture after the requested workspace and its initial camera fit are settled.
+                if (smoke.HeightSliceReportPath is { } slicePath
+                    && !await ShellHeightImageDisplayRangeSmoke.VerifySliceAsync(slicePath, context.ViewModel.Workbench,
+                        context.Viewer, context.Window))
+                {
+                    context.ViewModel.SetViewerSmokeFailed("3D height slice or restoration failed.");
+                    context.ShutdownApplication(1);
+                    return;
+                }
+
                 if (shellScreenshotPath is not null
                     && preparationPresetAssistantSmoke?.Equals(
                         "dropdown",

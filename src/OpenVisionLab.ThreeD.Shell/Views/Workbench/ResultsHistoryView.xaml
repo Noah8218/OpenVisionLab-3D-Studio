@@ -36,6 +36,27 @@
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
+        <Style x:Key="TrendHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource ThreeD.CalibrationDataGridHeaderStyle}">
+            <Setter Property="Background" Value="{DynamicResource ThreeD.PanelBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource ThreeD.TextBrush}" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Padding" Value="3,5" />
+        </Style>
+        <Style x:Key="TrendNameHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource TrendHeader}">
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Padding" Value="14,5,6,5" />
+        </Style>
+        <Style x:Key="TrendCell" TargetType="TextBlock" BasedOn="{StaticResource HistoryCell}">
+            <Setter Property="TextAlignment" Value="Center" />
+            <Setter Property="Margin" Value="3,5" />
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        </Style>
+        <Style x:Key="TrendName" TargetType="TextBlock" BasedOn="{StaticResource HistoryCell}">
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
+        </Style>
         <Style x:Key="SummaryCard" TargetType="Border">
             <Setter Property="Padding" Value="10,8" /><Setter Property="Margin" Value="0,0,8,0" />
             <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="6" />
@@ -50,7 +71,7 @@
                 <Grid.RowDefinitions><RowDefinition Height="34" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                 <Border Background="{DynamicResource ThreeD.DockHeaderBrush}" BorderBrush="{DynamicResource ThreeD.DividerBrush}" BorderThickness="0,0,0,1" Padding="10,0">
                     <DockPanel>
-                        <ui:Button DockPanel.Dock="Right" Width="26" MinHeight="24" Height="26" Padding="0" Icon="{ui:SymbolIcon FolderOpen24}" Command="{Binding SelectRunRecordCommand}" ToolTip="{views:ThreeDText Key=ThreeD.Results.OpenRecordJsonFile, Korean='실행 기록 JSON 파일 열기', English='Open run record JSON file'}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Results.OpenRecordJsonFile, Korean='실행 기록 JSON 파일 열기', English='Open run record JSON file'}" />
+                        <ui:Button DockPanel.Dock="Right" Width="26" MinHeight="24" Height="26" Padding="0" Icon="{ui:SymbolIcon FolderOpen24}" Command="{Binding SelectRunRecordCommand}" ToolTip="{views:ThreeDText Key=ThreeD.Results.OpenRecordJsonFile, Korean='검사 기록 열기', English='Open run record'}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Results.OpenRecordJsonFile, Korean='검사 기록 열기', English='Open run record'}" />
                         <TextBlock VerticalAlignment="Center" FontSize="12" FontWeight="Normal" Text="{views:ThreeDText Key=ThreeD.Results.History, Korean='실행 기록', English='Run history'}" />
                         <TextBlock VerticalAlignment="Center" Margin="8,0,0,0" Text="{Binding RunRecordHistory.Count}" Foreground="{DynamicResource ThreeD.MutedTextBrush}" />
                     </DockPanel>
@@ -72,9 +93,18 @@
                         <StackPanel>
                             <TextBlock FontWeight="Normal" FontSize="12" Text="{Binding RecordedAt}" TextWrapping="Wrap" />
                             <TextBlock Margin="0,3,0,0" FontSize="12" Text="{Binding SourceName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SourceName}" />
-                            <TextBlock Margin="0,3,0,0" FontSize="12" Text="{Binding Snapshot.DecisionSummary}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
+                            <TextBlock Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="{Binding Snapshot.DecisionSummary}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Snapshot.StepCount}" Value="1"><Setter Property="Text" Value="{Binding StatusDisplay}" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding Snapshot}" Value="{x:Null}"><Setter Property="Text" Value="{Binding StatusDisplay}" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <TextBlock Margin="0,3,0,0" FontSize="12" Text="{Binding Snapshot.RecipeIdentity}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Snapshot.RecipeIdentity}" Foreground="{DynamicResource ThreeD.MutedTextBrush}" />
-                            <TextBlock FontSize="12" Text="{Binding StatusDisplay}" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
                         </StackPanel>
                     </DataTemplate></ListBox.ItemTemplate>
                 </ListBox>
@@ -90,9 +120,9 @@
                         </Style>
                     </StackPanel.Style>
                     <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
-                               Text="{views:ThreeDText Key=ThreeD.Results.NoRecentRecords, Korean='현재 목록에 실행 기록이 없습니다. 저장된 실행 기록 JSON 파일을 열 수 있습니다.', English='The current list has no run records. You can open a saved run record JSON file.'}" />
+                               Text="{views:ThreeDText Key=ThreeD.Results.NoRecentRecords, Korean='검사 기록 없음', English='No run records'}" />
                     <ui:Button Margin="0,8,0,0" MinHeight="28" Padding="6,3" HorizontalAlignment="Left" Icon="{ui:SymbolIcon FolderOpen24}"
-                               Content="{views:ThreeDText Key=ThreeD.Results.OpenRecordJsonFile, Korean='실행 기록 JSON 파일 열기', English='Open run record JSON file'}"
+                               Content="{views:ThreeDText Key=ThreeD.Results.OpenRecordJsonFile, Korean='검사 기록 열기', English='Open run record'}"
                                Command="{Binding SelectRunRecordCommand}" AutomationProperties.AutomationId="ResultsHistoryOpenJson" />
                 </StackPanel>
                 <StackPanel Grid.Row="2" Margin="16,18" VerticalAlignment="Top" AutomationProperties.AutomationId="ResultsHistoryEmptyFilter">
@@ -110,7 +140,7 @@
                         </Style>
                     </StackPanel.Style>
                     <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
-                               Text="{views:ThreeDText Key=ThreeD.Results.NoFilteredRecords, Korean='현재 필터에 표시할 실행 기록이 없습니다.', English='No run records match the current filter.'}" />
+                               Text="{views:ThreeDText Key=ThreeD.Results.NoFilteredRecords, Korean='필터 조건에 맞는 기록 없음', English='No matching records'}" />
                     <ui:Button Margin="0,8,0,0" MinHeight="28" Padding="6,3" HorizontalAlignment="Left"
                                Content="{views:ThreeDText Key=ThreeD.Results.ShowAllRecords, Korean='전체 기록 보기', English='Show all records'}"
                                Command="{Binding SelectRunRecordKindCommand}" CommandParameter="All" AutomationProperties.AutomationId="ResultsHistoryShowAll" />
@@ -133,7 +163,7 @@
                                 <Setter Property="Text" Value="{Binding ResultsWorkspace.OpenedRecord.RecordedAtText}" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding ResultsWorkspace.HasOpenedRecord}" Value="False">
-                                        <Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Results.ChooseSavedRecord, Korean='기록을 선택한 뒤 열기를 누르세요.', English='Select a record, then choose Open.'}" />
+                                        <Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Results.ChooseSavedRecord, Korean='기록 미선택', English='No record selected'}" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -159,35 +189,43 @@
                             </ComboBox>
                             <TextBlock VerticalAlignment="Center" Margin="10,4,0,4" FontSize="12" Text="{Binding ResultsWorkspace.HistorySummary}" Foreground="{DynamicResource ThreeD.MutedTextBrush}" />
                         </WrapPanel>
-                        <TextBlock Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Results.StoredTrendGuide, Korean='같은 실행 조건의 값만 연결합니다.', English='Only values with matching run settings are connected.'}" />
                         <DataGrid Margin="0,8,0,0" ItemsSource="{Binding ResultsWorkspace.MeasurementStatistics}" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" BorderThickness="0" FontSize="12" AutomationProperties.AutomationId="ResultsSnapshotStatistics">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Settings, Korean='실행 조건', English='Run settings'}" Binding="{Binding RecipeIdentity}" Width="*" MinWidth="160" ElementStyle="{StaticResource HistoryCell}" />
-                                <DataGridTextColumn Header="n" Binding="{Binding ValueCount}" Width="45" ElementStyle="{StaticResource HistoryCell}" />
-                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Mean, Korean='평균', English='Mean'}" Binding="{Binding MeanText}" Width="85" ElementStyle="{StaticResource HistoryCell}" />
-                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Minimum, Korean='최소', English='Min'}" Binding="{Binding MinimumText}" Width="85" ElementStyle="{StaticResource HistoryCell}" />
-                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Maximum, Korean='최대', English='Max'}" Binding="{Binding MaximumText}" Width="85" ElementStyle="{StaticResource HistoryCell}" />
-                                <DataGridTextColumn Header="σ" Binding="{Binding SigmaText}" Width="85" ElementStyle="{StaticResource HistoryCell}" />
-                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Unit, Korean='단위', English='Unit'}" Binding="{Binding Unit}" Width="85" ElementStyle="{StaticResource HistoryCell}" />
-                                <DataGridTextColumn Header="NG" Binding="{Binding FailCount}" Width="45" ElementStyle="{StaticResource HistoryCell}" />
+                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Settings, Korean='실행 조건', English='Run settings'}" Binding="{Binding GroupLabel}" Width="*" MinWidth="140" HeaderStyle="{StaticResource TrendNameHeader}" ElementStyle="{StaticResource TrendName}" />
+                                <DataGridTextColumn Header="n" Binding="{Binding ValueCount}" Width="50" HeaderStyle="{StaticResource TrendHeader}" ElementStyle="{StaticResource TrendCell}" />
+                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Mean, Korean='평균', English='Mean'}" Binding="{Binding MeanText}" Width="85" HeaderStyle="{StaticResource TrendHeader}" ElementStyle="{StaticResource TrendCell}" />
+                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Minimum, Korean='최소', English='Min'}" Binding="{Binding MinimumText}" Width="85" HeaderStyle="{StaticResource TrendHeader}" ElementStyle="{StaticResource TrendCell}" />
+                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Maximum, Korean='최대', English='Max'}" Binding="{Binding MaximumText}" Width="85" HeaderStyle="{StaticResource TrendHeader}" ElementStyle="{StaticResource TrendCell}" />
+                                <DataGridTextColumn Header="σ" Binding="{Binding SigmaText}" Width="85" HeaderStyle="{StaticResource TrendHeader}" ElementStyle="{StaticResource TrendCell}" />
+                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Unit, Korean='단위', English='Unit'}" Binding="{Binding Unit}" Width="105" HeaderStyle="{StaticResource TrendHeader}" ElementStyle="{StaticResource TrendCell}" />
+                                <DataGridTextColumn Header="NG" Binding="{Binding FailCount}" Width="52" HeaderStyle="{StaticResource TrendHeader}" ElementStyle="{StaticResource TrendCell}" />
+                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Excluded, Korean='제외', English='Excluded'}" Binding="{Binding ExcludedCount}" Width="85" HeaderStyle="{StaticResource TrendHeader}" ElementStyle="{StaticResource TrendCell}" />
                             </DataGrid.Columns>
                         </DataGrid>
                         <workbench:ResultsTrendPlot Margin="0,8,0,0" Height="260" Points="{Binding ResultsWorkspace.TrendPoints}" OpenRecordCommand="{Binding OpenRecentRunRecordCommand}" AutomationProperties.AutomationId="ResultsStoredTrendPlot" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Results.StoredMeasurements, Korean='저장 측정값 추이', English='Saved measurement trend'}" />
-                        <TextBlock Margin="0,0,0,8" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Visibility="{Binding ResultsWorkspace.HasTrendPoints, Converter={StaticResource BooleanToVisibilityConverter}}" Text="{views:ThreeDText Key=ThreeD.Results.NoSavedLimits, Korean='허용 범위 표시 없음', English='No tolerance band'}" />
                         <DataGrid x:Name="StoredTrendTable" ItemsSource="{Binding ResultsWorkspace.TrendPoints}" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" BorderThickness="0" FontSize="12" AutomationProperties.AutomationId="ResultsStoredTrendTable">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Record, Korean='기록', English='Record'}" Binding="{Binding RecordedAt}" Width="150" ElementStyle="{StaticResource HistoryCell}" />
-                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.ValueCount, Korean='값 수', English='Values'}" Binding="{Binding ValueCount}" Width="55" ElementStyle="{StaticResource HistoryCell}" />
-                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Mean, Korean='평균', English='Mean'}" Binding="{Binding Value}" Width="*" MinWidth="85" ElementStyle="{StaticResource HistoryCell}" />
-                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Minimum, Korean='최소', English='Min'}" Binding="{Binding Value}" Width="*" MinWidth="85" ElementStyle="{StaticResource HistoryCell}" />
-                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Maximum, Korean='최대', English='Max'}" Binding="{Binding Value}" Width="*" MinWidth="85" ElementStyle="{StaticResource HistoryCell}" />
-                                <DataGridTextColumn Header="NG" Binding="{Binding FailCount}" Width="50" ElementStyle="{StaticResource HistoryCell}" />
+                                <DataGridTemplateColumn Header="{views:ThreeDText Key=ThreeD.Results.RecordedTime, Korean='기록 시각', English='Recorded at'}" Width="195" SortMemberPath="Snapshot.RecordedAt" HeaderStyle="{StaticResource TrendHeader}">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ui:Button HorizontalAlignment="Center" VerticalAlignment="Center" Padding="6,2" MinHeight="26" VerticalContentAlignment="Center"
+                                                       Content="{Binding RecordedAt}" FontSize="12" Icon="{ui:SymbolIcon FolderOpen24}"
+                                                       Command="{Binding DataContext.OpenRecentRunRecordCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                       CommandParameter="{Binding Record}"
+                                                       ToolTip="{views:ThreeDText Key=ThreeD.Results.OpenRecordAtTime, Korean='이 기록 열기', English='Open this record'}" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Source, Korean='입력', English='Input'}" Binding="{Binding Snapshot.SourceName}" Width="*" MinWidth="115" HeaderStyle="{StaticResource TrendNameHeader}" ElementStyle="{StaticResource TrendName}" />
+                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Value, Korean='값', English='Value'}" Binding="{Binding Value}" Width="115" HeaderStyle="{StaticResource TrendHeader}" ElementStyle="{StaticResource TrendCell}" />
+                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Unit, Korean='단위', English='Unit'}" Binding="{Binding Unit}" Width="105" HeaderStyle="{StaticResource TrendHeader}" ElementStyle="{StaticResource TrendCell}" />
+                                <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Decision, Korean='판정', English='Decision'}" Binding="{Binding DisplayVerdict}" Width="95" HeaderStyle="{StaticResource TrendHeader}" ElementStyle="{StaticResource TrendCell}" />
                             </DataGrid.Columns>
                         </DataGrid>
                     </StackPanel>
                     <StackPanel Margin="16,12" Visibility="{Binding ResultsWorkspace.IsFailuresSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <TextBlock Text="{views:ThreeDText Key=ThreeD.Results.StoredNgGuide, Korean='실행 당시 저장된 NG·오류입니다. 입력 파일 신원을 확인한 영상만 표시합니다.', English='Saved NG and errors from the run. Images require the recorded input identity.'}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
-                        <TextBlock Margin="0,12,0,0" Text="{views:ThreeDText Key=ThreeD.Results.NoSavedNg, Korean='이 기록에는 NG·오류 항목이 없습니다.', English='This record has no NG or error items.'}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}">
+                        <TextBlock Text="{views:ThreeDText Key=ThreeD.Results.StoredNgGuide, Korean='실행 당시 NG·오류 · 입력이 확인된 영상만 표시', English='Recorded failures and errors. Images require verified input identity.'}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
+                        <TextBlock Margin="0,12,0,0" Text="{views:ThreeDText Key=ThreeD.Results.NoSavedNg, Korean='NG·오류 없음', English='No failures or errors'}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}">
                             <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding ResultsWorkspace.HasOpenedRecord}" Value="True" /><Condition Binding="{Binding ResultsWorkspace.HasFailures}" Value="False" /></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible" /></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style>
                         </TextBlock>
                         <TextBlock Margin="0,8,0,0" Text="{Binding ResultsWorkspace.InputPreview.Error}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.WarningBrush}" />
@@ -228,7 +266,7 @@
                             <Border Style="{StaticResource SummaryCard}"><StackPanel><TextBlock FontSize="12" Text="{views:ThreeDText Key=ThreeD.Results.Unit, Korean='단위', English='Unit'}" Foreground="{DynamicResource ThreeD.MutedTextBrush}" /><TextBlock FontWeight="SemiBold" Text="{Binding ResultsWorkspace.OpenedRecord.Unit}" TextWrapping="Wrap" /></StackPanel></Border>
                             <Border Style="{StaticResource SummaryCard}"><StackPanel><TextBlock FontSize="12" Text="{views:ThreeDText Key=ThreeD.Results.StepCount, Korean='단계', English='Steps'}" Foreground="{DynamicResource ThreeD.MutedTextBrush}" /><TextBlock FontWeight="SemiBold" Text="{Binding ResultsWorkspace.OpenedRecord.StepCount}" /></StackPanel></Border>
                         </UniformGrid>
-                        <TextBlock Margin="0,14,0,6" Text="{views:ThreeDText Key=ThreeD.Results.ToolSummary, Korean='도구별 요약', English='Tool summary'}" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
+                        <TextBlock Margin="0,14,0,6" Text="{views:ThreeDText Key=ThreeD.Results.ToolSummary, Korean='Tool별 요약', English='Tool summary'}" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
                         <DataGrid x:Name="StoredReportTable" ItemsSource="{Binding ResultsWorkspace.OpenedRecord.Metrics}" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" BorderThickness="0" FontSize="12" AutomationProperties.AutomationId="ResultsStoredReportTable">
                             <DataGrid.Columns>
                                 <DataGridTextColumn Header="{views:ThreeDText Key=ThreeD.Results.Tool, Korean='도구', English='Tool'}" Binding="{Binding ToolName}" Width="150" ElementStyle="{StaticResource HistoryCell}" />

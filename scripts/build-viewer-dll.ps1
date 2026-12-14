@@ -25,7 +25,7 @@ $buildPropertiesPath = Join-Path $repoRoot 'Directory.Build.props'
 [xml]$buildProperties = Get-Content -LiteralPath $buildPropertiesPath -Raw
 $productVersion = [string]$buildProperties.Project.PropertyGroup.OpenVisionLabProductVersion
 $viewerHostApiVersion = [string]$buildProperties.Project.PropertyGroup.OpenVisionLabViewerHostApiVersion
-$publishArguments = @('publish', $projectPath, '-c', $Configuration, '-o', $outputPath)
+$publishArguments = @('publish', $projectPath, '-c', $Configuration, '-o', $outputPath, '-p:CopyDebugSymbolFilesFromPackages=false')
 if ($NoRestore) {
     $publishArguments += '--no-restore'
 }
@@ -58,6 +58,11 @@ $requiredFiles = @(
     'OpenVisionLab.ThreeD.Core.dll',
     'OpenVisionLab.ThreeD.Data.dll',
     'OpenVisionLab.ThreeD.Tools.dll',
+    'OpenVisionLab.Vision3D.dll',
+    'OpenVisionLab.Compute.dll',
+    'OpenVisionLab.Core.dll',
+    'OpenVisionLab.Vision2D.dll',
+    'OpenCvSharp.dll',
     'SharpGL.dll',
     'SharpGL.SceneGraph.dll',
     'SharpGL.WPF.dll',
@@ -76,14 +81,19 @@ if ($missingFiles.Count -gt 0) {
 
 $viewerAssembly = [System.Reflection.AssemblyName]::GetAssemblyName(
     (Join-Path $outputPath 'OpenVisionLab.ThreeD.Viewer.dll'))
-$gitCommit = (& git -C $repoRoot rev-parse HEAD 2>$null)
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($gitCommit)) {
-    $gitCommit = if ([string]::IsNullOrWhiteSpace($env:GITHUB_SHA)) { 'unknown' } else { $env:GITHUB_SHA }
+if (Test-Path -LiteralPath (Join-Path $repoRoot '.git')) {
+    $gitCommit = (& git -C $repoRoot rev-parse HEAD 2>$null)
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($gitCommit)) {
+        $gitCommit = if ([string]::IsNullOrWhiteSpace($env:GITHUB_SHA)) { 'unknown' } else { $env:GITHUB_SHA }
+    } else {
+        $gitCommit = $gitCommit.Trim()
+    }
+    $gitStatus = (& git -C $repoRoot status --porcelain 2>$null)
+    $gitWorkingTree = if ($LASTEXITCODE -ne 0) { 'unknown' } elseif ($gitStatus) { 'dirty' } else { 'clean' }
 } else {
-    $gitCommit = $gitCommit.Trim()
+    $gitCommit = 'unknown'
+    $gitWorkingTree = 'unknown'
 }
-$gitStatus = (& git -C $repoRoot status --porcelain 2>$null)
-$gitWorkingTree = if ($LASTEXITCODE -ne 0) { 'unknown' } elseif ($gitStatus) { 'dirty' } else { 'clean' }
 $dotNetSdkVersion = (& dotnet --version).Trim()
 $manifestPath = Join-Path $outputPath 'viewer-dll-manifest.json'
 $manifestFiles = @(

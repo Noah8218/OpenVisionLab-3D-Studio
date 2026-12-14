@@ -99,7 +99,7 @@ internal sealed class ToolWorkbenchOrderedRunExecutionOwner : IDisposable
         this.applyTeachingOutputs = applyTeachingOutputs;
 
         summary = localize(
-            "저장된 현재 레시피를 직접 실행하면 검사 기록이 생성됩니다.",
+            "저장한 레시피 실행 시 기록 생성",
             "Run the saved current recipe explicitly to create a Run Record.");
         runCommand = new RelayCommand(_ => StartCommandRun(), _ => CanRun());
         cancelCommand = new RelayCommand(
@@ -229,7 +229,7 @@ internal sealed class ToolWorkbenchOrderedRunExecutionOwner : IDisposable
 
             if (string.IsNullOrWhiteSpace(sourcePath))
             {
-                summary = localize("검사할 3D 입력을 먼저 여세요.", "Open a 3D input before running an inspection.");
+                summary = localize("검사할 3D 입력 없음", "No 3D input for inspection");
                 NotifyStateChanged();
                 return false;
             }
@@ -239,7 +239,7 @@ internal sealed class ToolWorkbenchOrderedRunExecutionOwner : IDisposable
             var identity = OrderedRunRecordIdentity.Create(fullRecipePath, fullSourcePath);
             if (getSavedRecipeSha256 is not null && !string.Equals(getSavedRecipeSha256(), identity.RecipeSha256, StringComparison.OrdinalIgnoreCase))
             {
-                summary = localize("실행 준비 중 저장된 레시피가 바뀌었습니다. 현재 결과를 유지합니다. 레시피를 다시 확인하세요.", "The saved recipe changed while preparing Run. The current results were retained. Review the recipe again.");
+                summary = localize("실행 준비 중 레시피 변경 · 현재 결과 유지 · 레시피 재확인 필요", "Recipe changed during setup. Results retained. Review the recipe.");
                 NotifyStateChanged();
                 appendLog("Run", summary);
                 return false;
@@ -263,14 +263,14 @@ internal sealed class ToolWorkbenchOrderedRunExecutionOwner : IDisposable
                 clearTeachingOutputs?.Invoke();
             }
             summary = localize(
-                $"저장된 현재 레시피의 {document.Steps.Count}개 단계를 순서대로 실행하고 있습니다.",
+                $"저장된 레시피 {document.Steps.Count}단계 순차 실행 중",
                 $"Running {document.Steps.Count} saved current-recipe step(s) in order.");
             NotifyStateChanged();
 
             try
             {
                 summary = localize(
-                    $"저장된 현재 레시피의 {document.Steps.Count}개 단계를 순서대로 실행하고 있습니다.",
+                    $"저장된 레시피 {document.Steps.Count}단계 순차 실행 중",
                     $"Running {document.Steps.Count} saved current-recipe step(s) in order.");
                 foreach (var step in getPipelineSteps())
                 {
@@ -295,6 +295,15 @@ internal sealed class ToolWorkbenchOrderedRunExecutionOwner : IDisposable
                 currentToken.ThrowIfCancellationRequested();
                 if (Volatile.Read(ref disposalState) != 0)
                 {
+                    return false;
+                }
+
+                if (identity.ConflictsWithExecutionSource(execution.SourceContentSha256))
+                {
+                    foreach (var step in getPipelineSteps()) step.State = "Not run";
+                    summary = localize("검사 중 입력 변경 · 입력 확인 후 재실행 필요", "Input changed during inspection. Check the input and run again.");
+                    appendLog("Error", summary);
+                    recordExecution?.Invoke(summary, ResultStatus.Error, false);
                     return false;
                 }
 
@@ -360,7 +369,7 @@ internal sealed class ToolWorkbenchOrderedRunExecutionOwner : IDisposable
                 var errorCount = execution.Steps.Count(step => step.Result.Status == ResultStatus.Error);
                 var warningCount = execution.Steps.Count(step => step.Result.Status == ResultStatus.Warning);
                 var notRunCount = execution.Steps.Count(step => step.Result.Status == ResultStatus.NotRun);
-                var executionMessage = localize($"모든 도구 실행 · OK {passCount} · NG {failCount} · 오류 {errorCount}", $"Run all tools · OK {passCount} · NG {failCount} · errors {errorCount}");
+                var executionMessage = localize($"모든 Tool 실행 · OK {passCount} · NG {failCount} · 오류 {errorCount}", $"Run all tools · OK {passCount} · NG {failCount} · errors {errorCount}");
                 if (completedCount > 0) executionMessage += localize($" · 전처리 완료 {completedCount}", $" · preprocessing completed {completedCount}");
                 if (warningCount > 0) executionMessage += localize($" · 경고 {warningCount}", $" · warnings {warningCount}");
                 if (notRunCount > 0) executionMessage += localize($" · 미실행 {notRunCount}", $" · not run {notRunCount}");

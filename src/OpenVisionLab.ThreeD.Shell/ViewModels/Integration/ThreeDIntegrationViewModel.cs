@@ -55,7 +55,7 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
     private string lastTcpTransferText = L("NoTcpTransfer", "TCP 전송 기록이 없습니다.", "No TCP transfer has run.");
     private string rejectionReason = string.Empty;
     private string statusText = L("Restore", "설정을 복원했습니다.", "Setup restored.");
-    private string selectedSummary = L("ChooseRefresh", "새로고침을 눌러 Machine Studio 검사 요청을 찾으세요.", "Choose Refresh to find Machine Studio handoffs.");
+    private string selectedSummary = L("ChooseRefresh", "Machine Studio 검사 요청 · 새로고침", "Refresh to list Machine Studio requests");
     private string currentRunRecordSummary = L("NoRunRecord", "선택한 검사 기록이 없습니다.", "No Run Record is selected.");
     private string selectedInputArtifactPath = string.Empty;
     private string selectedInputArtifactId = string.Empty;
@@ -435,7 +435,7 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
     {
         var path = runRecordPathProvider();
         CurrentRunRecordSummary = string.IsNullOrWhiteSpace(path)
-            ? L("NoRunRecordDetail", "선택한 검사 기록이 없습니다. 전송할 결과를 준비하려면 검사 기록을 열거나 검사를 완료하세요.", "No Run Record is selected. Open or complete a Run Record before publishing.")
+            ? L("NoRunRecordDetail", "검사 기록 미선택 · 전송하려면 기록 열기 또는 검사 완료 필요", "No Run Record selected. Open a record or complete an inspection before sending.")
             : string.Format(L("RunRecordFormat", "선택한 검사 기록: {0}", "Selected Run Record: {0}"), path);
     }
 
@@ -499,7 +499,7 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
         {
             var root = Path.GetFullPath(Require(
                 ExchangeRoot,
-                L("ChooseFolderFirst", "교환 폴더를 선택하세요.", "Choose an exchange folder.")));
+                L("ChooseFolderFirst", "교환 폴더 미선택", "No exchange folder selected")));
             var tcp = ResolveCurrentTcpSettings(root);
             Directory.CreateDirectory(root);
             settingsStore.Save(new ThreeDIntegrationSettings
@@ -581,7 +581,7 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
     {
         if (string.IsNullOrWhiteSpace(RejectionReason))
         {
-            StatusText = L("ReasonRequired", "이 검사 요청을 거절하기 전에 사유를 입력하세요.", "Enter a rejection reason before rejecting this handoff.");
+            StatusText = L("ReasonRequired", "거절 사유 필수", "Rejection reason required");
             return;
         }
         RunReviewAction(RejectionReason.Trim());
@@ -597,8 +597,8 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
             var status = transactionWorkflow.Review(root, selected, rejectionReason);
             RefreshHandoffs(selected.TransactionId);
             StatusText = status == IntegrationAcknowledgementStatus.Accepted
-                ? L("Accepted", "승인 응답을 저장했습니다. 상대에게 보내려면 선택 항목 전송을 누르세요.", "ACK recorded locally. Choose Push selected transaction to send it to the TCP peer.")
-                : L("Rejected", "거부 응답을 저장했습니다. 상대에게 보내려면 선택 항목 전송을 누르세요.", "Rejected ACK recorded in the local transaction. Choose Push selected transaction to return it to the TCP peer.");
+                ? L("Accepted", "승인 응답 저장 · 미전송 · 선택 항목 전송 필요", "ACK saved locally. Pending transfer.")
+                : L("Rejected", "거절 응답 저장 · 미전송 · 선택 항목 전송 필요", "Rejection saved locally. Pending transfer.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or IntegrationContractException)
         {
@@ -622,8 +622,8 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
             StatusText = string.Format(
                 L(
                     "PublishedFormat",
-                    "결과 준비됨: {0} | 검사 {1}. 상대에게 보내려면 선택 항목 전송을 누르세요.",
-                    "Result prepared: {0} | Run {1}. Choose Push selected transaction to return it to the TCP peer."),
+                    "결과 준비 완료 {0} · 검사 {1} · 미전송",
+                    "Result ready {0} · Run {1} · Not sent"),
                 published.Outcome,
                 published.RunId);
         }
@@ -690,18 +690,18 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
                     StringComparison.Ordinal)
                 ? L(
                     "InspectionFailed",
-                    "3D 검사 실행 오류가 기록되었습니다. Machine Studio에 오류 결과를 보내려면 선택 항목 전송을 누르세요.",
-                    "A 3D inspection execution error was recorded. Push the Failed/ExecutionError Result to Machine Studio from the selected transaction.")
+                    "3D 검사 오류 기록 · Machine Studio 전송 대기",
+                    "3D inspection error recorded. Machine Studio transfer pending.")
                 : published.RunId is null
                 ? L(
                     "InspectionCancelled",
-                    "3D 검사가 취소되었습니다. Machine Studio에 취소 결과를 보내려면 선택 항목 전송을 누르세요.",
-                    "3D inspection was cancelled. Push the selected transaction to return the cancelled Result to Machine Studio.")
+                    "3D 검사 취소 · Machine Studio 전송 대기",
+                    "3D inspection cancelled. Machine Studio transfer pending.")
                 : string.Format(
                     L(
                         "InspectionCompletedFormat",
-                        "3D 검사 완료: {0} | 검사 {1}. Machine Studio에 보내려면 선택 항목 전송을 누르세요.",
-                        "3D inspection completed: {0} | Run {1}. Choose Push selected transaction to return the result to Machine Studio."),
+                        "3D 검사 완료 {0} · 검사 {1} · Machine Studio 미전송",
+                        "3D inspection complete {0} · Run {1} · Not sent to Machine Studio"),
                     published.Outcome,
                     published.RunId);
         }
@@ -761,8 +761,8 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
                         endpoint);
                     StatusText = L(
                         "TcpStarted",
-                        "TCP 수신 중입니다. 받은 요청을 검토한 뒤 승인 또는 거절하세요.",
-                        "TCP listening. Review received requests, then accept or reject them.");
+                        "TCP 수신 중 · 요청 검토 후 승인 또는 거절",
+                        "TCP listening. Review each request before accepting or rejecting.");
                 }
             }
             finally
@@ -819,8 +819,8 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
         {
             StatusText = L(
                 "ChooseTransferTransaction",
-                "보낼 항목을 먼저 선택하세요.",
-                "Choose a transaction to push first.");
+                "전송할 항목 미선택",
+                "No transaction selected to send");
             return Task.CompletedTask;
         }
         return RunTcpTransferAsync(
@@ -840,8 +840,8 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
         {
             StatusText = L(
                 "ChooseTransferTransaction",
-                "받을 항목을 먼저 선택하세요.",
-                "Choose a transaction to pull first.");
+                "수신할 항목 미선택",
+                "No transaction selected to receive");
             return Task.CompletedTask;
         }
         return RunTcpTransferAsync(
@@ -979,16 +979,16 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
             TcpOperationState = ThreeDIntegrationTcpOperationState.TimedOut;
             StatusText = L(
                 "TcpTimedOut",
-                "TCP 작업 시간이 초과되었습니다. 주소와 상대 상태를 확인한 뒤 다시 시도하세요.",
-                "TCP action timed out. Check the endpoint and peer, then try again.");
+                "TCP 시간 초과 · 주소와 상대 상태 확인 후 재시도",
+                "TCP timeout. Check the address and peer before retrying.");
         }
         catch (TimeoutException)
         {
             TcpOperationState = ThreeDIntegrationTcpOperationState.TimedOut;
             StatusText = L(
                 "TcpTimedOut",
-                "TCP 작업 시간이 초과되었습니다. 주소와 상대 상태를 확인한 뒤 다시 시도하세요.",
-                "TCP action timed out. Check the endpoint and peer, then try again.");
+                "TCP 시간 초과 · 주소와 상대 상태 확인 후 재시도",
+                "TCP timeout. Check the address and peer before retrying.");
         }
         catch (Exception exception)
         {
@@ -997,8 +997,8 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
                 CultureInfo.CurrentCulture,
                 L(
                     "TcpFailedFormat",
-                    "TCP 작업 실패: {0} 주소와 설정을 확인한 뒤 다시 시도하세요.",
-                    "TCP action failed: {0} Check the endpoint and setup, then try again."),
+                    "TCP 작업 실패 · {0} · 주소와 설정 확인 후 재시도",
+                    "TCP error · {0} · Check address and settings before retrying."),
                 exception.Message);
         }
         finally
@@ -1144,22 +1144,22 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
             ExchangeRoot,
             L(
                 "ChooseAndSaveFolder",
-                "교환 폴더를 선택하고 저장하세요.",
-                "Choose and save an exchange folder.")));
+                "교환 폴더 선택 및 저장 필요",
+                "Select and save an exchange folder")));
         var settings = settingsStore.Load();
         if (!string.Equals(settings.ExchangeRoot, root, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(L(
                 "SaveCurrentFolder",
-                "연동 작업을 실행하기 전에 현재 교환 폴더를 저장하세요.",
-                "Save the current exchange folder before running an integration action."));
+                "교환 폴더 미저장 · 연동 전 저장 필요",
+                "Save the current exchange folder before connecting."));
         }
         if (!Directory.Exists(root))
         {
             throw new DirectoryNotFoundException(L(
                 "SavedFolderUnavailable",
-                "저장한 교환 폴더를 사용할 수 없습니다. 폴더를 다시 선택하거나 만든 뒤 설정을 저장하세요.",
-                "The saved exchange folder is unavailable. Choose or recreate it, then save setup again."));
+                "교환 폴더 사용 불가 · 폴더 재선택 또는 생성 후 저장",
+                "Exchange folder unavailable. Select or create a folder, then save."));
         }
         return root;
     }
@@ -1179,8 +1179,8 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
         {
             throw new InvalidOperationException(L(
                 "SaveCurrentTcpSetup",
-                "TCP 작업 전에 현재 수신 주소와 상대 주소를 설정 저장하세요.",
-                "Save the current listen and peer endpoints before running a TCP action."));
+                "TCP 수신 주소와 상대 주소 저장 필요",
+                "Save the TCP listen and peer addresses first."));
         }
         return current;
     }
@@ -1189,19 +1189,19 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
     {
         var listenAddressText = Require(
             TcpListenAddress,
-            L("TcpListenAddressRequired", "TCP 수신 주소를 입력하세요.", "Enter a TCP listen address."));
+            L("TcpListenAddressRequired", "TCP 수신 주소 필수", "TCP listen address required"));
         if (!IPAddress.TryParse(listenAddressText, out var listenAddress))
         {
             throw new ArgumentException(L(
                 "TcpListenAddressInvalid",
-                "TCP 수신 주소는 이 PC의 올바른 IP 주소여야 합니다.",
+                "이 PC의 IP 주소 입력",
                 "The TCP listen address must be a valid IP address on this PC."));
         }
         return new(
             exchangeRoot,
             listenAddress,
             ParsePort(TcpListenPortText, L("TcpListenPort", "수신 포트", "listen port")),
-            Require(TcpPeerHost, L("TcpPeerRequired", "TCP 상대 주소를 입력하세요.", "Enter a TCP peer host.")),
+            Require(TcpPeerHost, L("TcpPeerRequired", "TCP 상대 주소 필수", "TCP peer address required")),
             ParsePort(TcpPeerPortText, L("TcpPeerPort", "상대 포트", "peer port")));
     }
 
@@ -1218,8 +1218,8 @@ public sealed class ThreeDIntegrationViewModel : INotifyPropertyChanged, IAsyncD
             ThreeDIntegrationSharedKeyAcquireFailure.EnvironmentMissing => string.Format(
                 L(
                     "TcpKeyRequired",
-                    "세션 공유 키를 입력하거나 환경 변수 {0}에 Base64 키를 설정하세요.",
-                    "Enter a session shared key or set environment variable {0} to a Base64 key."),
+                    "세션 공유 키 필요 · 직접 입력 또는 환경 변수 {0}에 Base64로 설정",
+                    "Session key required. Enter the key or set {0} to its Base64 value."),
                 ThreeDIntegrationSharedKeySession.EnvironmentVariableName),
             ThreeDIntegrationSharedKeyAcquireFailure.Disposed => L(
                 "TcpDisposed",

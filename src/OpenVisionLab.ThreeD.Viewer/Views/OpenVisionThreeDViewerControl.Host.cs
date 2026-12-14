@@ -303,7 +303,8 @@ public sealed partial class OpenVisionThreeDViewerControl
             }
         }
         var cubeSize = headerHost is null ? 92 : compact ? 80 : 92;
-        OrientationCubePanel.Width = cubeSize;
+        // Keep the cube fixed. The projection and home buttons need their own localized width.
+        OrientationCubeViewport.Width = cubeSize;
         OrientationCubeViewport.Height = headerHost is null ? 80 : cubeSize;
         CubeProjectionToggle.Height = CubeHomeButton.Height = headerHost is null ? 22 : 20;
         if (headerHost is null)
@@ -318,7 +319,16 @@ public sealed partial class OpenVisionThreeDViewerControl
         UpdateViewportChromeLayout();
     }
 
-    private void OnViewportChromeSizeChanged(object sender, SizeChangedEventArgs e) => UpdateViewportChromeLayout();
+    private void OnViewportChromeSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateViewportChromeLayout();
+        if (sender != ViewportSurface || IsDisposed || !Viewport.IsVisible || pendingSourceAutoFitLayoutUpdated is not null
+            || e.NewSize.Width <= 0 || e.NewSize.Height <= 0
+            || e.NewSize.Width * e.PreviousSize.Height == e.PreviousSize.Width * e.NewSize.Height
+            || lastSourceAutoFit is not { } fitted || CaptureCameraState() != fitted) return;
+
+        RefitCurrentC3D();
+    }
 
     private void UpdateViewportChromeLayout()
     {
@@ -327,9 +337,11 @@ public sealed partial class OpenVisionThreeDViewerControl
         var cubeHeight = OrientationCubeViewport.Height + Math.Max(CubeProjectionButtons.ActualHeight, CubeProjectionToggle.Height) + 4;
         // 머리글 40px, 스크롤 정보 60px, 위아래 간격 32px를 확보한다.
         var plotRoom = ViewportSurface.ActualHeight - cubeHeight - 132;
-        ViewerHeightLegendRangeBar.IsCompactLayout = plotRoom < 90;
+        // A narrow split pane can fit the scale vertically while it still covers the fitted part.
+        ViewerHeightLegendRangeBar.IsCompactLayout = plotRoom < 90
+            || (ViewportSurface.ActualWidth < ViewerHeightLegendRangeBar.Width * 3 && ViewportSurface.ActualHeight < 440);
         ViewerHeightLegendRangeBar.PlotHeight = new GridLength(Math.Max(90, Math.Min(plotHeight, plotRoom)));
-        ViewerHeightLegend.Margin = new Thickness(0, 0, ViewportSurface.ActualHeight < cubeHeight + ViewerHeightLegend.ActualHeight + 20 ? OrientationCubePanel.Width + 20 : 12, 12);
+        ViewerHeightLegend.Margin = new Thickness(0, 0, ViewportSurface.ActualHeight < cubeHeight + ViewerHeightLegend.ActualHeight + 20 ? Math.Max(OrientationCubePanel.ActualWidth, OrientationCubeViewport.Width) + 20 : 12, 12);
     }
 
     private void ReleaseWorkspaceHeader()
@@ -389,6 +401,11 @@ public sealed partial class OpenVisionThreeDViewerControl
     public bool TryApplyCameraState(ViewerCameraState state)
     {
         VerifyHostDispatcherAccess(nameof(TryApplyCameraState));
+        if (!IsDisposed && state.IsValid)
+        {
+            CancelPendingSourceAutoFit();
+            lastSourceAutoFit = null;
+        }
         return hostOperations.TryApplyCameraState(state);
     }
 
@@ -699,6 +716,12 @@ public sealed partial class OpenVisionThreeDViewerControl
         hostOperations.UseTopView();
     }
 
+    public void UseIsoView()
+    {
+        VerifyHostDispatcherAccess(nameof(UseIsoView));
+        hostOperations.UseIsoView();
+    }
+
     public void UsePerspectiveView()
     {
         VerifyHostDispatcherAccess(nameof(UsePerspectiveView));
@@ -774,6 +797,7 @@ public sealed partial class OpenVisionThreeDViewerControl
             return;
         }
 
+        if (args.PropertyName == nameof(MainWindowViewModel.C3DHeightSlice)) OnHeightSliceChanged();
         var effects = ViewerViewModelPropertyChangePolicy.Classify(args.PropertyName);
         if ((effects & ViewerViewModelPropertyChangeEffects.UpdateDeviationLegendVisibility) != 0)
         {

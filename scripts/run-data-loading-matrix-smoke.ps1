@@ -9,7 +9,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
 
-$ArtifactPath = Join-Path $RepoRoot $ArtifactDir
+$ArtifactPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArtifactDir)
 New-Item -ItemType Directory -Force -Path $ArtifactPath | Out-Null
 
 $SummaryPath = Join-Path $ArtifactPath "matrix_smoke_summary_after.txt"

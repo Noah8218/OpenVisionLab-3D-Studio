@@ -45,8 +45,11 @@ internal readonly record struct C3DSourceLayout(
 
 internal static class C3DSourceTopology
 {
-    public static C3DSourceLayout ReadAndValidate(Stream stream)
+    public static C3DSourceLayout ReadAndValidate(Stream stream) => ReadAndValidate(stream, stackalloc byte[8]);
+
+    public static C3DSourceLayout ReadAndValidate(Stream stream, Span<byte> header)
     {
+        if (header.Length != 8) throw new ArgumentException("Expected an eight-byte C3D header.", nameof(header));
         ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanRead || !stream.CanSeek)
         {
@@ -62,7 +65,6 @@ internal static class C3DSourceTopology
                 C3DSourceTopologyReason.HeaderIncomplete);
         }
 
-        Span<byte> header = stackalloc byte[8];
         stream.Position = 0;
         stream.ReadExactly(header);
         var width = BinaryPrimitives.ReadInt32LittleEndian(header);

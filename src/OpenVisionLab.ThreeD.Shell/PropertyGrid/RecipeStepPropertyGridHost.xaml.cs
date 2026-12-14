@@ -13,6 +13,7 @@ namespace OpenVisionLab.ThreeD.Shell.PropertyGrid;
 
 public partial class RecipeStepPropertyGridHost : UserControl
 {
+    private Window? helpWindow;
     private DispatcherOperation? selectedObjectRefreshOperation;
     private DispatcherOperation? parameterPageLayoutOperation;
     private FrameworkElement[] pagedParameterFields = [];
@@ -292,6 +293,7 @@ public partial class RecipeStepPropertyGridHost : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs args)
     {
+        CloseParameterHelp();
         parameterPageLayoutOperation?.Abort();
         parameterPageLayoutOperation = null;
         selectedObjectRefreshOperation?.Abort();
@@ -303,6 +305,7 @@ public partial class RecipeStepPropertyGridHost : UserControl
 
     private void QueueSelectedObjectRefresh()
     {
+        if (ParameterHelpPopup is not null) CloseParameterHelp();
         selectedObjectRefreshOperation?.Abort();
         selectedObjectRefreshOperation = Dispatcher.BeginInvoke(
             DispatcherPriority.Background,
@@ -504,7 +507,7 @@ public partial class RecipeStepPropertyGridHost : UserControl
             }
             catch (Exception exception) when (exception is ArgumentException or FormatException or OverflowException)
             {
-                var reason = OpenVisionLanguageService.CurrentLanguage == OpenVisionLanguage.Korean ? "올바른 숫자를 입력하세요." : "Enter a valid numeric value.";
+                var reason = OpenVisionLanguageService.CurrentLanguage == OpenVisionLanguage.Korean ? "숫자만 허용" : "Numeric value required";
                 return new ValidationResult(false, $"{property.DisplayName}: {reason}");
             }
         }
@@ -512,6 +515,92 @@ public partial class RecipeStepPropertyGridHost : UserControl
 
     private void OnPropertyFilterTextChanged(object sender, TextChangedEventArgs args) =>
         InnerGrid.PropertyFilter = PropertyFilterBox.Text;
+
+    // Keep Tab on the editors. F1 opens the same help without committing an edit or moving focus.
+    private void OnParameterHelpClick(object sender, RoutedEventArgs args)
+    {
+        if (sender is Button button) ToggleParameterHelp(button);
+        args.Handled = true;
+    }
+
+    private void ToggleParameterHelp(Button button)
+    {
+        bool close = ParameterHelpPopup.IsOpen && ReferenceEquals(ParameterHelpPopup.PlacementTarget, button);
+        CloseParameterHelp();
+        if (close || !button.IsVisible || !button.IsEnabled || string.IsNullOrWhiteSpace(button.Tag as string)
+            || Window.GetWindow(this) is not { } window) return;
+
+        ParameterHelpPopup.PlacementTarget = button;
+        button.IsVisibleChanged += OnHelpTargetVisibilityChanged;
+        helpWindow = window;
+        window.PreviewMouseDown += OnHelpWindowMouseDown;
+        window.PreviewMouseWheel += OnHelpWindowMouseWheel;
+        window.PreviewKeyDown += OnHelpWindowKeyDown;
+        window.Deactivated += OnHelpWindowDeactivated;
+        ParameterHelpPopup.IsOpen = true;
+    }
+
+    private void OnHelpTargetVisibilityChanged(object sender, DependencyPropertyChangedEventArgs args)
+    {
+        if (args.NewValue is false) CloseParameterHelp();
+    }
+
+    private void OnHelpWindowMouseDown(object sender, MouseButtonEventArgs args)
+    {
+        if (ParameterHelpPopup.PlacementTarget?.IsMouseOver != true) CloseParameterHelp();
+    }
+
+    private void OnHelpWindowKeyDown(object sender, KeyEventArgs args)
+    {
+        if (!ParameterHelpPopup.IsOpen) return;
+        if (args.Key is Key.Escape or Key.F1) args.Handled = true;
+        CloseParameterHelp();
+    }
+
+    private void OnHelpWindowMouseWheel(object sender, MouseWheelEventArgs args) => CloseParameterHelp();
+    private void OnHelpWindowDeactivated(object? sender, EventArgs args) => CloseParameterHelp();
+
+    private void OnParameterHelpClosed(object? sender, EventArgs args)
+    {
+        if (!ParameterHelpPopup.IsOpen) DetachParameterHelp();
+    }
+
+    // Popup.Closed may be deferred until the next dispatcher turn. Detach before changing targets.
+    private void CloseParameterHelp()
+    {
+        DetachParameterHelp();
+        ParameterHelpPopup.IsOpen = false;
+    }
+
+    private void DetachParameterHelp()
+    {
+        if (ParameterHelpPopup.PlacementTarget is { } target)
+            target.IsVisibleChanged -= OnHelpTargetVisibilityChanged;
+        ParameterHelpPopup.PlacementTarget = null;
+        if (helpWindow is not { } window) return;
+        window.PreviewMouseDown -= OnHelpWindowMouseDown;
+        window.PreviewMouseWheel -= OnHelpWindowMouseWheel;
+        window.PreviewKeyDown -= OnHelpWindowKeyDown;
+        window.Deactivated -= OnHelpWindowDeactivated;
+        helpWindow = null;
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs args)
+    {
+        base.OnPreviewKeyDown(args);
+        if (args.Handled || args.Key != Key.F1 || Keyboard.Modifiers != ModifierKeys.None) return;
+        for (var current = args.OriginalSource as Visual; current is not null && current != this;
+             current = VisualTreeHelper.GetParent(current) as Visual)
+        {
+            if (current is not System.Windows.Controls.WpfPropertyGrid.PropertyContainer field) continue;
+            if (field.Template?.FindName("ParameterHelpButton", field) is Button { IsVisible: true } help)
+            {
+                if (!args.IsRepeat) ToggleParameterHelp(help);
+                args.Handled = true;
+            }
+            return;
+        }
+    }
 
     private void OnInnerGridPreviewKeyDown(object sender, KeyEventArgs args)
     {

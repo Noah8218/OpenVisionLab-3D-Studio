@@ -49,18 +49,67 @@
         </ControlTemplate>
         <ControlTemplate x:Key="CompactParameterFieldTemplate" TargetType="{x:Type wpg:PropertyContainer}">
             <StackPanel>
-                <TextBlock FontFamily="{StaticResource CompactParameterFont}" FontSize="12" LineHeight="17.4" LineStackingStrategy="BlockLineHeight" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Margin="0,0,0,4" TextWrapping="Wrap">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Text" Value="{Binding Entry.DisplayName, RelativeSource={RelativeSource TemplatedParent}}" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding Entry.Name, RelativeSource={RelativeSource TemplatedParent}}" Value="KernelSize"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Parameter.KernelSizeCaption, Korean='커널 크기', English='Kernel size'}" /></DataTrigger>
-                                <DataTrigger Binding="{Binding Entry.Name, RelativeSource={RelativeSource TemplatedParent}}" Value="MinimumThickness"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Parameter.MinimumThicknessCaption, Korean='두께 최소', English='Minimum thickness'}" /></DataTrigger>
-                                <DataTrigger Binding="{Binding Entry.Name, RelativeSource={RelativeSource TemplatedParent}}" Value="MaximumThickness"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Parameter.MaximumThicknessCaption, Korean='두께 최대', English='Maximum thickness'}" /></DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
+                <Grid HorizontalAlignment="Left">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ParameterCaption" VerticalAlignment="Center" FontFamily="{StaticResource CompactParameterFont}" FontSize="12" LineHeight="17.4" LineStackingStrategy="BlockLineHeight" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Margin="0,1,0,3" TextWrapping="Wrap">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Text" Value="{Binding Entry.DisplayName, RelativeSource={RelativeSource TemplatedParent}}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Entry.Name, RelativeSource={RelativeSource TemplatedParent}}" Value="KernelSize"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Parameter.KernelSizeCaption, Korean='커널 크기', English='Kernel size'}" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding Entry.Name, RelativeSource={RelativeSource TemplatedParent}}" Value="MinimumThickness"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Parameter.MinimumThicknessCaption, Korean='최소 두께', English='Minimum thickness'}" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding Entry.Name, RelativeSource={RelativeSource TemplatedParent}}" Value="MaximumThickness"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Parameter.MaximumThicknessCaption, Korean='최대 두께', English='Maximum thickness'}" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <Button x:Name="ParameterHelpButton" Grid.Column="1" Margin="2,0,0,0" Width="24" Height="24"
+                            MinWidth="0" MinHeight="0" Padding="0" IsTabStop="False" Focusable="False"
+                            Content="{Binding Text, ElementName=ParameterCaption}"
+                            Tag="{Binding Entry.Description, RelativeSource={RelativeSource TemplatedParent}}"
+                            Click="OnParameterHelpClick" AutomationProperties.AutomationId="ParameterHelp"
+                            AutomationProperties.AcceleratorKey="F1"
+                            AutomationProperties.ItemType="{shell:ThreeDText Key=ThreeD.PropertyGrid.Help, Korean='도움말', English='Help'}"
+                            AutomationProperties.HelpText="{Binding Tag, RelativeSource={RelativeSource Self}}">
+                        <AutomationProperties.Name>
+                            <MultiBinding StringFormat="{}{0} {1}">
+                                <Binding Path="Content" RelativeSource="{RelativeSource Self}" />
+                                <Binding Path="(AutomationProperties.ItemType)" RelativeSource="{RelativeSource Self}" />
+                            </MultiBinding>
+                        </AutomationProperties.Name>
+                        <Button.Style>
+                            <Style TargetType="Button">
+                                <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="Foreground" Value="{DynamicResource ThreeD.SecondaryTextBrush}" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="{TemplateBinding Background}" CornerRadius="3">
+                                                <ui:SymbolIcon Symbol="QuestionCircle24" FontSize="15" Foreground="{TemplateBinding Foreground}"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                                <Style.Triggers>
+                                    <Trigger Property="Tag" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                                    <Trigger Property="Tag" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource ThreeD.SelectedSurfaceBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource ThreeD.AccentBrush}" />
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource ThreeD.PressedSurfaceBrush}" />
+                                    </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5" /></Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </Grid>
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                     <wpgDesign:PropertyEditorContentPresenter x:Name="ParameterEditorPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" ContentStringFormat="{TemplateBinding ContentStringFormat}" VerticalAlignment="Top" Focusable="False" KeyboardNavigation.IsTabStop="False" />
@@ -78,7 +127,6 @@
                         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding Entry.Name, RelativeSource={RelativeSource TemplatedParent}}" Value="KernelSize"><Setter Property="Visibility" Value="Visible" /></DataTrigger><DataTrigger Binding="{Binding Entry.Name, RelativeSource={RelativeSource TemplatedParent}}" Value="MinimumValidSampleCount"><Setter Property="Visibility" Value="Visible" /></DataTrigger><DataTrigger Binding="{Binding Entry.Name, RelativeSource={RelativeSource TemplatedParent}}" Value="MinimumReferenceSampleCount"><Setter Property="Visibility" Value="Visible" /></DataTrigger><DataTrigger Binding="{Binding Entry.Name, RelativeSource={RelativeSource TemplatedParent}}" Value="MinimumMeasurementSampleCount"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                     </TextBlock>
                 </Grid>
-                <TextBlock Text="{Binding Entry.Description, RelativeSource={RelativeSource TemplatedParent}}" TextWrapping="Wrap" Margin="0,5,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" />
             </StackPanel>
         </ControlTemplate>
         <Style x:Key="CompactParameterContainerStyle" TargetType="{x:Type wpg:PropertyContainer}">
@@ -141,7 +189,7 @@
                 </Style></ListBox.ItemContainerStyle>
                 <ListBoxItem Content="3" /><ListBoxItem Content="5" /><ListBoxItem Content="7" />
             </ListBox>
-            <TextBlock Text="{shell:ThreeDText Key=ThreeD.Parameter.KernelChoiceRequired, Korean='3·5·7 중에서 선택하세요.', English='Choose 3, 5, or 7.'}"
+            <TextBlock Text="{shell:ThreeDText Key=ThreeD.Parameter.KernelChoiceRequired, Korean='허용값 3, 5, 7', English='Valid values 3, 5, 7'}"
                        Margin="0,4,0,0" FontSize="12" LineHeight="17.4" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap"
                        Foreground="{DynamicResource ThreeD.FailBrush}" AutomationProperties.LiveSetting="Polite">
                 <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers>
@@ -293,13 +341,13 @@
                      Style="{StaticResource RecipeStepPropertySearchStyle}"
                      VerticalContentAlignment="Center"
                      AutomationProperties.AutomationId="RecipeStepPropertySearch"
-                     AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.PropertyGrid.Search, Korean='설정값 검색', English='Search parameters'}"
+                     AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.PropertyGrid.Search, Korean='파라미터 검색', English='Search parameters'}"
                      TextChanged="OnPropertyFilterTextChanged" />
             <TextBlock Margin="10,0,32,0"
                        VerticalAlignment="Center"
                        Foreground="{StaticResource Ovl3D.Wpg.MutedTextBrush}"
                        IsHitTestVisible="False"
-                       Text="{shell:ThreeDText Key=ThreeD.PropertyGrid.Search, Korean='설정값 검색', English='Search parameters'}">
+                       Text="{shell:ThreeDText Key=ThreeD.PropertyGrid.Search, Korean='파라미터 검색', English='Search parameters'}">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Setter Property="Visibility" Value="Collapsed" />
@@ -322,12 +370,28 @@
         </Grid>
         <Grid x:Name="ParameterPageNavigation" Grid.Row="1" Margin="0,0,0,10" Visibility="Collapsed" AutomationProperties.AutomationId="ParameterPageNavigation">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-            <TextBlock VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="{shell:ThreeDText Key=ThreeD.Settings.ParameterRange, Korean='설정값', English='Parameters'}" />
-            <ComboBox x:Name="ParameterPageSelector" Grid.Column="1" MinHeight="30" Padding="7,3" SelectionChanged="OnParameterPageSelectionChanged" AutomationProperties.AutomationId="ParameterPageSelector" AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Settings.ParameterRangeSelect, Korean='표시할 설정값 범위', English='Parameter range to display'}" />
+            <TextBlock VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="{shell:ThreeDText Key=ThreeD.Settings.ParameterRange, Korean='파라미터', English='Parameters'}" />
+            <ComboBox x:Name="ParameterPageSelector" Grid.Column="1" MinHeight="30" Padding="7,3" SelectionChanged="OnParameterPageSelectionChanged" AutomationProperties.AutomationId="ParameterPageSelector" AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Settings.ParameterRangeSelect, Korean='표시할 파라미터 범위', English='Parameter range to display'}" />
             <Button Grid.Column="2" Margin="6,0,0,0" Padding="6,3" Click="OnShowInvalidParameterClick" Content="{shell:ThreeDText Key=ThreeD.Settings.ShowInvalidParameter, Korean='오류 위치', English='Show error'}" AutomationProperties.AutomationId="ShowInvalidParameter">
                 <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding HasValidationErrors, ElementName=PropertyGridRoot}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></Button.Style>
             </Button>
         </Grid>
+        <Popup x:Name="ParameterHelpPopup" Placement="Right" HorizontalOffset="4" StaysOpen="True"
+               Focusable="False" AllowsTransparency="True" Closed="OnParameterHelpClosed"
+               DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+            <Border Background="{DynamicResource ThreeD.PanelAlternateBrush}" BorderThickness="1"
+                    BorderBrush="{DynamicResource ThreeD.DividerBrush}" CornerRadius="5" Padding="12,9" MaxWidth="320">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,5">
+                        <TextBlock DockPanel.Dock="Right" Text="F1" Margin="10,0,0,0" FontSize="11" Foreground="{DynamicResource ThreeD.MutedTextBrush}" />
+                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ThreeD.TextBrush}"
+                                   Text="{Binding Content}" TextWrapping="Wrap" />
+                    </DockPanel>
+                    <TextBlock x:Name="ParameterHelpBody" FontSize="12" LineHeight="18" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource ThreeD.TextBrush}" Text="{Binding Tag}" />
+                </StackPanel>
+            </Border>
+        </Popup>
         <wpg:PropertyGrid x:Name="InnerGrid"
                           IsEnabled="{Binding CanEditValues, ElementName=PropertyGridRoot}"
                           Grid.Row="2"
@@ -335,7 +399,7 @@
                           BorderBrush="{DynamicResource ThreeD.DividerBrush}"
                           Foreground="{DynamicResource ThreeD.TextBrush}"
                           AutomationProperties.AutomationId="RecipeStepPropertyGrid"
-                          AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.PropertyGrid.SelectedStepParameters, Korean='선택한 도구 설정값', English='Selected step parameters'}"
+                          AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.PropertyGrid.SelectedStepParameters, Korean='선택한 Tool의 파라미터', English='Selected step parameters'}"
                           EditorColumnMinWidth="140"
                           PreviewKeyDown="OnInnerGridPreviewKeyDown"
                           LostKeyboardFocus="OnInnerGridLostKeyboardFocus"

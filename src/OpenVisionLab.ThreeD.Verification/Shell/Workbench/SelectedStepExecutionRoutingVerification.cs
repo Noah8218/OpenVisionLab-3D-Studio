@@ -1,7 +1,9 @@
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading;
 using OpenVisionLab.ThreeD.Core;
+using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
 
 namespace OpenVisionLab.ThreeD.Verification.Shell.Workbench;
@@ -415,6 +417,8 @@ internal static class SelectedStepExecutionRoutingVerification
         activityOwner.RunCommand.Execute(null);
         Check("Disposed execution owner cannot append Activity", activityRecords.Count == 10 && activityPublications == 6, "No late execution or display mutation.");
 
+        VerifyRapidRunAcrossSourceReplacement(reportPath, Check);
+
         owner.Dispose();
         Check(
             "disposed owner fails closed for all selected-step commands",
@@ -432,6 +436,104 @@ internal static class SelectedStepExecutionRoutingVerification
         File.WriteAllLines(fullReportPath, lines);
         summary = lines[^1];
         return passedAll;
+    }
+
+    private static void VerifyRapidRunAcrossSourceReplacement(string reportPath, Action<string, bool, string> check)
+    {
+        var root = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reportPath))!, "source-replacement");
+        Directory.CreateDirectory(root);
+        var before = SaveSource("input-A", [10, 11, 12, 13]);
+        var after = SaveSource("input-B", [20, 21, 22, 23]);
+        var step = CreateStep("source-replacement", outputEnabled: true);
+        var otherStep = CreateStep("other-tool", outputEnabled: true);
+        var selected = step;
+        var recipeStep = new ToolRecipeStep(step.Id, step.ToolId, step.ToolId, 1, [before.Id], step.OutputEntityId, []);
+        var document = new ToolRecipeDocument(ToolRecipeDocument.CurrentSchemaVersion, "Source replacement", before, [],
+            [recipeStep]);
+        var release = NewRelease();
+        var admissions = 0;
+        var publications = 0;
+        var completions = 0;
+        var cancellations = 0;
+        var completedSource = string.Empty;
+        using var owner = new ToolWorkbenchSelectedStepExecutionOwner(() => selected,
+            new Dictionary<string, ToolWorkbenchSelectedStepExecutionRoute>
+            {
+                [step.ToolId] = new(async () =>
+                {
+                    Interlocked.Increment(ref admissions);
+                    var startedSource = document.Source.ContentSha256!;
+                    var result = await release.Task;
+                    completedSource = startedSource;
+                    return result;
+                }, () => true, () => Interlocked.Increment(ref publications), () => true,
+                () => Interlocked.Increment(ref cancellations), () => false, () => { })
+            }, (_, _) => { },
+            current => document.CreateStepExecutionContext(current.Id),
+            captureOutput: () => new SelectedToolOutputEvidence("Source", completedSource, "", "Calculated"));
+        owner.RunCompleted += (_, _) => Interlocked.Increment(ref completions);
+
+        var oldContext = document.CreateStepExecutionContext(step.Id);
+        owner.RunCommand.Execute(null);
+        owner.RunCommand.Execute(null);
+        owner.RunCommand.Execute(null);
+        document = document with { Source = after };
+        owner.RunCommand.Execute(null);
+        var duplicateAdmissions = admissions - 1;
+        release.SetResult(true);
+        var lateFinished = WaitReleased();
+        check("Rapid Run and input replacement block duplicate admission and stale result adoption",
+            lateFinished && duplicateAdmissions == 0 && publications == 0 && completions == 0
+            && completedSource == before.ContentSha256 && before.ContentSha256 != after.ContentSha256
+            && oldContext != document.CreateStepExecutionContext(step.Id)
+            && !owner.TryGetCompletedResult(step, out _, out _),
+            $"attempts=4;admissions={admissions};duplicateAdmissions={duplicateAdmissions};stalePublications={publications};"
+                + $"staleCompletions={completions};beforeSha={before.ContentSha256};afterSha={after.ContentSha256}");
+
+        release = NewRelease();
+        owner.RunCommand.Execute(null);
+        owner.CancelCommand.Execute(null);
+        release.SetResult(true);
+        var cancelFinished = WaitReleased();
+        check("Canceled replacement run discards its late successful producer",
+            cancelFinished && cancellations == 1 && admissions == 2 && publications == 0 && completions == 0
+            && !owner.TryGetCompletedResult(step, out _, out _),
+            $"cancelCalls={cancellations};latePublications={publications};lateCompletions={completions}");
+
+        release = NewRelease();
+        owner.RunCommand.Execute(null);
+        release.SetResult(true);
+        check("One explicit retry adopts only the replacement source result",
+            WaitReleased() && admissions == 3 && publications == 1 && completions == 1 && cancellations == 1
+            && owner.TryGetCompletedResult(step, out var retained, out var current)
+            && current && retained.Value == after.ContentSha256,
+            $"totalAdmissions={admissions};replacementPublications={publications};replacementCompletions={completions};"
+                + $"resultSha={completedSource}");
+
+        document = document with { Steps = [recipeStep with { Parameters = [new("Threshold", "3")] }] };
+        selected = otherStep;
+        owner.RefreshSelectedStepState();
+        selected = step;
+        owner.RefreshSelectedStepState();
+        check("Editing a condition then leaving and returning does not execute or restore old output as current",
+            admissions == 3 && publications == 1 && completions == 1
+            && owner.TryGetCompletedResult(step, out var prior, out var priorIsCurrent)
+            && !priorIsCurrent && prior.Value == after.ContentSha256,
+            $"newAdmissions={admissions - 3};newPublications={publications - 1};newCompletions={completions - 1}");
+
+        bool WaitReleased() => SpinWait.SpinUntil(() => !owner.IsCommandRunning, TimeSpan.FromSeconds(2));
+
+        ToolRecipeSource SaveSource(string name, double[] values)
+        {
+            var fixture = C3DHeightFieldSnapshot.CreateForVerification("source.u06", 2, 2, values);
+            var path = Path.Combine(root, $"{name}.C3D");
+            fixture.SaveC3D(path);
+            using var bytes = File.OpenRead(path);
+            return new ToolRecipeSource(fixture.EntityId, name, "C3D", fixture.Unit, fixture.FrameId,
+                path, bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)), fixture.Width, fixture.Height);
+        }
+
+        static TaskCompletionSource<bool> NewRelease() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private static ToolWorkbenchPipelineStepItem CreateStep(

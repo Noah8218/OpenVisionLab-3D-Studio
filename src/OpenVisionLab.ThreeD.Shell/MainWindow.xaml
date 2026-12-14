@@ -12,6 +12,7 @@
         xmlns:workspace="clr-namespace:OpenVisionLab.ThreeD.Shell.Views.Workspace"
         xmlns:integration="clr-namespace:OpenVisionLab.ThreeD.Shell.Views.Integration"
         Title="OpenVisionLab 3D Studio"
+        Icon="/OpenVisionLab.ThreeD.Shell;component/Assets/OpenVisionLab3DStudio.ico"
         Width="1600"
         Height="900"
         MinWidth="1000"
@@ -64,9 +65,24 @@
 
         <shellViews:StudioHeaderView Grid.Row="0"
                                     RecipeManagerRequested="OpenRecipeManagerRequested"
+                                    MeasurementReviewRequested="OpenMeasurementReviewRequested"
+                                    ProfileReviewRequested="OpenProfileReviewRequested"
+                                    PackageReviewRequested="OpenPackageReviewRequested"
+                                    TrackingReviewRequested="OpenTrackingReviewRequested"
+                                    PadReviewRequested="OpenPadReviewRequested"
+                                    FilterComparisonRequested="OpenFilterComparisonRequested"
                                     LayoutResetRequested="ResetStudioLayoutRequested" />
 
         <Grid Grid.Row="1">
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsStartPageSelected}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -90,7 +106,7 @@
                                            ToolLibraryTitle="{Binding Localization.ToolLibrary}"
                                            ViewerTitle="{views:ThreeDText Key=ThreeD.Expert.ViewerPane, Korean='3D 검사 화면', English='3D inspection view'}"
                                            DataLayersTitle="{views:ThreeDText Key=ThreeD.Expert.DataLayersPane, Korean='데이터와 레이어', English='Data and layers'}"
-                                           ToolInspectorTitle="{views:ThreeDText Key=ThreeD.Expert.ToolInspectorPane, Korean='선택한 도구', English='Selected tool'}"
+                                           ToolInspectorTitle="{views:ThreeDText Key=ThreeD.Expert.ToolInspectorPane, Korean='선택한 Tool', English='Selected tool'}"
                                            EvidenceTitle="{views:ThreeDText Key=ThreeD.Expert.EvidencePane, Korean='검사 결과', English='Inspection evidence'}"
                                            OutputCompareTitle="{Binding Localization.OutputCompare}"
                                            DisplayedOutputsTitle="{Binding Localization.DisplayedOutputs}"
@@ -148,7 +164,7 @@
                                     <TextBlock Grid.Row="2" Grid.Column="1" HorizontalAlignment="Right" Text="{Binding ThicknessMaximumMeasured, StringFormat={}{0:0.##}}" />
                                     <TextBlock Grid.Row="3" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Metric.Range, Korean='범위', English='Range'}" />
                                     <TextBlock Grid.Row="3" Grid.Column="1" HorizontalAlignment="Right" Text="{Binding ThicknessRange, StringFormat={}{0:0.##}}" />
-                                    <TextBlock Grid.Row="4" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Metric.ValidSamples, Korean='유효 샘플', English='Valid samples'}" />
+                                    <TextBlock Grid.Row="4" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Metric.ValidSamples, Korean='사용 샘플', English='Valid samples'}" />
                                     <TextBlock Grid.Row="4" Grid.Column="1" HorizontalAlignment="Right" Text="{Binding ThicknessValidSampleCount, StringFormat={}{0:N0}}" />
                                 </Grid>
                             </StackPanel>
@@ -159,10 +175,10 @@
                                 <TextBlock Margin="0,4,0,0"
                                            FontWeight="SemiBold"
                                            TextWrapping="Wrap"
-                                           Text="{Binding ActualSourceSummary, Converter={StaticResource ViewerRuntimeTextConverter}, FallbackValue={views:ThreeDText Key=ThreeD.Expert.ActualNotLoaded, Korean='실제 데이터가 로드되지 않음', English='Actual: not loaded'}}" />
+                                           Text="{Binding ActualSourceSummary, Converter={StaticResource ViewerRuntimeTextConverter}, FallbackValue={views:ThreeDText Key=ThreeD.Expert.ActualNotLoaded, Korean='실제 데이터 로드 전', English='Actual: not loaded'}}" />
                                 <TextBlock Margin="0,3,0,0"
                                            TextWrapping="Wrap"
-                                           Text="{Binding NominalSourceSummary, Converter={StaticResource ViewerRuntimeTextConverter}, FallbackValue={views:ThreeDText Key=ThreeD.Expert.NominalNotLoaded, Korean='기준 데이터가 로드되지 않음', English='Nominal: not loaded'}}" />
+                                           Text="{Binding NominalSourceSummary, Converter={StaticResource ViewerRuntimeTextConverter}, FallbackValue={views:ThreeDText Key=ThreeD.Expert.NominalNotLoaded, Korean='기준 데이터 로드 전', English='Nominal: not loaded'}}" />
                                 <TextBlock Margin="0,3,0,0"
                                            Foreground="{DynamicResource ThreeD.MutedTextBrush}"
                                            TextWrapping="Wrap"
@@ -272,7 +288,7 @@
                                             Value="{Binding PointSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Margin="6,0,0,0">
-                                    <TextBlock Margin="0,0,0,4" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Expert.RenderDensity, Korean='렌더 밀도', English='Render Density'}" />
+                                    <TextBlock Margin="0,0,0,4" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Expert.RenderDensity, Korean='표시 밀도', English='Render Density'}" />
                                     <ComboBox ItemsSource="{Binding RenderDensityModes}"
                                               SelectedItem="{Binding SelectedRenderDensity, Mode=TwoWay}">
                                         <ComboBox.ItemTemplate>
@@ -378,7 +394,7 @@
                             <TextBlock FontSize="15"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource ThreeD.PrimaryTextBrush}"
-                                       Text="{views:ThreeDText Key=ThreeD.Expert.ToolInspector, Korean='도구 / 속성', English='Tool / Inspector'}" />
+                                       Text="{views:ThreeDText Key=ThreeD.Expert.ToolInspector, Korean='Tool / 속성', English='Tool / Inspector'}" />
 
                             <StackPanel Margin="0,12,0,0"
                                         Visibility="{Binding ViewerContent.HostState.NominalActualDisplay.InputsReady, RelativeSource={RelativeSource AncestorType=dock:OpenVisionDockWorkspaceView}, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}">
@@ -435,7 +451,7 @@
                                 </StackPanel>
                             </StackPanel>
 
-                            <TextBlock Margin="0,0,0,4" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Expert.ActiveTool, Korean='선택한 도구', English='Selected tool'}" />
+                            <TextBlock Margin="0,0,0,4" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Expert.ActiveTool, Korean='선택한 Tool', English='Selected tool'}" />
                             <StackPanel DataContext="{Binding ViewerContent.Editor, RelativeSource={RelativeSource AncestorType=dock:OpenVisionDockWorkspaceView}}">
                                 <StackPanel DataContext="{Binding ViewerContent.HostState, RelativeSource={RelativeSource AncestorType=dock:OpenVisionDockWorkspaceView}}">
                                     <Expander Header="{views:ThreeDText Key=ThreeD.Expert.TechnicalIdentity, Korean='기술 식별자', English='Technical identity'}"
@@ -516,7 +532,7 @@
                                                Text="{Binding ThicknessDetails, Converter={StaticResource ViewerRuntimeTextConverter}}" />
                                     <TextBlock Margin="0,12,0,4"
                                                FontWeight="SemiBold"
-                                               Text="{views:ThreeDText Key=ThreeD.Expert.PointPairDimensions, Korean='점 쌍 치수', English='Point Pair Dimensions'}" />
+                                               Text="{views:ThreeDText Key=ThreeD.Expert.PointPairDimensions, Korean='두 점 치수', English='Point Pair Dimensions'}" />
                                     <WrapPanel>
                                         <StackPanel Width="58" Margin="0,0,6,6">
                                             <TextBlock FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Field.ExpectedDistance, Korean='기준 거리', English='Exp D'}" />
@@ -545,7 +561,7 @@
                                     </WrapPanel>
                                     <WrapPanel>
                                         <Button Margin="0,0,6,0"
-                                                Content="{views:ThreeDText Key=ThreeD.Command.PreviewDimensions, Korean='치수 미리보기', English='Preview Dimensions'}"
+                                                Content="{views:ThreeDText Key=ThreeD.Command.PreviewDimensions, Korean='치수 Preview', English='Preview Dimensions'}"
                                                 Command="{Binding PreviewPointPairDimensionsCommand}" />
                                         <Button Content="{views:ThreeDText Key=ThreeD.Command.PublishResult, Korean='결과 적용', English='Publish Result'}"
                                                 Command="{Binding PublishResultCommand}" />
@@ -860,7 +876,7 @@
                             </StackPanel>
 
                             <StackPanel Margin="0,14,0,0">
-                                <TextBlock Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Expert.ViewerEvidence, Korean='뷰어 결과', English='Viewer Evidence'}" />
+                                <TextBlock Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Expert.ViewerEvidence, Korean='Viewer 결과', English='Viewer Evidence'}" />
                                 <TextBlock Margin="0,4,0,0"
                                            TextWrapping="Wrap"
                                            Text="{Binding ViewerContent.HostState.Selection.Summary, RelativeSource={RelativeSource AncestorType=dock:OpenVisionDockWorkspaceView}, Converter={StaticResource ViewerRuntimeTextConverter}}" />
@@ -928,7 +944,7 @@
                                                         Visibility="{Binding InputsReady, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}">
                                                 <TextBlock Foreground="{DynamicResource ThreeD.MutedTextBrush}"
                                                            TextWrapping="Wrap"
-                                                           Text="{Binding EvidenceSummary, Converter={StaticResource ViewerRuntimeTextConverter}, FallbackValue={views:ThreeDText Key=ThreeD.Expert.NoComparisonEvidence, Korean='비교할 기록이 없습니다.', English='No comparison evidence.'}, TargetNullValue={views:ThreeDText Key=ThreeD.Expert.NoComparisonEvidence, Korean='비교할 기록이 없습니다.', English='No comparison evidence.'}}" />
+                                                           Text="{Binding EvidenceSummary, Converter={StaticResource ViewerRuntimeTextConverter}, FallbackValue={views:ThreeDText Key=ThreeD.Expert.NoComparisonEvidence, Korean='비교할 기록 없음', English='No records to compare'}, TargetNullValue={views:ThreeDText Key=ThreeD.Expert.NoComparisonEvidence, Korean='비교할 기록 없음', English='No records to compare'}}" />
                                             </StackPanel>
                                             <StackPanel Margin="0,0,0,12"
                                                         DataContext="{Binding ViewerContent.HostState.ThicknessEvidence, RelativeSource={RelativeSource AncestorType=dock:OpenVisionDockWorkspaceView}}"
@@ -963,7 +979,7 @@
                                                     <TextBlock Grid.Row="2" Grid.Column="1" HorizontalAlignment="Right" Text="{Binding ThicknessMaximumMeasured, StringFormat={}{0:0.##}}" />
                                                     <TextBlock Grid.Row="3" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Metric.Range, Korean='범위', English='Range'}" />
                                                     <TextBlock Grid.Row="3" Grid.Column="1" HorizontalAlignment="Right" Text="{Binding ThicknessRange, StringFormat={}{0:0.##}}" />
-                                                    <TextBlock Grid.Row="4" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Metric.ValidSamples, Korean='유효 샘플', English='Valid samples'}" />
+                                                    <TextBlock Grid.Row="4" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Metric.ValidSamples, Korean='사용 샘플', English='Valid samples'}" />
                                                     <TextBlock Grid.Row="4" Grid.Column="1" HorizontalAlignment="Right" Text="{Binding ThicknessValidSampleCount, StringFormat={}{0:N0}}" />
                                                 </Grid>
                                             </StackPanel>
@@ -977,7 +993,7 @@
                                                        Text="{views:ThreeDText Key=ThreeD.Expert.PersistedEvidence, Korean='저장된 결과', English='Persisted Evidence'}" />
                                             <TextBlock Margin="0,4,0,0"
                                                        TextWrapping="Wrap"
-                                                       Text="{Binding RecipeComparisonHistory, Converter={StaticResource ViewerRuntimeTextConverter}}" />
+                                                       Text="{Binding InspectionEvidenceDisplay}" />
                                         </StackPanel>
                                     </ScrollViewer>
 
@@ -991,7 +1007,7 @@
                                     </ScrollViewer>
                                 </Grid>
                             </TabItem>
-                            <TabItem Header="{views:ThreeDText Key=ThreeD.Expert.RunnerReport, Korean='러너 보고서', English='Runner Report'}">
+                            <TabItem Header="{views:ThreeDText Key=ThreeD.Expert.RunnerReport, Korean='Runner 보고서', English='Runner Report'}">
                                 <ScrollViewer Margin="10"
                                               HorizontalScrollBarVisibility="Disabled"
                                               VerticalScrollBarVisibility="Auto">
@@ -1030,7 +1046,7 @@
                                             <Button MinWidth="90"
                                                     Margin="0,0,6,4"
                                                     Padding="6,3"
-                                                    Content="{views:ThreeDText Key=ThreeD.Expert.RunnerReport, Korean='러너 보고서', English='Runner Report'}"
+                                                    Content="{views:ThreeDText Key=ThreeD.Expert.RunnerReport, Korean='Runner 보고서', English='Runner Report'}"
                                                     Command="{Binding OpenRunnerReportCommand}" />
                                             <Button MinWidth="86"
                                                     Margin="0,0,6,4"
@@ -1040,7 +1056,7 @@
                                             <Button MinWidth="82"
                                                     Margin="0,0,6,4"
                                                     Padding="6,3"
-                                                    Content="{views:ThreeDText Key=ThreeD.Command.RunJson, Korean='실행 JSON', English='Run JSON'}"
+                                                    Content="{views:ThreeDText Key=ThreeD.Command.RunJson, Korean='검사 기록 열기', English='Open run record'}"
                                                     Command="{Binding OpenRunRecordCommand}" />
                                             <Button MinWidth="90"
                                                     Margin="0,0,6,4"
@@ -1059,7 +1075,7 @@
                                                    Grid.ColumnSpan="2"
                                                    Margin="0,2,0,0"
                                                    TextWrapping="Wrap"
-                                                   Text="{Binding RunSnapshotEvidence, Converter={StaticResource ViewerRuntimeTextConverter}}" />
+                                                   Text="{Binding InspectionEvidenceDisplay}" />
                                     </Grid>
                                 </ScrollViewer>
                             </TabItem>
@@ -1210,7 +1226,7 @@
                                             </Style.Triggers>
                                         </Style>
                                     </StackPanel.Style>
-                                    <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource ThreeD.PrimaryTextBrush}" Text="{views:ThreeDText Key=ThreeD.Expert.LinkedHeightMap, Korean='높이 맵', English='Height Map'}" />
+                                    <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource ThreeD.PrimaryTextBrush}" Text="{views:ThreeDText Key=ThreeD.Expert.LinkedHeightMap, Korean='Height Map', English='Height Map'}" />
                                     <Grid Margin="0,6,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="154" />
@@ -1253,7 +1269,7 @@
                                             </Style.Triggers>
                                         </Style>
                                     </StackPanel.Style>
-                                    <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource ThreeD.PrimaryTextBrush}" Text="{views:ThreeDText Key=ThreeD.Expert.LinkedPointCloudSample, Korean='포인트 점군 샘플', English='Point Cloud Sample'}" />
+                                    <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource ThreeD.PrimaryTextBrush}" Text="{views:ThreeDText Key=ThreeD.Expert.LinkedPointCloudSample, Korean='Point Cloud 샘플', English='Point Cloud Sample'}" />
                                     <StackPanel DataContext="{Binding ViewerContent.HostState.SourceSamples, RelativeSource={RelativeSource AncestorType=dock:OpenVisionDockWorkspaceView}}">
                                         <TextBlock Margin="0,4,0,0"
                                                    Foreground="{DynamicResource ThreeD.MutedTextBrush}"
@@ -1301,7 +1317,7 @@
                                             </Style.Triggers>
                                         </Style>
                                     </StackPanel.Style>
-                                    <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource ThreeD.PrimaryTextBrush}" Text="{views:ThreeDText Key=ThreeD.Expert.LinkedProfileSection, Korean='프로파일 / 단면', English='Profile / Section'}" />
+                                    <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource ThreeD.PrimaryTextBrush}" Text="{views:ThreeDText Key=ThreeD.Expert.LinkedProfileSection, Korean='Profile', English='Profile / Section'}" />
                                     <StackPanel DataContext="{Binding ViewerContent.HostState.SectionProfile, RelativeSource={RelativeSource AncestorType=dock:OpenVisionDockWorkspaceView}}">
                                         <TextBlock Margin="0,4,0,0"
                                                    Foreground="{DynamicResource ThreeD.MutedTextBrush}"
@@ -1385,148 +1401,164 @@
                                      Visibility="{Binding DataContext.IsCalibrationWorkspaceSelected, ElementName=ShellWindow, Converter={StaticResource BoolToVisibilityConverter}}" />
         <integration:ThreeDIntegrationExchangeView
             Visibility="{Binding DataContext.IsIntegrationExchangeSelected, ElementName=ShellWindow, Converter={StaticResource BoolToVisibilityConverter}}" />
-        <Border Panel.ZIndex="10"
+            </Grid>
+        </Grid>
+
+        <Border Grid.Row="1"
                 Background="{DynamicResource ThreeD.AppBackgroundBrush}"
-                Padding="44"
+                Padding="44,24"
                 Visibility="{Binding IsStartPageSelected, Converter={StaticResource BoolToVisibilityConverter}}"
                 AutomationProperties.AutomationId="RecipeStartPage">
-            <Grid MaxWidth="930"
-                  HorizontalAlignment="Stretch"
-                  VerticalAlignment="Center">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*" />
-                    <ColumnDefinition Width="80" />
-                    <ColumnDefinition Width="1.1*" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <StackPanel Grid.Column="0" VerticalAlignment="Top">
-                    <TextBlock FontSize="26"
-                               FontWeight="SemiBold"
+            <Border MaxWidth="1040" VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                    CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource ThreeD.DividerBrush}"
+                    Background="{DynamicResource ThreeD.PanelBrush}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Border CornerRadius="11,11,0,0" Background="{DynamicResource ThreeD.RailSelectedBrush}">
+                        <Grid Height="206">
+                            <!-- Static wireframe artwork. It never represents the loaded specimen. -->
+                            <Viewbox HorizontalAlignment="Right" Width="480" Margin="0,10,26,10" IsHitTestVisible="False">
+                                <Canvas Width="504" Height="196">
+                                    <Path Stroke="{DynamicResource ThreeD.AccentBrush}" Opacity="0.35"
+                                          StrokeThickness="1" Data="M0,124 l112,64 M32,109 l112,64 M64,94 l112,64 M89,91 l112,64 M114,82 l112,64 M131.5,58.5 l112,64 M149,35 l112,64 M169,21 l112,64 M198,20 l112,64 M232.5,30.5 l112,64 M267,41 l112,64 M296,44 l112,64 M325,36 l112,64 M357.5,21 l112,64 M390,6 l112,64"/>
+                                    <Path Stroke="{DynamicResource ThreeD.AccentBrush}" StrokeThickness="1.35"
+                                          StrokeLineJoin="Round" Opacity="0.77"
+                                          Data="M0,124 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M7,128 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M14,132 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M21,136 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M28,140 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M35,144 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M42,148 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M49,152 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M56,156 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M63,160 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M70,164 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M77,168 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M84,172 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M91,176 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M98,180 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M105,184 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30
+                                                M112,188 l64,-30 c18,-8 34,0 50,-12 l35,-47 c12,-16 31,-20 49,-15 l69,21 c21,7 36,5 58,-5 l65,-30"/>
+                                </Canvas>
+                            </Viewbox>
+                            <StackPanel Margin="36,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                <TextBlock FontSize="31" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI"
+                                           Foreground="{DynamicResource ThreeD.PrimaryTextBrush}" Text="OpenVisionLab 3D Studio"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,23,0,0">
+                                    <ui:Button Appearance="Primary" MinHeight="42" Padding="16,8" FontWeight="SemiBold"
+                                               Icon="{ui:SymbolIcon FolderOpen24}"
+                                               Content="{views:ThreeDText Key=ThreeD.R19.StartPageOpen, Korean='레시피 열기', English='Open recipe'}"
+                                               Command="{Binding Workbench.OpenTeachingRecipeCommand}"
+                                               AutomationProperties.AutomationId="StartOpenRecipe"/>
+                                    <ui:Button Margin="10,0,0,0" MinHeight="42" Padding="16,8"
+                                               Icon="{ui:SymbolIcon Add24}" Content="{Binding Localization.NewRecipe}"
+                                               Command="{Binding Workbench.NewTeachingRecipeCommand}"
+                                               AutomationProperties.AutomationId="StartNewRecipe"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <TextBlock Grid.Row="1" Margin="32,24,32,12" FontSize="16" FontWeight="SemiBold"
                                Foreground="{DynamicResource ThreeD.PrimaryTextBrush}"
-                               Text="{views:ThreeDText Key=ThreeD.R19.StartPageHeading, Korean='레시피 열기', English='Open a recipe'}" />
-                    <TextBlock Margin="0,8,0,25"
-                               MaxWidth="390"
-                               FontSize="13"
-                               Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
-                               TextWrapping="Wrap"
-                               Text="{views:ThreeDText Key=ThreeD.R19.StartPageDescription, Korean='작업할 레시피를 선택하세요.', English='Choose a recipe to work on.'}" />
-                    <StackPanel Orientation="Horizontal">
-                        <Button MinHeight="40"
-                                Padding="12,8"
-                                FontWeight="SemiBold"
-                                Background="{DynamicResource ThreeD.AccentBrush}"
-                                BorderBrush="{DynamicResource ThreeD.AccentBrush}"
-                                Foreground="{DynamicResource ThreeD.AppBackgroundBrush}"
-                                Content="{views:ThreeDText Key=ThreeD.R19.StartPageOpen, Korean='레시피 열기', English='Open recipe'}"
-                                Command="{Binding Workbench.OpenTeachingRecipeCommand}"
-                                AutomationProperties.AutomationId="StartOpenRecipe" />
-                        <Button Margin="9,0,0,0"
-                                MinHeight="40"
-                                Padding="12,8"
-                                Content="{Binding Localization.NewRecipe}"
-                                Command="{Binding Workbench.NewTeachingRecipeCommand}"
-                                AutomationProperties.AutomationId="StartNewRecipe" />
-                    </StackPanel>
-                </StackPanel>
-                <StackPanel Grid.Column="2"
-                            AutomationProperties.AutomationId="StartRecentRecipes">
-                    <StackPanel>
-                        <TextBlock Margin="0,0,0,13"
-                                   FontSize="15"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource ThreeD.PrimaryTextBrush}"
-                                   Text="{views:ThreeDText Key=ThreeD.R19.StartRecentModified, Korean='최근 수정한 레시피', English='Recently modified recipes'}" />
-                        <ScrollViewer MaxHeight="360"
-                                      VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled">
-                            <ItemsControl ItemsSource="{Binding Workbench.RecentRecipes}">
+                               Text="{views:ThreeDText Key=ThreeD.R19.StartRecentModified, Korean='최근 수정한 레시피', English='Recently modified recipes'}"/>
+                    <Grid Grid.Row="2" Margin="30,0,30,28" AutomationProperties.AutomationId="StartRecentRecipes">
+                        <ScrollViewer MaxHeight="320" VerticalAlignment="Top" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                            <ItemsControl ItemsSource="{Binding Workbench.RecentRecipes}" HorizontalContentAlignment="Stretch">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button Padding="10,15"
-                                                Background="Transparent"
-                                                BorderBrush="{DynamicResource ThreeD.DividerBrush}"
-                                                BorderThickness="0,0,0,1"
-                                                HorizontalContentAlignment="Stretch"
+                                        <Button Padding="16,9" MinHeight="54" HorizontalAlignment="Stretch"
                                                 Width="{Binding ViewportWidth, RelativeSource={RelativeSource AncestorType=ScrollViewer}}"
-                                                IsEnabled="{Binding IsAvailable}"
+                                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
+                                                IsEnabled="{Binding IsAvailable}" ToolTip="{Binding Path}" ToolTipService.ShowOnDisabled="True"
                                                 Command="{Binding DataContext.Workbench.OpenRecentTeachingRecipeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                CommandParameter="{Binding}"
+                                                CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name}"
                                                 AutomationProperties.AutomationId="StartRecentRecipeItem">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="RowSurface" Margin="0,2" Padding="{TemplateBinding Padding}"
+                                                            BorderThickness="1" CornerRadius="5" Background="{DynamicResource ThreeD.ControlBrush}"
+                                                            BorderBrush="{DynamicResource ThreeD.SoftDividerBrush}">
+                                                        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="RowSurface" Property="Background" Value="{DynamicResource ThreeD.HoverSurfaceBrush}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                                            <Setter TargetName="RowSurface" Property="BorderBrush" Value="{DynamicResource ThreeD.AccentBrush}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsPressed" Value="True">
+                                                            <Setter TargetName="RowSurface" Property="Background" Value="{DynamicResource ThreeD.PressedSurfaceBrush}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsEnabled" Value="False">
+                                                            <Setter TargetName="RowSurface" Property="Background" Value="{DynamicResource ThreeD.PanelBrush}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="22" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <ui:SymbolIcon Width="16"
-                                                               Height="16"
-                                                               VerticalAlignment="Center"
-                                                               Foreground="{DynamicResource ThreeD.AccentBrush}"
-                                                               Symbol="Document24" />
-                                                <StackPanel Grid.Column="1">
-                                                    <TextBlock FontSize="14"
-                                                               FontWeight="Medium"
-                                                               Foreground="{DynamicResource ThreeD.PrimaryTextBrush}"
-                                                               Text="{Binding Name}"
-                                                               TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Margin="0,3,0,0"
-                                                               FontSize="12"
-                                                               Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
-                                                               Text="{Binding Description}"
-                                                               TextTrimming="CharacterEllipsis" />
+                                                <ui:SymbolIcon Symbol="Document24" FontSize="19" Margin="0,0,12,0" VerticalAlignment="Center"
+                                                               AutomationProperties.AutomationId="StartRecentIcon"
+                                                               Foreground="{DynamicResource ThreeD.AccentBrush}"/>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" AutomationProperties.AutomationId="StartRecentText">
+                                                    <TextBlock FontSize="14" FontWeight="Medium" Foreground="{DynamicResource ThreeD.PrimaryTextBrush}"
+                                                               Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                                    <TextBlock Margin="0,3,0,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
+                                                               Text="{Binding Description}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Description}"
+                                                               Visibility="{Binding HasDescription, Converter={StaticResource BoolToVisibilityConverter}}"/>
                                                 </StackPanel>
-                                                <TextBlock Grid.Column="2"
-                                                           Margin="12,0,0,0"
-                                                           VerticalAlignment="Center"
-                                                           FontSize="12"
-                                                           Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
-                                                           Text="›" />
+                                                <TextBlock Grid.Column="2" Margin="18,0,0,0" VerticalAlignment="Center"
+                                                           FontSize="13" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Text" Value="{Binding ModifiedLocalText}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsAvailable}" Value="False">
+                                                                    <Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Start.MissingRecipe, Korean='파일 없음', English='File missing'}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <ui:SymbolIcon Grid.Column="3" Margin="18,0,0,0" Symbol="ChevronRight16" FontSize="15"
+                                                               VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
+                                                               AutomationProperties.AutomationId="StartRecentArrow"/>
                                             </Grid>
                                         </Button>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </ScrollViewer>
-                        <Border Padding="12"
-                                Background="{DynamicResource ThreeD.SurfaceBrush}"
-                                CornerRadius="4">
+                        <Border Padding="16,18" Background="{DynamicResource ThreeD.ControlBrush}" CornerRadius="5">
                             <Border.Style>
                                 <Style TargetType="Border">
-                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Setter Property="Visibility" Value="Collapsed"/>
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding Workbench.RecentRecipes.Count}" Value="0">
-                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Setter Property="Visibility" Value="Visible"/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </Border.Style>
-                            <TextBlock FontSize="12"
-                                       Foreground="{DynamicResource ThreeD.MutedTextBrush}"
-                                       TextWrapping="Wrap"
-                                       Text="{views:ThreeDText Key=ThreeD.R19.StartPageNoRecentRecipes, Korean='최근 레시피가 없습니다. 저장된 레시피를 열거나 새로 시작하세요.', English='No recent recipes. Open a saved recipe or start a new one.'}" />
+                            <TextBlock FontSize="14" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
+                                       Text="{views:ThreeDText Key=ThreeD.R19.StartPageNoRecentRecipes, Korean='최근 레시피 없음', English='No recent recipes'}"/>
                         </Border>
-                    </StackPanel>
-                </StackPanel>
-                <StackPanel Grid.Row="1"
-                            Grid.ColumnSpan="3"
-                            Margin="0,80,0,0">
-                    <TextBlock FontSize="12"
-                               Foreground="{DynamicResource ThreeD.MutedTextBrush}"
-                               TextWrapping="Wrap"
-                               Text="{views:ThreeDText Key=ThreeD.R19.StartPageTeachFlow, Korean='새 검사 방법 만들기', English='Teach a new inspection'}" />
-                    <TextBlock Margin="0,5,0,0"
-                               FontSize="12"
-                               Foreground="{DynamicResource ThreeD.MutedTextBrush}"
-                               TextWrapping="Wrap"
-                               Text="{views:ThreeDText Key=ThreeD.R19.StartPageInspectFlow, Korean='저장한 레시피로 검사', English='Inspect with a saved recipe'}" />
-                </StackPanel>
-            </Grid>
+                    </Grid>
+                </Grid>
+            </Border>
         </Border>
-            </Grid>
-        </Grid>
 
         <Border x:Name="StudioBottomStatus"
                 Grid.Row="2"
@@ -1539,38 +1571,38 @@
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Height" Value="24" />
-                    <Style.Triggers><DataTrigger Binding="{Binding IsCompact, ElementName=StudioNavigationRail}" Value="True"><Setter Property="Height" Value="22" /></DataTrigger></Style.Triggers>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsCompact, ElementName=StudioNavigationRail}" Value="True">
+                            <Setter Property="Height" Value="22"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsStartPageSelected}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </Style.Triggers>
                 </Style>
             </Border.Style>
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="3*" />
-                    <ColumnDefinition Width="1" />
-                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock Margin="0,0,10,0"
-                           VerticalAlignment="Center"
+                <TextBlock VerticalAlignment="Center"
                            FontSize="12"
                            Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
                            Text="{Binding StatusText, Converter={StaticResource ViewerRuntimeTextConverter}}"
                            TextTrimming="CharacterEllipsis"
                            ToolTip="{Binding StatusText, Converter={StaticResource ViewerRuntimeTextConverter}}"
                            AutomationProperties.LiveSetting="Polite" />
-                <Border Grid.Column="1"
-                        Margin="0,5"
-                        Background="{DynamicResource ThreeD.DividerBrush}" />
-                <TextBlock Grid.Column="2"
-                           Margin="10,0,0,0"
-                           VerticalAlignment="Center"
-                           FontSize="12"
-                           Foreground="{DynamicResource ThreeD.InfoBrush}"
-                           Text="{Binding Workbench.SourceContractSummary}"
-                           TextTrimming="CharacterEllipsis"
-                           ToolTip="{Binding Workbench.SourceContractSummary}"
-                           AutomationProperties.LiveSetting="Polite" />
-                <TextBlock Grid.Column="3" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
-                           Text="{Binding Workbench.LocalizedRecipeStateSummary}" AutomationProperties.AutomationId="StudioFooterRecipeState" />
+                <TextBlock Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
+                           Text="{Binding Workbench.RecipeValidationNotice}" AutomationProperties.AutomationId="StudioFooterRecipeState">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
             </Grid>
         </Border>
     </Grid>

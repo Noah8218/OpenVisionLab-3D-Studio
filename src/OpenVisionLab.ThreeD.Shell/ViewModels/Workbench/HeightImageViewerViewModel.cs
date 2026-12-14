@@ -25,6 +25,9 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
     private readonly ThreeDLocalization localization;
     private readonly SharedHeightCursorSession sharedCursor;
     private readonly bool ownsRoiWorkspace;
+    private readonly RelayCommand pinCellCommand;
+    private readonly RelayCommand unpinCommand;
+    private readonly RelayCommand profileAxisCommand;
     private readonly RelayCommand fitCommand;
     private readonly RelayCommand fitRoiCommand;
     private readonly RelayCommand actualPixelsCommand;
@@ -88,6 +91,10 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
         applyManualRangeCommand = new RelayCommand(
             _ => ApplyManualRange(),
             _ => CanApplyManualRange());
+        pinCellCommand = new RelayCommand(PinCell, parameter => TryGetPinCell(parameter, out _));
+        unpinCommand = new RelayCommand(_ => sharedCursor.SetPinnedProfile(null), _ => HasPinnedPoint);
+        profileAxisCommand = new RelayCommand(parameter => SelectProfileAxis((string)parameter!),
+            parameter => HasPinnedPoint && parameter is "X" or "Y");
         status = localization.HeightImageUnavailable;
         hoverSummary = localization.HeightImageCoordinateHint;
         paletteChoices = CreatePaletteChoices();
@@ -190,7 +197,11 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
                 return;
             }
 
-            if (ownsRoiWorkspace) sharedCursor.Clear();
+            if (ownsRoiWorkspace)
+            {
+                sharedCursor.Clear();
+                if (HasPinnedPoint && !sharedCursor.PinnedProfile!.Matches(value)) sharedCursor.SetPinnedProfile(null);
+            }
             RememberHeightDisplayRange();
             frame = value;
             if (value is null || heightDisplayOptions.Measurement?.MatchesSource(value.SourceContentSha256, value.Width, value.Height) != true)
@@ -201,6 +212,7 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
             OnPropertyChanged(nameof(HasImage));
             OnPropertyChanged(nameof(HeightLegendHistogram));
             OnPropertyChanged(nameof(ImageSummary));
+            RefreshPinnedProfile();
             RefreshSharedCursorPresentation();
             RaiseCommandState();
         }
@@ -251,7 +263,7 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
             // 범위 밖 비율은 정렬 없이 한 번 훑어 센다. 정렬은 새 프레임마다 수백 ms가 든다.
             var outside = C3DHeightImageFrame.GetOutsideDisplayPercentagesFromValues(current.DisplayValues.Span, activeRangeMinimum, activeRangeMaximum);
             return localization.Resolve("ThreeD.Legend.Information",
-                $"결측 {GetMissingPercentage():0.0}%\n표시 범위 미만 ↓{outside.Below:0.0}% · 초과 ↑{outside.Above:0.0}%",
+                $"값 없음 {GetMissingPercentage():0.0}%\n표시 범위 미만 ↓{outside.Below:0.0}% · 초과 ↑{outside.Above:0.0}%",
                 $"Missing {GetMissingPercentage():0.0}%\nBelow display range ↓{outside.Below:0.0}% · above ↑{outside.Above:0.0}%");
         }
     }
@@ -361,6 +373,8 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
         private set => SetField(ref hoverSummary, value);
     }
 
+    public PinnedHeightProfile? PinnedProfile => sharedCursor.PinnedProfile is { } profile && profile.Matches(Frame) ? profile : null;
+    public bool HasPinnedPoint => PinnedProfile is not null;
     public bool HasLinkedCursor => GetMatchingCursor() is not null;
     public SharedHeightCursorOrigin LinkedCursorOrigin => GetMatchingCursor()?.Origin ?? SharedHeightCursorOrigin.None;
     public int LinkedCursorRow => GetMatchingCursor()?.Row ?? -1;
@@ -491,8 +505,8 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
 
     public bool HasRangeError => !string.IsNullOrWhiteSpace(RangeError);
     public string DisplayRangeMode => heightDisplayOptions.ColorStyle == "tolerance"
-        ? localization.Resolve("ThreeD.Legend.Mode.tolerance", "허용 범위 색", "Tolerance colours") : localization.Resolve("ThreeD.Legend.Mode." + heightDisplayOptions.RangeMode,
-        heightDisplayOptions.RangeMode switch { "robust" => "자동·분포", "roi" => "영역 기준", "manual" => "수동", _ => "자동·전체" },
+        ? localization.Resolve("ThreeD.Legend.Mode.tolerance", "허용 범위 색상", "Tolerance colours") : localization.Resolve("ThreeD.Legend.Mode." + heightDisplayOptions.RangeMode,
+        heightDisplayOptions.RangeMode switch { "robust" => "자동·분포", "roi" => "ROI 기준", "manual" => "수동", _ => "자동·전체" },
         heightDisplayOptions.RangeMode switch { "robust" => "Auto · distribution", "roi" => "Region", "manual" => "Manual", _ => "Auto · full" });
     public string DisplayRangeSummary => Frame is null
         ? localization.HeightImageUnavailable
@@ -521,6 +535,9 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
         private set => SetField(ref displayRangeRevision, value);
     }
 
+    public ICommand PinCellCommand => pinCellCommand;
+    public ICommand UnpinCommand => unpinCommand;
+    public ICommand ProfileAxisCommand => profileAxisCommand;
     public ICommand FitCommand => fitCommand;
     public ICommand FitRoiCommand => fitRoiCommand;
     public ICommand ActualPixelsCommand => actualPixelsCommand;
@@ -746,6 +763,28 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
                 }
             }
         }
+    }
+
+    private bool TryGetPinCell(object? parameter, out C3DHeightImageCell cell)
+    {
+        cell = default;
+        if (IsDisposed || IsLoading || Frame is not { IsSignedDelta: false } current || HeightDisplayMapId != "source") return false;
+        return parameter is ValueTuple<int, int> location
+            && current.TryGetCell(location.Item1, location.Item2, out cell) && cell.IsValid;
+    }
+
+    private void PinCell(object? parameter)
+    {
+        if (TryGetPinCell(parameter, out var cell))
+            sharedCursor.SetPinnedProfile(new PinnedHeightProfile(Frame!, cell, PinnedProfile?.Axis ?? "X"));
+    }
+
+    private void SelectProfileAxis(string axis)
+    {
+        if (PinnedProfile is not { } profile) return;
+        if (profile.Axis == axis) OnPropertyChanged(nameof(PinnedProfile));
+        else if (TryGetPinCell((profile.Point.Column, profile.Point.Row), out var cell))
+            sharedCursor.SetPinnedProfile(new PinnedHeightProfile(Frame!, cell, axis));
     }
 
     public void UpdateHover(int pixelX, int pixelY)
@@ -1027,7 +1066,7 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
             case HeightLegendEditKind.InputLower:
             case HeightLegendEditKind.InputUpper:
                 if (heightLegendEditStart?.Source != current.SourceContentSha256)
-                { RangeError = localization.Resolve("ThreeD.Legend.InputChanged", "입력이 바뀌었습니다. 값을 다시 여세요.", "Input changed. Reopen the value editor."); return; }
+                { RangeError = localization.Resolve("ThreeD.Legend.InputChanged", "입력 변경 · 값 입력창 다시 열기", "Input changed. Reopen the value editor."); return; }
                 if (!TryParseRangeValue(request.Text, out var number)) { RangeError = localization.HeightImageRangeInvalid; return; }
                 if (request.Kind == HeightLegendEditKind.InputLower) minimum = number; else maximum = number;
                 if (minimum >= maximum) { RangeError = localization.HeightImageRangeInvalid; return; }
@@ -1228,12 +1267,21 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
 
     private void OnSharedCursorChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(SharedHeightCursorSession.Cursor)
-            or nameof(SharedHeightCursorSession.HasCursor)
-            or nameof(SharedHeightCursorSession.Revision))
+        if (args.PropertyName == nameof(SharedHeightCursorSession.PinnedProfile))
         {
+            RefreshPinnedProfile();
             RefreshSharedCursorPresentation();
         }
+        else if (args.PropertyName == nameof(SharedHeightCursorSession.Cursor) && !HasPinnedPoint)
+            RefreshSharedCursorPresentation();
+    }
+
+    private void RefreshPinnedProfile()
+    {
+        OnPropertyChanged(nameof(PinnedProfile));
+        OnPropertyChanged(nameof(HasPinnedPoint));
+        unpinCommand.RaiseCanExecuteChanged();
+        profileAxisCommand.RaiseCanExecuteChanged();
     }
 
     private void OnRoiWorkspaceChanged(object? sender, PropertyChangedEventArgs args)
@@ -1260,7 +1308,7 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
 
     private SharedHeightCursorSnapshot? GetMatchingCursor()
     {
-        var cursor = sharedCursor.Cursor;
+        var cursor = PinnedProfile?.Point ?? sharedCursor.Cursor;
         return Frame is { } currentFrame
                && cursor is { } value
                && string.Equals(

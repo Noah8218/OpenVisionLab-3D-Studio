@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using OpenVisionLab.ThreeD.Data;
 using Xunit;
@@ -7,6 +9,138 @@ namespace OpenVisionLab.ThreeD.Data.Tests;
 
 public sealed class C3DDerivedRoundTripTests
 {
+    [Theory]
+    [InlineData(127, 129)] // one sample short of a block
+    [InlineData(128, 128)]
+    [InlineData(129, 128)]
+    [InlineData(257, 257)]
+    public void ViewerBlocksPreserveWireIdentityAndInspectionCells(int width, int height)
+    {
+        var path = GetPath("blocks.C3D");
+        var token = TestContext.Current.CancellationToken;
+        var bytes = MakeGrid(width, height);
+        try
+        {
+            File.WriteAllBytes(path, bytes);
+            var expected = Convert.ToHexString(SHA256.HashData(bytes));
+            var grid = C3DHeightGrid.Load(path, 55000, token, null);
+            var inspection = C3DHeightFieldSnapshot.LoadIdentified(path, "test", "raw-height", "grid", token);
+            Assert.Equal(expected, grid.ContentSha256);
+            Assert.Equal(expected, inspection.ContentSha256);
+            Assert.Equal(bytes.LongLength, grid.SourceByteLength);
+            Assert.Equal(inspection.ValidCount, grid.ValidSampleCount);
+            AssertDoubleBits(inspection.Values.Span, grid.ReadHeightMapValues());
+            foreach (var p in grid.Points)
+            {
+                var offset = 8 + (p.Row * width + p.Column) * sizeof(float);
+                Assert.Equal(BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(offset)), BitConverter.SingleToInt32Bits(p.RawValue));
+            }
+            AssertDoubleBits(inspection.Values.Span, grid.WithMaxRenderedPoints(7).ReadHeightMapValues());
+        }
+        finally { TryDelete(path); }
+    }
+
+    [Fact]
+    public void ConcurrentViewersShareOneLiveMapWithoutAliasingWritableCopies()
+    {
+        var grid = LoadDisplayGrid();
+        var maps = new ReadOnlyMemory<double>[8];
+        Parallel.For(0, maps.Length, new ParallelOptions { CancellationToken = TestContext.Current.CancellationToken },
+            i => maps[i] = grid.GetSharedHeightMapValues());
+
+        var first = BackingArray(maps[0]);
+        Assert.All(maps, map => Assert.Same(first, BackingArray(map)));
+        var writable = grid.ReadHeightMapValues();
+        Assert.NotSame(first, writable);
+        AssertDoubleBits(writable, first);
+        GC.Collect();
+        Assert.Same(first, BackingArray(grid.GetSharedHeightMapValues()));
+    }
+
+    [Fact]
+    public void InactiveGridReleasesExpandedMapAndRebuildsExactBitsWithoutReopeningSource()
+    {
+        var grid = LoadDisplayGrid();
+        var expected = grid.ReadHeightMapValues();
+        var released = ObserveExpandedMap(grid);
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+        Assert.False(released.TryGetTarget(out _));
+
+        var restored = grid.GetSharedHeightMapValues();
+        Assert.True(MemoryMarshal.AsBytes(expected.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(restored.Span)));
+        Assert.Same(BackingArray(restored), BackingArray(grid.GetSharedHeightMapValues()));
+    }
+
+    // Keep temporary strong references out of the frame that tests reclamation.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<double[]> ObserveExpandedMap(C3DHeightGrid grid) =>
+        new(BackingArray(grid.GetSharedHeightMapValues()));
+
+    private static double[] BackingArray(ReadOnlyMemory<double> values)
+    {
+        Assert.True(MemoryMarshal.TryGetArray(values, out var segment));
+        return segment.Array!;
+    }
+
+    private static C3DHeightGrid LoadDisplayGrid()
+    {
+        var path = GetPath("display.C3D");
+        try
+        {
+            File.WriteAllBytes(path, MakeGrid(257, 257));
+            return C3DHeightGrid.Load(path, 100, TestContext.Current.CancellationToken, null);
+        }
+        finally { TryDelete(path); }
+    }
+
+    [Fact]
+    public void CancelDuringBlockReadThenRetryAndRejectTruncatedPayload()
+    {
+        var path = GetPath("cancel.C3D");
+        var bytes = MakeGrid(257, 257);
+        using var stop = new CancellationTokenSource();
+        var progress = new InlineProgress(stop);
+        try
+        {
+            File.WriteAllBytes(path, bytes);
+            Assert.Throws<OperationCanceledException>(() => C3DHeightGrid.Load(path, 100, stop.Token, progress));
+            Assert.InRange(progress.Last, 6.0, 64.0);
+            var grid = C3DHeightGrid.Load(path, 100, TestContext.Current.CancellationToken, null);
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)), grid.ContentSha256);
+            File.WriteAllBytes(path, bytes[..^1]);
+            var error = Assert.Throws<C3DSourceTopologyException>(() => C3DHeightGrid.Load(path));
+            Assert.Equal(C3DSourceTopologyReason.PayloadLengthMismatch, error.Reason);
+        }
+        finally { TryDelete(path); }
+    }
+
+    private sealed class InlineProgress(CancellationTokenSource stop) : IProgress<double>
+    {
+        public double Last { get; private set; }
+        public void Report(double value)
+        {
+            Last = value;
+            if (value > 5) stop.Cancel();
+        }
+    }
+
+    private static byte[] MakeGrid(int width, int height)
+    {
+        var bytes = new byte[8 + width * height * sizeof(float)];
+        BinaryPrimitives.WriteInt32LittleEndian(bytes, width);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(4), height);
+        for (var i = 0; i < width * height; i++)
+        {
+            int bits = (i % 16384) switch
+            {
+                0 => 0x7fc01234, 1 => int.MinValue, 2 => 0, 3 => 0x7f800000, 16383 => unchecked((int)0xff800000),
+                _ => BitConverter.SingleToInt32Bits(i % 101 - 50.25f)
+            };
+            BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8 + i * sizeof(float)), bits);
+        }
+        return bytes;
+    }
+
     [Fact]
     public void LegacyFloatEncodingCollisionIsReproducible()
     {

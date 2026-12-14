@@ -9,6 +9,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
+using OpenVisionLab.ThreeD.Shell.Behaviors;
 using OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
 using OpenVisionLab.ThreeD.Viewer.Rendering;
 using OpenVisionLab.ThreeD.Viewer.Hosting;
@@ -23,6 +24,10 @@ public partial class HeightImageViewerView : UserControl
             typeof(bool),
             typeof(HeightImageViewerView),
             new PropertyMetadata(false, OnUseEmbeddedChromeChanged));
+
+    public static readonly DependencyProperty PinLocationProperty = DependencyProperty.Register(nameof(PinLocation), typeof(object), typeof(HeightImageViewerView));
+    public ICommand? PinCellCommand => HeightImageViewerKeyboardBehavior.GetPinCellCommand(this);
+    public object? PinLocation { get => GetValue(PinLocationProperty); private set => SetValue(PinLocationProperty, value); }
 
     public static readonly DependencyProperty ProfileStateProperty = DependencyProperty.Register(nameof(ProfileState), typeof(ViewerHostProfileState), typeof(HeightImageViewerView), new PropertyMetadata(ViewerHostProfileState.Empty, OnProfileStateChanged));
     public static readonly DependencyProperty ProfilePickCommandProperty = DependencyProperty.Register(nameof(ProfilePickCommand), typeof(ICommand), typeof(HeightImageViewerView));
@@ -75,6 +80,7 @@ public partial class HeightImageViewerView : UserControl
     {
         var view = (HeightImageViewerView)target;
         view.HeightImageDisplaySettings.SetCurrentValue(Expander.IsExpandedProperty, !(bool)args.NewValue);
+        HeightImageViewerKeyboardBehavior.SetPinTarget(view, (bool)args.NewValue ? view.GetPinLocation : null);
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs args)
@@ -174,8 +180,13 @@ public partial class HeightImageViewerView : UserControl
     {
         if (args.PropertyName == nameof(HeightImageViewerViewModel.Frame))
         {
+            PinLocation = (-1, -1);
             ReleasePointerGestures();
             QueueFitImage(DispatcherPriority.Loaded);
+        }
+        else if (args.PropertyName == nameof(HeightImageViewerViewModel.PinnedProfile))
+        {
+            DrawPinnedProfile();
         }
         else if (args.PropertyName == nameof(HeightImageViewerViewModel.DisplayFrame))
         {
@@ -267,6 +278,7 @@ public partial class HeightImageViewerView : UserControl
 
     private void RefreshFrame()
     {
+        DrawPinnedProfile();
         if (viewModel?.DisplayFrame is not { } displayFrame)
         {
             HeightImage.Source = null;
@@ -439,8 +451,27 @@ public partial class HeightImageViewerView : UserControl
         args.Handled = true;
     }
 
+    private (int Column, int Row) GetPinLocation()
+    {
+        var point = Mouse.GetPosition(HeightImage);
+        return HeightImage.IsMouseOver && point.X >= 0 && point.X < HeightImage.ActualWidth
+            && point.Y >= 0 && point.Y < HeightImage.ActualHeight && TryGetNativeCell(point, out var row, out var column)
+            ? (column, row) : (-1, -1);
+    }
+
+    private void OnHeightContextMenuOpening(object sender, ContextMenuEventArgs args) => PinLocation = GetPinLocation();
+
     private void ImageScrollViewer_PreviewMouseDown(object sender, MouseButtonEventArgs args)
     {
+        if (UseEmbeddedChrome && args.ChangedButton == MouseButton.Left && Keyboard.Modifiers == ModifierKeys.Shift
+            && HeightImage.IsMouseOver && viewModel?.RoiWorkspace.IsCaptureActive == false && !ProfileState.IsPicking)
+        {
+            var location = GetPinLocation();
+            Focus();
+            if (PinCellCommand?.CanExecute(location) == true) PinCellCommand.Execute(location);
+            args.Handled = true;
+            return;
+        }
         if (args.ChangedButton != MouseButton.Middle && !(args.ChangedButton == MouseButton.Left && Presentation?.IsMoveMode == true && viewModel?.RoiWorkspace.IsCaptureActive == false))
         {
             return;
@@ -1003,6 +1034,51 @@ public partial class HeightImageViewerView : UserControl
         }
     }
 
+    private void HeightPinChart_SizeChanged(object sender, SizeChangedEventArgs args) => DrawPinnedProfile();
+
+    private void DrawPinnedProfile()
+    {
+        if (HeightPinChart is null || viewModel?.PinnedProfile is not { } profile) return;
+        var width = HeightPinChart.ActualWidth - 8;
+        var height = HeightPinChart.ActualHeight - 8;
+        if (width <= 0 || height <= 0) return;
+        var values = profile.Values;
+        var span = profile.Maximum - profile.Minimum;
+        var trace = new StreamGeometry();
+        using (var path = trace.Open())
+        {
+            var connected = false;
+            for (var index = 0; index < values.Count; index++)
+            {
+                if (!double.IsFinite(values[index]))
+                {
+                    connected = false;
+                    continue;
+                }
+                var point = Position(index);
+                if (!connected)
+                {
+                    path.BeginFigure(point, false, false);
+                    if (index == values.Count - 1 || !double.IsFinite(values[index + 1]))
+                        path.LineTo(new Point(point.X + 1, point.Y), true, false);
+                }
+                else path.LineTo(point, true, false);
+                connected = true;
+            }
+        }
+        trace.Freeze();
+        HeightPinTrace.Data = trace;
+        var anchor = Position(profile.IsX ? profile.Point.Column : profile.Point.Row);
+        HeightPinGuide.X1 = HeightPinGuide.X2 = anchor.X;
+        HeightPinGuide.Y2 = HeightPinChart.ActualHeight;
+        Canvas.SetLeft(HeightPinDot, anchor.X - HeightPinDot.Width / 2);
+        Canvas.SetTop(HeightPinDot, anchor.Y - HeightPinDot.Height / 2);
+
+        Point Position(int index) => new(
+            4 + (values.Count == 1 ? width / 2 : width * index / (values.Count - 1)),
+            4 + (span == 0 ? height / 2 : height * (profile.Maximum - values[index]) / span));
+    }
+
     private void UpdateLinkedCursorOverlay()
     {
         if (viewModel?.Frame is not { } frame
@@ -1024,7 +1100,7 @@ public partial class HeightImageViewerView : UserControl
         LinkedCursorOverlay.Height = HeightImage.Height;
         var x = (viewModel.LinkedCursorColumn + 0.5) / frame.Width * HeightImage.Width;
         var y = (viewModel.LinkedCursorRow + 0.5) / frame.Height * HeightImage.Height;
-        var isOwnCursor = viewModel.LinkedCursorOrigin == SharedHeightCursorOrigin.HeightImage && HeightImage.IsMouseOver;
+        var isOwnCursor = !viewModel.HasPinnedPoint && viewModel.LinkedCursorOrigin == SharedHeightCursorOrigin.HeightImage && HeightImage.IsMouseOver;
         LinkedCursorMarker.Visibility = isOwnCursor ? Visibility.Visible : Visibility.Collapsed;
         LinkedCursorPeerMarker.Visibility = isOwnCursor ? Visibility.Collapsed : Visibility.Visible;
         Canvas.SetLeft(LinkedCursorMarker, x - LinkedCursorMarker.Width / 2.0);

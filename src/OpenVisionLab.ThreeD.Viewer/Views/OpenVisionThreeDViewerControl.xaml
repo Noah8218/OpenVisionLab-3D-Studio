@@ -445,7 +445,7 @@
                           Content="{localization:ViewerText Key=ThreeD.Viewer.GeneratedUnitCube, Korean='생성된 단위 큐브', English='Generated Unit Cube'}"
                           IsChecked="{Binding CubeVisible, Mode=TwoWay}" />
                 <CheckBox Margin="0,8,0,0"
-                          Content="{localization:ViewerText Key=ThreeD.Viewer.GeneratedPointCloud, Korean='생성된 포인트 점군', English='Generated Point Cloud'}"
+                          Content="{localization:ViewerText Key=ThreeD.Viewer.GeneratedPointCloud, Korean='생성한 Point Cloud', English='Generated Point Cloud'}"
                           IsChecked="{Binding PointCloudVisible, Mode=TwoWay}" />
                 <CheckBox Margin="0,8,0,0"
                           Content="{localization:ViewerText Key=ThreeD.Viewer.ThicknessCouponV1, Korean='두께 쿠폰 v1', English='Thickness Coupon v1'}"
@@ -454,7 +454,7 @@
                           Content="{Binding ImportedMeshLayerLabel, Converter={StaticResource ViewerRuntimeTextConverter}}"
                           IsChecked="{Binding GlbSampleVisible, Mode=TwoWay}" />
                 <CheckBox Margin="0,8,0,0"
-                          Content="{localization:ViewerText Key=ThreeD.Viewer.PublicLazLasPointCloud, Korean='공개 LAZ/LAS 포인트 점군', English='Public LAZ/LAS Point Cloud'}"
+                          Content="{localization:ViewerText Key=ThreeD.Viewer.PublicLazLasPointCloud, Korean='공개 LAZ/LAS Point Cloud', English='Public LAZ/LAS Point Cloud'}"
                           IsChecked="{Binding LazSampleVisible, Mode=TwoWay}" />
                 <Separator Margin="0,14,0,10" />
                 <StackPanel DataContext="{Binding NominalActual}">
@@ -463,10 +463,10 @@
                                Text="{localization:ViewerText Key=ThreeD.Viewer.NominalActual, Korean='기준 / 실제', English='Nominal / Actual'}" />
                     <TextBlock Margin="0,6,0,0"
                                TextWrapping="Wrap"
-                               Text="{Binding ActualSourceSummary, Converter={StaticResource ViewerRuntimeTextConverter}, FallbackValue={localization:ViewerText Key=ThreeD.Viewer.ActualNotLoaded, Korean='실제 데이터가 로드되지 않음', English='Actual: not loaded'}}" />
+                               Text="{Binding ActualSourceSummary, Converter={StaticResource ViewerRuntimeTextConverter}, FallbackValue={localization:ViewerText Key=ThreeD.Viewer.ActualNotLoaded, Korean='실제 데이터 로드 전', English='Actual: not loaded'}}" />
                     <TextBlock Margin="0,3,0,0"
                                TextWrapping="Wrap"
-                               Text="{Binding NominalSourceSummary, Converter={StaticResource ViewerRuntimeTextConverter}, FallbackValue={localization:ViewerText Key=ThreeD.Viewer.NominalNotLoaded, Korean='기준 데이터가 로드되지 않음', English='Nominal: not loaded'}}" />
+                               Text="{Binding NominalSourceSummary, Converter={StaticResource ViewerRuntimeTextConverter}, FallbackValue={localization:ViewerText Key=ThreeD.Viewer.NominalNotLoaded, Korean='기준 데이터 로드 전', English='Nominal: not loaded'}}" />
                     <TextBlock Margin="0,3,0,0"
                                Foreground="#767676"
                                TextWrapping="Wrap"
@@ -527,7 +527,7 @@
                         Value="{Binding PointSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                 <TextBlock Margin="0,2,0,0"
                            Text="{Binding PointSize, Converter={StaticResource ViewerRuntimeTextConverter}, ConverterParameter=PointSizeLabel}" />
-                <TextBlock Margin="0,12,0,4" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RenderDensity, Korean='렌더 밀도', English='Render Density'}" />
+                <TextBlock Margin="0,12,0,4" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RenderDensity, Korean='표시 밀도', English='Render Density'}" />
                 <ComboBox ItemsSource="{Binding RenderDensityModes}"
                           SelectedItem="{Binding SelectedRenderDensity, Mode=TwoWay}" />
                 <TextBlock Margin="0,4,0,0"
@@ -563,7 +563,7 @@
                           Content="{localization:ViewerText Key=ThreeD.Viewer.ResultOverlay, Korean='결과 오버레이', English='Result Overlay'}"
                           IsChecked="{Binding ResultOverlayVisible, Mode=TwoWay}" />
                 <Button Margin="0,8,0,0"
-                        Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 발행', English='Publish Result'}"
+                        Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 적용', English='Publish Result'}"
                         Command="{Binding PublishResultCommand}" />
                 <Separator Margin="0,16,0,12" />
                 <TextBlock FontSize="15" FontWeight="SemiBold" Text="{localization:ViewerText Key=ThreeD.Viewer.Selection, Korean='선택', English='Selection'}" />
@@ -597,7 +597,7 @@
                 <TextBlock TextWrapping="Wrap"
                            Text="{Binding MeasurementSummary, Converter={StaticResource ViewerRuntimeTextConverter}}" />
                 <Button Margin="0,8,0,0"
-                        Content="{localization:ViewerText Key=ThreeD.Viewer.FitC3DPlane, Korean='C3D 평면 맞춤', English='Fit C3D Plane'}"
+                        Content="{localization:ViewerText Key=ThreeD.Viewer.FitC3DPlane, Korean='C3D 평면 피팅', English='Fit C3D Plane'}"
                         Command="{Binding FitPlaneCommand}" />
                 <Separator Margin="0,14,0,10" />
                 <StackPanel DataContext="{Binding NominalActual}">
@@ -661,7 +661,7 @@
                                FontSize="12"
                                Foreground="#767676"
                                TextWrapping="Wrap"
-                               Text="{Binding ProgressSummary, Converter={StaticResource ViewerRuntimeTextConverter}, FallbackValue={localization:ViewerText Key=ThreeD.Viewer.SurfaceDeviationProgressNotStarted, Korean='진행: 시작되지 않음', English='Progress: not started'}}" />
+                               Text="{Binding ProgressSummary, Converter={StaticResource ViewerRuntimeTextConverter}, FallbackValue={localization:ViewerText Key=ThreeD.Viewer.SurfaceDeviationProgressNotStarted, Korean='진행 대기', English='Progress: not started'}}" />
                     <WrapPanel Margin="0,8,0,0">
                         <Button Margin="0,0,6,0"
                                 Content="{localization:ViewerText Key=ThreeD.Viewer.PreviewComparison, Korean='비교 미리보기', English='Preview Comparison'}"
@@ -671,7 +671,7 @@
                                 Content="{localization:ViewerText Key=ThreeD.Viewer.Cancel, Korean='취소', English='Cancel'}"
                                 Command="{Binding CancelCommand}"
                                 IsEnabled="{Binding CanCancel, FallbackValue=False}" />
-                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.Publish, Korean='발행', English='Publish'}"
+                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.Publish, Korean='적용', English='Publish'}"
                                 Command="{Binding PublishCommand}"
                                 IsEnabled="{Binding CanPublish, FallbackValue=False}" />
                     </WrapPanel>
@@ -734,7 +734,7 @@
                         <Button Margin="0,0,6,0"
                                 Content="{localization:ViewerText Key=ThreeD.Viewer.PreviewThickness, Korean='두께 미리보기', English='Preview Thickness'}"
                                 Command="{Binding PreviewThicknessCommand}" />
-                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 발행', English='Publish Result'}"
+                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 적용', English='Publish Result'}"
                                 Command="{Binding PublishResultCommand}" />
                     </WrapPanel>
                     <TextBlock Margin="0,6,0,0"
@@ -746,7 +746,7 @@
                                Text="{Binding ThicknessDetails, Converter={StaticResource ViewerRuntimeTextConverter}}" />
                     <TextBlock Margin="0,12,0,4"
                                FontWeight="SemiBold"
-                               Text="{localization:ViewerText Key=ThreeD.Viewer.PointPairDimensions, Korean='점 쌍 치수', English='Point Pair Dimensions'}" />
+                               Text="{localization:ViewerText Key=ThreeD.Viewer.PointPairDimensions, Korean='두 점 치수', English='Point Pair Dimensions'}" />
                     <WrapPanel>
                         <StackPanel Width="58" Margin="0,0,6,6">
                             <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.PointPairExpectedDistance, Korean='기준 거리', English='Exp D'}" />
@@ -775,9 +775,9 @@
                     </WrapPanel>
                     <WrapPanel>
                         <Button Margin="0,0,6,0"
-                                Content="{localization:ViewerText Key=ThreeD.Viewer.PreviewDimensions, Korean='치수 미리보기', English='Preview Dimensions'}"
+                                Content="{localization:ViewerText Key=ThreeD.Viewer.PreviewDimensions, Korean='치수 Preview', English='Preview Dimensions'}"
                                 Command="{Binding PreviewPointPairDimensionsCommand}" />
-                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 발행', English='Publish Result'}"
+                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 적용', English='Publish Result'}"
                                 Command="{Binding PublishResultCommand}" />
                     </WrapPanel>
                     <TextBlock Margin="0,6,0,0"
@@ -809,7 +809,7 @@
                         <Button Margin="0,0,6,0"
                                 Content="{localization:ViewerText Key=ThreeD.Viewer.PreviewGapFlush, Korean='갭 / 단차 미리보기', English='Preview Gap / Flush'}"
                                 Command="{Binding PreviewGapFlushCommand}" />
-                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 발행', English='Publish Result'}"
+                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 적용', English='Publish Result'}"
                                 Command="{Binding PublishResultCommand}" />
                     </WrapPanel>
                     <TextBlock Margin="0,6,0,0"
@@ -829,7 +829,7 @@
                     </WrapPanel>
                     <WrapPanel>
                         <Button Margin="0,0,6,0" Content="{localization:ViewerText Key=ThreeD.Viewer.PreviewVolume, Korean='체적 미리보기', English='Preview Volume'}" Command="{Binding PreviewVolumeCommand}" />
-                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 발행', English='Publish Result'}" Command="{Binding PublishResultCommand}" />
+                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 적용', English='Publish Result'}" Command="{Binding PublishResultCommand}" />
                     </WrapPanel>
                     <TextBlock Margin="0,6,0,0"
                                TextWrapping="Wrap"
@@ -870,7 +870,7 @@
                     </WrapPanel>
                     <WrapPanel>
                         <Button Margin="0,0,6,0" Content="{localization:ViewerText Key=ThreeD.Viewer.PreviewCrossSection, Korean='단면 미리보기', English='Preview Cross-section'}" Command="{Binding PreviewCrossSectionCommand}" />
-                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 발행', English='Publish Result'}" Command="{Binding PublishResultCommand}" />
+                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 적용', English='Publish Result'}" Command="{Binding PublishResultCommand}" />
                     </WrapPanel>
                     <TextBlock Margin="0,6,0,0" TextWrapping="Wrap"
                                Visibility="{Binding CrossSectionVisible, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -888,11 +888,11 @@
                             <TextBox Text="{Binding PlaneFlatnessReferenceCenterZ, Mode=TwoWay, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}" />
                         </StackPanel>
                         <StackPanel Width="50" Margin="0,0,6,6">
-                            <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.HalfWidth, Korean='반 폭', English='Half W'}" />
+                            <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.HalfWidth, Korean='폭/2', English='Half W'}" />
                             <TextBox Text="{Binding PlaneFlatnessReferenceHalfWidth, Mode=TwoWay, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}" />
                         </StackPanel>
                         <StackPanel Width="50" Margin="0,0,6,6">
-                            <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.HalfDepth, Korean='반 깊이', English='Half D'}" />
+                            <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.HalfDepth, Korean='깊이/2', English='Half D'}" />
                             <TextBox Text="{Binding PlaneFlatnessReferenceHalfDepth, Mode=TwoWay, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}" />
                         </StackPanel>
                         <StackPanel Width="58" Margin="0,0,0,6">
@@ -904,7 +904,7 @@
                         <Button Margin="0,0,6,0"
                                 Content="{localization:ViewerText Key=ThreeD.Viewer.PreviewFlatness, Korean='평탄도 미리보기', English='Preview Flatness'}"
                                 Command="{Binding PreviewPlaneFlatnessCommand}" />
-                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 발행', English='Publish Result'}"
+                        <Button Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 적용', English='Publish Result'}"
                                 Command="{Binding PublishResultCommand}" />
                     </WrapPanel>
                     <TextBlock Margin="0,6,0,0"
@@ -948,7 +948,7 @@
                     <TextBox Text="{Binding RecipePeakTolerance, Mode=TwoWay, UpdateSourceTrigger=LostFocus, StringFormat={}{0:F0}}" />
                     <TextBlock Margin="0,10,0,4" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.Alignment, Korean='정렬', English='Alignment'}" />
                     <Button Margin="0,0,0,8"
-                            Content="{localization:ViewerText Key=ThreeD.Viewer.AlignFromRoi, Korean='ROI에서 정렬', English='Align From ROI'}"
+                            Content="{localization:ViewerText Key=ThreeD.Viewer.AlignFromRoi, Korean='ROI 기준 정렬', English='Align From ROI'}"
                             Command="{Binding ApplyRoiAlignmentCommand}" />
                     <WrapPanel>
                     <StackPanel Width="64" Margin="0,0,6,6">
@@ -980,7 +980,7 @@
                         <TextBox Text="{Binding RecipeTransformScale, Mode=TwoWay, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}" />
                     </StackPanel>
                     </WrapPanel>
-                    <TextBlock Margin="0,8,0,4" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiLeft, Korean='ROI 왼쪽', English='ROI Left'}" />
+                    <TextBlock Margin="0,8,0,4" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiLeft, Korean='왼쪽 ROI', English='ROI Left'}" />
                     <WrapPanel>
                     <StackPanel Width="64" Margin="0,0,6,6">
                         <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiLeftCenterX, Korean='중심 X', English='C X'}" />
@@ -991,15 +991,15 @@
                         <TextBox Text="{Binding RecipeRoiLeftCenterZ, Mode=TwoWay, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}" />
                     </StackPanel>
                     <StackPanel Width="64" Margin="0,0,6,6">
-                        <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiLeftHalfWidth, Korean='반 폭', English='Half W'}" />
+                        <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiLeftHalfWidth, Korean='폭/2', English='Half W'}" />
                         <TextBox Text="{Binding RecipeRoiLeftHalfWidth, Mode=TwoWay, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}" />
                     </StackPanel>
                     <StackPanel Width="64" Margin="0,0,6,6">
-                        <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiLeftHalfDepth, Korean='반 깊이', English='Half D'}" />
+                        <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiLeftHalfDepth, Korean='깊이/2', English='Half D'}" />
                         <TextBox Text="{Binding RecipeRoiLeftHalfDepth, Mode=TwoWay, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}" />
                     </StackPanel>
                     </WrapPanel>
-                    <TextBlock Margin="0,8,0,4" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiRight, Korean='ROI 오른쪽', English='ROI Right'}" />
+                    <TextBlock Margin="0,8,0,4" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiRight, Korean='오른쪽 ROI', English='ROI Right'}" />
                     <WrapPanel>
                     <StackPanel Width="64" Margin="0,0,6,6">
                         <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiRightCenterX, Korean='중심 X', English='C X'}" />
@@ -1010,11 +1010,11 @@
                         <TextBox Text="{Binding RecipeRoiRightCenterZ, Mode=TwoWay, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}" />
                     </StackPanel>
                     <StackPanel Width="64" Margin="0,0,6,6">
-                        <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiRightHalfWidth, Korean='반 폭', English='Half W'}" />
+                        <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiRightHalfWidth, Korean='폭/2', English='Half W'}" />
                         <TextBox Text="{Binding RecipeRoiRightHalfWidth, Mode=TwoWay, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}" />
                     </StackPanel>
                     <StackPanel Width="64" Margin="0,0,6,6">
-                        <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiRightHalfDepth, Korean='반 깊이', English='Half D'}" />
+                        <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.RecipeRoiRightHalfDepth, Korean='깊이/2', English='Half D'}" />
                         <TextBox Text="{Binding RecipeRoiRightHalfDepth, Mode=TwoWay, UpdateSourceTrigger=LostFocus, StringFormat={}{0:0.##}}" />
                     </StackPanel>
                     </WrapPanel>
@@ -1030,7 +1030,7 @@
                 <CheckBox Margin="0,8,0,0"
                           Content="{localization:ViewerText Key=ThreeD.Viewer.OutputEnabled, Korean='출력 사용', English='Output enabled'}"
                           IsChecked="{Binding RecipeOutputEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                          ToolTip="{localization:ViewerText Key=ThreeD.Viewer.OutputEnabledTip, Korean='끄면 미리보기·결과 적용·검사에서 이 출력을 만들지 않습니다.', English='When off, the recipe remains declared but Preview, Publish, and Runner Run create no output artifact.'}"
+                          ToolTip="{localization:ViewerText Key=ThreeD.Viewer.OutputEnabledTip, Korean='출력 끄기 · 미리보기·결과 적용·검사에서 출력 제외', English='Off excludes this output from preview, publish and inspection.'}"
                           AutomationProperties.AutomationId="ViewerRecipeOutputEnabledToggle" />
                 <TextBlock Margin="0,4,0,0"
                            Foreground="#767676"
@@ -1045,10 +1045,10 @@
                 <TextBlock Margin="0,12,0,0" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.ResultOverlay, Korean='결과 오버레이', English='Result Overlay'}" />
                 <TextBlock TextWrapping="Wrap"
                            Text="{Binding ResultSummary, Converter={StaticResource ViewerRuntimeTextConverter}}" />
-                <TextBlock Margin="0,12,0,0" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.PublishedResult, Korean='발행된 결과', English='Published Result'}" />
+                <TextBlock Margin="0,12,0,0" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.PublishedResult, Korean='적용 결과', English='Published Result'}" />
                 <TextBlock TextWrapping="Wrap"
                            Text="{Binding PublishedResultSummary, Converter={StaticResource ViewerRuntimeTextConverter}}" />
-                <TextBlock Margin="0,12,0,0" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.PointCloud, Korean='포인트 점군', English='Point Cloud'}" />
+                <TextBlock Margin="0,12,0,0" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.PointCloud, Korean='Point Cloud', English='Point Cloud'}" />
                 <TextBlock Text="{Binding PointCloudPointCount, Converter={StaticResource ViewerRuntimeTextConverter}, ConverterParameter=PointsLabel}" />
                 <TextBlock Text="{Binding Display.EffectiveColorMap, Converter={StaticResource ViewerRuntimeTextConverter}, ConverterParameter=ColorModeLabel}" />
                 <TextBlock Margin="0,12,0,0" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.C3DSample, Korean='C3D 샘플', English='C3D Sample'}" />
@@ -1059,7 +1059,7 @@
                 <TextBlock Text="{Binding GlbSampleTriangleCount, Converter={StaticResource ViewerRuntimeTextConverter}, ConverterParameter=TrianglesLabel}" />
                 <TextBlock TextWrapping="Wrap"
                            Text="{Binding GlbSampleSummary, Converter={StaticResource ViewerRuntimeTextConverter}}" />
-                <TextBlock Margin="0,12,0,0" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.LazLasPointCloud, Korean='LAZ/LAS 포인트 점군', English='LAZ/LAS Point Cloud'}" />
+                <TextBlock Margin="0,12,0,0" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.LazLasPointCloud, Korean='LAZ/LAS Point Cloud', English='LAZ/LAS Point Cloud'}" />
                 <TextBlock Text="{Binding LazSamplePointCount, Converter={StaticResource ViewerRuntimeTextConverter}, ConverterParameter=PointsLabel}" />
                 <TextBlock TextWrapping="Wrap"
                            Text="{Binding LazSampleSummary, Converter={StaticResource ViewerRuntimeTextConverter}}" />
@@ -1151,23 +1151,23 @@
                         <MenuItem Header="{localization:ViewerText Key=ThreeD.Profile.Clear, Korean='현재 측정 지우기', English='Clear measurement'}" Command="{Binding ProfileActionCommand}" CommandParameter="{x:Static hosting:ViewerHeightProfileAction.Clear}" Visibility="{Binding ProfileVisible, Converter={StaticResource BoolToVisibilityConverter}}" />
                         <Separator />
                         <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.View, Korean='보기', English='View'}"
-                                  AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.ViewCommands, Korean='뷰어 보기 명령', English='Viewer view commands'}">
+                                  AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.ViewCommands, Korean='Viewer 보기 메뉴', English='Viewer view commands'}">
                             <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.FitAll, Korean='전체 맞춤', English='Fit all'}"
                                       Command="{Binding FitAllCommand}" />
-                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.FitSelection, Korean='선택 맞춤', English='Fit selection'}"
+                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.FitSelection, Korean='선택 항목 맞춤', English='Fit selection'}"
                                       Command="{Binding FitSelectionCommand}" />
                             <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.ResetView, Korean='보기 초기화', English='Reset view'}"
                                       Command="{Binding ResetCommand}" />
                             <Separator />
                             <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.FitRoi, Korean='ROI 맞춤', English='Fit ROI'}"
                                       Command="{Binding FitRoiCommand}" />
-                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.TopView, Korean='상단 정투영', English='Top orthographic'}"
+                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.TopView, Korean='Top 정투영', English='Top orthographic'}"
                                       Command="{Binding TopViewCommand}" />
-                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.PerspectiveView, Korean='원근 보기', English='Perspective'}"
+                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.PerspectiveView, Korean='원근', English='Perspective'}"
                                       Command="{Binding PerspectiveViewCommand}" />
                         </MenuItem>
                         <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.Capture, Korean='캡처', English='Capture'}"
-                                  AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.CaptureCommands, Korean='뷰어 캡처 명령', English='Viewer capture commands'}">
+                                  AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.CaptureCommands, Korean='Viewer 화면 캡처', English='Viewer capture commands'}">
                             <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.Screenshot, Korean='화면 캡처', English='Screenshot'}"
                                       Command="{Binding ScreenshotCommand}" />
                         </MenuItem>
@@ -1184,7 +1184,7 @@
                             <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.FittedSegment, Korean='피팅 선분 및 방향', English='Fitted segment and direction'}"
                                       IsCheckable="True"
                                       IsChecked="{Binding LineFitSegmentVisible, Mode=TwoWay}" />
-                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.SelectedResidual, Korean='선택 잔차', English='Selected residual'}"
+                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.SelectedResidual, Korean='선택한 점의 잔차', English='Selected residual'}"
                                       IsCheckable="True"
                                       IsChecked="{Binding LineFitSelectedResidualVisible, Mode=TwoWay}" />
                         </MenuItem>
@@ -1196,7 +1196,7 @@
                             <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.SecondFittedLine, Korean='두 번째 피팅 라인', English='Second fitted line'}"
                                       IsCheckable="True"
                                       IsChecked="{Binding LineIntersectionSecondLineVisible, Mode=TwoWay}" />
-                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.ClosestConnector, Korean='최근접 연결선', English='Closest-approach connector'}"
+                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.ClosestConnector, Korean='최단 거리 연결선', English='Closest-approach connector'}"
                                       IsCheckable="True"
                                       IsChecked="{Binding LineIntersectionClosestConnectorVisible, Mode=TwoWay}" />
                             <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.CornerAnchor, Korean='코너 앵커 중점', English='Corner anchor midpoint'}"
@@ -1269,9 +1269,9 @@
                                   VerticalContentAlignment="Center"
                                   FontSize="12"
                                   Header="⋯"
-                                  ToolTip="{localization:ViewerText Key=ThreeD.Viewer.ViewCommands, Korean='뷰어 보기 명령', English='Viewer view commands'}"
+                                  ToolTip="{localization:ViewerText Key=ThreeD.Viewer.ViewCommands, Korean='Viewer 보기 메뉴', English='Viewer view commands'}"
                                   AutomationProperties.AutomationId="ViewerViewOverflowMenu"
-                                  AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.ViewCommands, Korean='뷰어 보기 명령', English='Viewer view commands'}">
+                                  AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.ViewCommands, Korean='Viewer 보기 메뉴', English='Viewer view commands'}">
 
                             <MenuItem>
                                 <MenuItem.Header>
@@ -1301,8 +1301,8 @@
                               ItemsSource="{Binding Display.AvailableGeometryStyles}"
                               SelectedItem="{Binding Display.SelectedGeometryStyle, Mode=TwoWay}"
                               IsEnabled="{Binding Display.CanSelectGeometryStyle, FallbackValue=False}"
-                              ToolTip="{localization:ViewerText Key=ThreeD.Viewer.SelectGeometry, Korean='뷰어 형상 스타일을 선택합니다.', English='Select viewer geometry style'}"
-                              AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.SelectGeometry, Korean='뷰어 형상 스타일 선택', English='Select viewer geometry style'}">
+                              ToolTip="{localization:ViewerText Key=ThreeD.Viewer.SelectGeometry, Korean='형상 표시 방식', English='Geometry display style'}"
+                              AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.SelectGeometry, Korean='형상 표시 방식', English='Geometry display style'}">
                     <ComboBox.ItemTemplate>
                         <DataTemplate>
                             <TextBlock>
@@ -1360,12 +1360,12 @@
                     <CheckBox Margin="0,6,0,0" Content="{localization:ViewerText Key=ThreeD.Viewer.MeasurementOverlay, Korean='측정 오버레이', English='Measurement Overlay'}" IsChecked="{Binding MeasurementVisible, Mode=TwoWay}" AutomationProperties.AutomationId="ViewerLegacyMeasurementOverlay" />
                     </StackPanel>
                             </MenuItem>
-                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.FitSelection, Korean='선택 맞춤', English='Fit selection'}"
+                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.FitSelection, Korean='선택 항목 맞춤', English='Fit selection'}"
                                       Command="{Binding FitSelectionCommand}" />
                             <Separator />
-                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.TopView, Korean='상단 정투영', English='Top orthographic'}"
+                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.TopView, Korean='Top 정투영', English='Top orthographic'}"
                                       Command="{Binding TopViewCommand}" />
-                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.PerspectiveView, Korean='원근 보기', English='Perspective'}"
+                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.PerspectiveView, Korean='원근', English='Perspective'}"
                                       Command="{Binding PerspectiveViewCommand}" />
                             <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.ResetView, Korean='보기 초기화', English='Reset view'}"
                                       Command="{Binding ResetCommand}" />
@@ -1373,27 +1373,27 @@
                             <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.Screenshot, Korean='화면 캡처', English='Screenshot'}"
                                       Command="{Binding ScreenshotCommand}" />
                             <Separator />
-                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeight, Korean='ROI 표시 위치 · 보기 전용', English='ROI display position · view only'}"
+                            <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeight, Korean='ROI 표시 높이 · 보기 전용', English='ROI display position · view only'}"
                                       Visibility="{Binding SelectedTeachingGridRectangleVisible, Converter={StaticResource BoolToVisibilityConverter}}"
-                                      ToolTip="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeightOffsetTip, Korean='보기 전용 Y축 위치 오프셋입니다.', English='View-only Y-position offset. ROI size, measurement, and recipe are unchanged.'}"
+                                      ToolTip="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeightOffsetTip, Korean='표시 높이 오프셋(모델 Y축)', English='Display-only Y offset'}"
                                       AutomationProperties.AutomationId="RoiOverlayYPositionMenu"
-                                      AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeight, Korean='ROI 오버레이 Y 위치 · 보기 전용', English='ROI overlay Y position · view only'}">
-                                <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.RoiHeightHandle, Korean='Y축 손잡이 표시', English='Show Y-position handle'}"
+                                      AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeight, Korean='ROI 표시 높이(모델 Y축) · 보기 전용', English='ROI overlay Y position · view only'}">
+                                <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.RoiHeightHandle, Korean='높이 조절 핸들 표시', English='Show Y-position handle'}"
                                           IsCheckable="True"
                                           IsChecked="{Binding TeachingRoiHeightHandleVisible, Mode=TwoWay}"
                                           AutomationProperties.AutomationId="TeachingRoiHeightHandleToggle" />
                                 <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeightDecrease, Korean='아래로', English='Lower'}"
                                           Command="{Binding DecreaseTeachingRoiDisplayHeightCommand}"
                                           AutomationProperties.AutomationId="TeachingRoiDisplayHeightDecrease"
-                                          AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeightDecrease, Korean='ROI 오버레이 Y 위치 낮추기', English='Lower ROI overlay Y position'}" />
+                                          AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeightDecrease, Korean='ROI 표시 높이 낮추기', English='Lower ROI overlay Y position'}" />
                                 <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeightIncrease, Korean='위로', English='Raise'}"
                                           Command="{Binding IncreaseTeachingRoiDisplayHeightCommand}"
                                           AutomationProperties.AutomationId="TeachingRoiDisplayHeightIncrease"
-                                          AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeightIncrease, Korean='ROI 오버레이 Y 위치 올리기', English='Raise ROI overlay Y position'}" />
+                                          AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeightIncrease, Korean='ROI 표시 높이 올리기', English='Raise ROI overlay Y position'}" />
                                 <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeightReset, Korean='표면 위치로 초기화', English='Reset to surface'}"
                                           Command="{Binding ResetTeachingRoiDisplayHeightCommand}"
                                           AutomationProperties.AutomationId="TeachingRoiDisplayHeightReset"
-                                          AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeightReset, Korean='ROI 오버레이를 표면 위치로', English='Return ROI overlay to surface position'}" />
+                                          AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.RoiDisplayHeightReset, Korean='ROI 표시 높이를 표면에 맞추기', English='Return ROI overlay to surface position'}" />
                             </MenuItem>
                             <Separator />
                             <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.Profile, Korean='높이 프로파일', English='Height profile'}"
@@ -1411,7 +1411,7 @@
                                 <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.FittedSegment, Korean='피팅 선분 및 방향', English='Fitted segment and direction'}"
                                           IsCheckable="True"
                                           IsChecked="{Binding LineFitSegmentVisible, Mode=TwoWay}" />
-                                <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.SelectedResidual, Korean='선택 잔차', English='Selected residual'}"
+                                <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.SelectedResidual, Korean='선택한 점의 잔차', English='Selected residual'}"
                                           IsCheckable="True"
                                           IsChecked="{Binding LineFitSelectedResidualVisible, Mode=TwoWay}" />
                             </MenuItem>
@@ -1423,7 +1423,7 @@
                                 <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.SecondFittedLine, Korean='두 번째 피팅 라인', English='Second fitted line'}"
                                           IsCheckable="True"
                                           IsChecked="{Binding LineIntersectionSecondLineVisible, Mode=TwoWay}" />
-                                <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.ClosestConnector, Korean='최근접 연결선', English='Closest-approach connector'}"
+                                <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.ClosestConnector, Korean='최단 거리 연결선', English='Closest-approach connector'}"
                                           IsCheckable="True"
                                           IsChecked="{Binding LineIntersectionClosestConnectorVisible, Mode=TwoWay}" />
                                 <MenuItem Header="{localization:ViewerText Key=ThreeD.Viewer.CornerAnchor, Korean='코너 앵커 중점', English='Corner anchor midpoint'}"
@@ -1468,7 +1468,7 @@
                                Foreground="#facc15"
                                FontSize="12"
                                FontWeight="Bold"
-                               Text="{localization:ViewerText Key=ThreeD.Viewer.RoiOverlayYHandle, Korean='Y 위치 ↕', English='Y position ↕'}" />
+                               Text="{localization:ViewerText Key=ThreeD.Viewer.RoiOverlayYHandle, Korean='표시 높이 ↕', English='Y position ↕'}" />
                 </Canvas>
                 <Canvas x:Name="TeachingOrientedBoxHandleOverlay"
                         Visibility="Collapsed" />
@@ -1478,8 +1478,8 @@
                 <Border x:Name="TeachingMeasurementCaption" Visibility="Collapsed" Background="#DC12171C" BorderBrush="#F2B35E" BorderThickness="1" CornerRadius="3" Padding="3,0"><TextBlock FontSize="12" Foreground="#F2B35E" Text="{localization:ViewerText Key=ThreeD.Viewer.RoiMeasurementShort, Korean='측정', English='Measure'}" /></Border>
             </Canvas>
             <Canvas x:Name="TeachingResultCaptions" IsHitTestVisible="False" ClipToBounds="True" />
-            <StackPanel x:Name="OrientationCubePanel" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8,8,8,0" Width="92" AutomationProperties.AutomationId="ViewerOrientationCube">
-                <Viewport3D x:Name="OrientationCubeViewport" Height="80" ClipToBounds="False">
+            <StackPanel x:Name="OrientationCubePanel" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8,8,8,0" SizeChanged="OnViewportChromeSizeChanged" AutomationProperties.AutomationId="ViewerOrientationCube">
+                <Viewport3D x:Name="OrientationCubeViewport" HorizontalAlignment="Right" Width="92" Height="80" ClipToBounds="False">
                     <Viewport3D.Camera><OrthographicCamera x:Name="OrientationCubeCamera" Position="2,2,3" LookDirection="-2,-2,-3" UpDirection="0,1,0" Width="3.8" /></Viewport3D.Camera>
                     <ModelVisual3D><ModelVisual3D.Content><AmbientLight Color="White" /></ModelVisual3D.Content></ModelVisual3D>
                     <Viewport2DVisual3D>
@@ -1524,7 +1524,35 @@
                 </StackPanel>
             </StackPanel>
             <Grid x:Name="ViewerHeightLegend" SizeChanged="OnViewportChromeSizeChanged" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,12,12" IsHitTestVisible="True" Visibility="{Binding C3DHeightDistributionVisible, Converter={StaticResource BoolToVisibilityConverter}}" AutomationProperties.AutomationId="ViewerHeightLegend">
-                <legend:HeightLegendRangeBar x:Name="ViewerHeightLegendRangeBar" ColorStyle="{Binding HeightDisplayOptions.ColorStyle}" BelowCaption="{localization:ViewerText Key=ThreeD.Legend.Below, Korean='미만', English='Below'}" WithinCaption="{localization:ViewerText Key=ThreeD.Legend.Within, Korean='허용 범위', English='Within limits'}" AboveCaption="{localization:ViewerText Key=ThreeD.Legend.Above, Korean='초과', English='Above'}" Histogram="{Binding HeightLegendHistogram}" Minimum="{Binding C3DHeightColorMinimumRaw}" Maximum="{Binding C3DHeightColorMaximumRaw}" DataMinimum="{Binding C3DHeightDistributionMinimumRaw}" DataMaximum="{Binding C3DHeightDistributionMaximumRaw}" Gradient="{Binding C3DHeightDistributionGradient}" EditCommand="{Binding C3DHeightLegendEditCommand}" ErrorText="{Binding C3DHeightLegendError}" SpaceConstraintCaption="{localization:ViewerText Key=ThreeD.Legend.SpaceConstraint, Korean='크게 보기에서 범례 표시', English='Maximize pane to show legend'}" Unit="{Binding C3DHeightLegendUnit}" ModeCaption="{Binding C3DHeightLegendMode}" Information="{Binding C3DHeightLegendInformation}" IsCollapsed="{Binding IsHeightLegendCollapsed, Mode=TwoWay}" CollapseCaption="{localization:ViewerText Key=ThreeD.Legend.Collapse, Korean='범례 접기/펼치기', English='Collapse or expand legend'}" AutoCaption="{localization:ViewerText Key=ThreeD.Legend.Auto, Korean='자동', English='Auto'}" LowerCaption="{localization:ViewerText Key=ThreeD.Legend.Lower, Korean='색 범위 하한', English='Colour range lower limit'}" UpperCaption="{localization:ViewerText Key=ThreeD.Legend.Upper, Korean='색 범위 상한', English='Colour range upper limit'}" Background="{StaticResource Viewer.Toolbar.SurfaceBrush}" Foreground="{StaticResource Viewer.Toolbar.TextBrush}" BorderBrush="{StaticResource Viewer.Toolbar.BorderBrush}" />
+                <Grid.ContextMenu>
+                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                        <MenuItem Header="{localization:ViewerText Key=ThreeD.Legend.AutoFullCommand, Korean='색 범위 자동·전체', English='Auto · full colour range'}"
+                                  Command="{Binding C3DHeightRangeCommand}" CommandParameter="Auto" AutomationProperties.AutomationId="HeightRangeAuto" />
+                        <MenuItem Header="{localization:ViewerText Key=ThreeD.Legend.RestoreManual, Korean='이전 수동 색 범위', English='Restore last manual colour range'}"
+                                  Command="{Binding C3DHeightRangeCommand}" CommandParameter="Restore" AutomationProperties.AutomationId="HeightRangeRestore" />
+                    </ContextMenu>
+                </Grid.ContextMenu>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <TextBlock Text="{Binding C3DHeightRangeStatus}" AutomationProperties.AutomationId="HeightRangeStatus"
+                           Background="{StaticResource Viewer.Toolbar.SurfaceBrush}" Foreground="{StaticResource Viewer.Toolbar.TextBrush}"
+                           MaxWidth="144" TextWrapping="Wrap" FontSize="11" Padding="4,2" HorizontalAlignment="Right">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <legend:HeightLegendRangeBar Grid.Row="1" x:Name="ViewerHeightLegendRangeBar" Width="144"
+                      CanStartSlice="{Binding CanStartHeightSlice}" IsSliceActive="{Binding IsHeightSliceActive}"
+                      SliceMinimum="{Binding HeightSliceMinimum}" SliceMaximum="{Binding HeightSliceMaximum}"
+                      SliceCaption="{localization:ViewerText Key=ThreeD.Legend.Slice, Korean='구간', English='Slice'}"
+                      SliceHelp="{localization:ViewerText Key=ThreeD.Legend.SliceHelp, Korean='3D 높이 구간 표시', English='Show a 3D height slice'}"
+                      SliceAllCaption="{localization:ViewerText Key=ThreeD.Legend.SliceAll, Korean='전체', English='All'}"
+                      SliceLowerCaption="{localization:ViewerText Key=ThreeD.Legend.SliceLower, Korean='표시 높이 하한', English='Lower visible height'}"
+                      SliceUpperCaption="{localization:ViewerText Key=ThreeD.Legend.SliceUpper, Korean='표시 높이 상한', English='Upper visible height'}"
+                      ColorStyle="{Binding HeightDisplayOptions.ColorStyle}" BelowCaption="{localization:ViewerText Key=ThreeD.Legend.Below, Korean='미만', English='Below'}" WithinCaption="{localization:ViewerText Key=ThreeD.Legend.Within, Korean='허용 범위', English='Within limits'}" AboveCaption="{localization:ViewerText Key=ThreeD.Legend.Above, Korean='초과', English='Above'}" Histogram="{Binding HeightLegendHistogram}" Minimum="{Binding C3DHeightColorMinimumRaw}" Maximum="{Binding C3DHeightColorMaximumRaw}" DataMinimum="{Binding C3DHeightDistributionMinimumRaw}" DataMaximum="{Binding C3DHeightDistributionMaximumRaw}" Gradient="{Binding C3DHeightDistributionGradient}" EditCommand="{Binding C3DHeightLegendEditCommand}" ErrorText="{Binding C3DHeightLegendError}" SpaceConstraintCaption="{localization:ViewerText Key=ThreeD.Legend.SpaceConstraint, Korean='크게 보기에서 범례 표시', English='Maximize pane to show legend'}" Unit="{Binding C3DHeightLegendUnit}" ModeCaption="{Binding C3DHeightLegendMode}" Information="{Binding C3DHeightLegendInformation}" IsCollapsed="{Binding IsHeightLegendCollapsed, Mode=TwoWay}" CollapseCaption="{localization:ViewerText Key=ThreeD.Legend.Collapse, Korean='범례 접기/펼치기', English='Collapse or expand legend'}" AutoCaption="{localization:ViewerText Key=ThreeD.Legend.Auto, Korean='자동', English='Auto'}" LowerCaption="{localization:ViewerText Key=ThreeD.Legend.Lower, Korean='색 범위 하한', English='Colour range lower limit'}" UpperCaption="{localization:ViewerText Key=ThreeD.Legend.Upper, Korean='색 범위 상한', English='Colour range upper limit'}" Background="{StaticResource Viewer.Toolbar.SurfaceBrush}" Foreground="{StaticResource Viewer.Toolbar.TextBrush}" BorderBrush="{StaticResource Viewer.Toolbar.BorderBrush}" />
             </Grid>
             <Border x:Name="OrientationTriadPanel"
                     Width="64"
@@ -1537,7 +1565,7 @@
                     BorderThickness="0"
                     CornerRadius="4"
                     IsHitTestVisible="False"
-                    AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.OrientationAccessible, Korean='뷰어 XYZ 방향 표시', English='Viewer display XYZ orientation'}">
+                    AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.OrientationAccessible, Korean='Viewer XYZ 축 방향', English='Viewer display XYZ orientation'}">
                 <Grid>
                     <Viewbox Stretch="Uniform"><Canvas Width="78" Height="70">
                         <Line x:Name="OrientationXAxis" X1="39" Y1="39" X2="67" Y2="39" Stroke="#E05252" StrokeThickness="1.8" />
@@ -1571,7 +1599,7 @@
                     <TextBlock FontSize="13"
                                FontWeight="SemiBold"
                                Foreground="#FAFAFA"
-                               Text="{localization:ViewerText Key=ThreeD.Viewer.MeasurementHud, Korean='뷰어 측정 HUD', English='Viewer Measurement HUD'}" />
+                               Text="{localization:ViewerText Key=ThreeD.Viewer.MeasurementHud, Korean='Viewer 측정 HUD', English='Viewer Measurement HUD'}" />
                     <Grid Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -1581,7 +1609,7 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock FontWeight="SemiBold" Foreground="#ef4444" Text="X" />
                         <TextBlock Grid.Column="1" Margin="12,0,0,0" FontWeight="SemiBold" Foreground="#22c55e"
-                                   Text="{localization:ViewerText Key=ThreeD.Viewer.YHeight, Korean='Y 높이', English='Y height'}" />
+                                   Text="{localization:ViewerText Key=ThreeD.Viewer.YHeight, Korean='모델 Y축 높이', English='Y height'}" />
                         <TextBlock Grid.Column="2" Margin="12,0,0,0" FontWeight="SemiBold" Foreground="#60a5fa" Text="Z" />
                         <TextBlock Grid.Column="3"
                                    Margin="12,0,0,0"
@@ -1633,7 +1661,7 @@
                             <TextBlock FontSize="12"
                                        FontWeight="Normal"
                                        Foreground="#FAFAFA"
-                                       Text="{localization:ViewerText Key=ThreeD.Viewer.SignedDeviation, Korean='부호 있는 편차', English='Signed Deviation'}" />
+                                       Text="{localization:ViewerText Key=ThreeD.Viewer.SignedDeviation, Korean='편차(부호 포함)', English='Signed Deviation'}" />
                             <Border Height="8" Margin="0,6,0,6" CornerRadius="2">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
@@ -1875,7 +1903,7 @@
                     IsHitTestVisible="True"
                     ToolTip="{Binding SurfaceMatchEvidenceToolTip, Converter={StaticResource ViewerRuntimeTextConverter}}"
                     AutomationProperties.AutomationId="SurfaceMatchEvidencePanel"
-                    AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.SurfaceMatchEvidence, Korean='변환 모델 정합 정보', English='Transformed model match evidence'}"
+                    AutomationProperties.Name="{localization:ViewerText Key=ThreeD.Viewer.SurfaceMatchEvidence, Korean='변환 모델 매칭 정보', English='Transformed model match evidence'}"
                     Visibility="{Binding SurfaceMatchEvidenceVisible, Converter={StaticResource BoolToVisibilityConverter}}">
                 <StackPanel>
                     <TextBlock FontSize="12"
@@ -1984,7 +2012,7 @@
                             <Rectangle Width="13" Height="3" Margin="0,0,4,0" VerticalAlignment="Center" Fill="#34f59e" />
                             <TextBlock Margin="0,0,8,0" FontSize="12" Foreground="#D6D6D6" Text="{localization:ViewerText Key=ThreeD.Viewer.EdgeDirectionModel, Korean='모델', English='Model'}" />
                             <Rectangle Width="13" Height="3" Margin="0,0,4,0" VerticalAlignment="Center" Fill="#fab838" />
-                            <TextBlock Margin="0,0,8,0" FontSize="12" Foreground="#D6D6D6" Text="{localization:ViewerText Key=ThreeD.Viewer.EdgeDirectionScene, Korean='장면', English='Scene'}" />
+                            <TextBlock Margin="0,0,8,0" FontSize="12" Foreground="#D6D6D6" Text="{localization:ViewerText Key=ThreeD.Viewer.EdgeDirectionScene, Korean='Scene', English='Scene'}" />
                             <Rectangle Width="13" Height="3" Margin="0,0,4,0" VerticalAlignment="Center" Fill="#c77aff" />
                             <TextBlock FontSize="12" Foreground="#D6D6D6" Text="{localization:ViewerText Key=ThreeD.Viewer.EdgeDirectionNormal, Korean='법선', English='Normal'}" />
                         </WrapPanel>
@@ -1995,9 +2023,9 @@
                             <Ellipse Width="7" Height="7" Margin="0,0,4,0" VerticalAlignment="Center" Fill="#ff4da3" />
                             <TextBlock Margin="0,0,8,0" FontSize="12" Foreground="#D6D6D6" Text="{localization:ViewerText Key=ThreeD.Viewer.EdgeDirectionAway, Korean='반대 방향', English='Away'}" />
                             <Ellipse Width="7" Height="7" Margin="0,0,4,0" VerticalAlignment="Center" Fill="#ffb82e" />
-                            <TextBlock Margin="0,0,8,0" FontSize="12" Foreground="#D6D6D6" Text="{localization:ViewerText Key=ThreeD.Viewer.EdgeDirectionGrazing, Korean='스침', English='Grazing'}" />
+                            <TextBlock Margin="0,0,8,0" FontSize="12" Foreground="#D6D6D6" Text="{localization:ViewerText Key=ThreeD.Viewer.EdgeDirectionGrazing, Korean='Grazing', English='Grazing'}" />
                             <Rectangle Width="13" Height="3" Margin="0,0,4,0" VerticalAlignment="Center" Fill="#47c7ff" />
-                            <TextBlock FontSize="12" Foreground="#D6D6D6" Text="{localization:ViewerText Key=ThreeD.Viewer.EdgeDirectionSensorToScene, Korean='센서 → 장면', English='Sensor → scene'}" />
+                            <TextBlock FontSize="12" Foreground="#D6D6D6" Text="{localization:ViewerText Key=ThreeD.Viewer.EdgeDirectionSensorToScene, Korean='센서 → Scene', English='Sensor → scene'}" />
                         </WrapPanel>
                         <TextBlock Margin="0,3,0,0"
                                    FontSize="12"

@@ -1,5 +1,7 @@
 using System.IO;
 using OpenVisionLab.ThreeD.Core;
+using OpenVisionLab.ThreeD.Data;
+using OpenVisionLab.ThreeD.Reporting.RunRecords;
 using OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
 using OpenVisionLab.ThreeD.Tools;
 using OpenVisionLab.ThreeD.Viewer.Hosting;
@@ -33,6 +35,13 @@ internal static class ViewerPropertyChangePolicyVerification
 
         var none = ViewerViewModelPropertyChangePolicy.Classify(null);
         Check("null property is ignored", none == ViewerViewModelPropertyChangeEffects.None, Describe(none));
+
+        foreach (var scale in new[] { nameof(MainWindowViewModel.OrthographicHeight), nameof(MainWindowViewModel.CameraDistance) })
+        {
+            var effects = ViewerViewModelPropertyChangePolicy.Classify(scale);
+            Check($"camera scale {scale} does not force an intermediate draw",
+                effects == ViewerViewModelPropertyChangeEffects.None, Describe(effects));
+        }
 
         var legend = ViewerViewModelPropertyChangePolicy.Classify(
             nameof(MainWindowViewModel.DeviationLegendVisible));
@@ -535,6 +544,8 @@ internal static class ViewerPropertyChangePolicyVerification
             "height profile adapter projects Host state and releases subscription",
             VerifyHeightProfileAdapter(out var profileAdapterDetail),
             profileAdapterDetail);
+        Check("Viewer A-B save and reopen preserve the current Host",
+            VerifyProfilePlan(reportPath, out var planDetail), planDetail);
 
         summary = $"Viewer property-change policy verification: {(passed == total ? "Pass" : "Fail")} ({passed}/{total} checks)";
         lines.Add(summary);
@@ -583,6 +594,67 @@ internal static class ViewerPropertyChangePolicyVerification
         return forwarded
             && !adapter.DecreaseHeightMinimumCommand.CanExecute(null)
             && propertyChangedCount == countBeforeDispose;
+    }
+
+    private static bool VerifyProfilePlan(string reportPath, out string detail)
+    {
+        var folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reportPath))!, $"viewer-line-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        var recipe = Path.Combine(folder, "recipe.json");
+        var output = Path.Combine(folder, "line.json");
+        var snapshot = C3DHeightFieldSnapshot.CreateForVerification("viewer-source", 5, 3,
+            [1, 2, 3, 4, 5, 6, 7, 8, 0, 10, 11, 12, 13, 14, 15]);
+        snapshot.SaveC3D(Path.Combine(folder, "input.C3D"));
+        var source = new ToolRecipeSource(snapshot.EntityId, "input", "C3D", snapshot.Unit, snapshot.FrameId,
+            "input.C3D", snapshot.ByteLength, snapshot.ContentSha256, 5, 3);
+        var roi = new ToolRecipeSelection("whole", "test", ToolRecipeSelectionKinds.GridRectangle, source.Id,
+            source.FrameId, new("C3D", snapshot.ContentSha256, 5, 3), new(0, 0, 3, 5), null, null);
+        var step = new ToolRecipeStep("stage", "warpage", "measure", 2, [source.Id, roi.Id], "output",
+            [new("MaximumPeakToValley", "20"), new("MaximumRms", "1000"), new("MinimumValidSampleCount", "3")]);
+        ToolRecipeDocumentStore.Save(recipe, new(ToolRecipeDocument.CurrentSchemaVersion, "test", source, [], [step], [roi]));
+        var host = new PresentationBarFakeHost();
+        using var adapter = new HeightProfileViewModel(host);
+        var profile = ViewerHostProfileState.Empty with
+        {
+            Visible = true, HasEndpoints = true, SourceSha256 = snapshot.ContentSha256,
+            FirstRow = 1, FirstColumn = 4, SecondRow = 1, SecondColumn = 0
+        };
+        var grid = new C3DLineProfileReport.ProfileGrid(source.Id, source.FrameId, source.Unit, "mm", 0, 0, 3, 4);
+        var band = new C3DLineProfileReport.BandSettings(8, 3, 2);
+        host.SetProfile(profile with { IsPicking = true });
+        try
+        {
+            adapter.SaveLinePlan(output, recipe, grid, 5, 7, true, band);
+            detail = "Unfinished pick accepted";
+            return false;
+        }
+        catch (InvalidOperationException) { }
+        host.SetProfile(profile);
+        var saved = adapter.SaveLinePlan(output, recipe, grid, 5, 7, true, band);
+        var preserved = ReferenceEquals(host.HostState.Profile, profile);
+        host.SetProfile(ViewerHostProfileState.Empty with { SourceSha256 = snapshot.ContentSha256 });
+        var before = host.HostState;
+        var reopened = adapter.OpenLinePlan(output, recipe, grid, saved);
+        var untouched = ReferenceEquals(before, host.HostState);
+        host.SetSampleVisible(false);
+        try
+        {
+            adapter.OpenLinePlan(output, recipe, grid, saved);
+            detail = "Plan reopened without visible source";
+            return false;
+        }
+        catch (InvalidOperationException) { }
+        host.SetSampleVisible(true);
+        host.SetProfile(profile with { SourceSha256 = new string('F', 64) });
+        try
+        {
+            adapter.OpenLinePlan(output, recipe, grid, saved);
+            detail = "Foreign source accepted";
+            return false;
+        }
+        catch (InvalidDataException) { }
+        detail = $"plan={output}|sha256={saved}|unchanged={preserved && untouched}";
+        return preserved && untouched && reopened == new C3DLineProfileReport.ViewerLine(1, 4, 1, 0, 5, 7, true, band);
     }
 
     private static bool VerifyHeightProfileAdapter(out string detail)
@@ -689,6 +761,12 @@ internal static class ViewerPropertyChangePolicyVerification
         public bool ResultOverlayVisible => state.Presentation.ResultOverlayVisible;
 
         public bool MeasurementVisible => state.Presentation.MeasurementVisible;
+
+        public void SetSampleVisible(bool visible)
+        {
+            state = state with { C3DSampleVisible = visible };
+            RaiseStateChanged(nameof(ViewerHostState.C3DSampleVisible));
+        }
 
         public void SetProfile(ViewerHostProfileState profile)
         {

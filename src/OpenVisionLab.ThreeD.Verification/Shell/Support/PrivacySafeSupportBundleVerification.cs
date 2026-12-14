@@ -56,7 +56,7 @@ internal static class PrivacySafeSupportBundleVerification
                 .Select(index => new ToolWorkbenchLogItem(
                     $"12:{index / 60:00}:{index % 60:00}",
                     "Support",
-                    $"entry={index:D3}|path={privateRoot}\\log-{index:D3}.txt|username={Environment.UserName}|machine={Environment.MachineName}"))
+                    $"entry={index:D3}|file=Marker Private Coupon.C3D|path={privateRoot}\\log-{index:D3}.txt|username={Environment.UserName}|machine={Environment.MachineName}"))
                 .ToArray();
             var exportRoot = Path.Combine(root, "exports");
             var first = PrivacySafeSupportBundleWriter.Write(
@@ -135,6 +135,16 @@ internal static class PrivacySafeSupportBundleVerification
                     $"machine={Environment.MachineName}",
                     StringComparison.OrdinalIgnoreCase),
                 "username and machine labels absent");
+
+            var review = manifest.RootElement.GetProperty("Review");
+            Check("declared allowlist matches actual ZIP and does not claim raw replay",
+                review.GetProperty("AllowedEntries").EnumerateArray().Select(item => item.GetString()).Order(StringComparer.Ordinal)
+                    .SequenceEqual(entries.Keys.Order(StringComparer.Ordinal))
+                && !review.GetProperty("ReplayAvailable").GetBoolean()
+                && review.GetProperty("Checks").GetArrayLength() == 3, review.GetRawText());
+            Check("operator text, tool labels and standalone filenames are excluded",
+                !new[] { "MarkerCategory", "MarkerTarget", "MarkerOperatorNote", "MarkerPrivateTool", "Marker Private Coupon", "Private overlay" }
+                    .Any(marker => allText.Contains(marker, StringComparison.Ordinal)), "checked all six entries");
 
             using var recipe = JsonDocument.Parse(entries["recipe.json"]);
             var recipeDocument = recipe.RootElement.GetProperty("Recipe");
@@ -540,7 +550,7 @@ internal static class PrivacySafeSupportBundleVerification
                 new ToolRecipeStep(
                     "step.private",
                     "filter",
-                    "Filter",
+                    "MarkerPrivateTool",
                     1,
                     ["source.private"],
                     "result.private",
@@ -550,7 +560,7 @@ internal static class PrivacySafeSupportBundleVerification
                         new ToolRecipeParameter("MissingValuePolicy", "PreserveMask"),
                         new ToolRecipeParameter("BoundaryPolicy", "AvailableNeighbors")
                     ])
-            ]);
+            ], Category: "MarkerCategory", InspectionTarget: "MarkerTarget", Description: "MarkerOperatorNote");
         ToolRecipeDocumentStore.Save(recipePath, document);
         var recipeSha256 = Convert.ToHexString(
             SHA256.HashData(File.ReadAllBytes(recipePath)));

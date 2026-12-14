@@ -15,6 +15,8 @@ public static class ToolRecipeOrderedGraphRunRecordProjection
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(execution);
 
+        var selections = new Lazy<Dictionary<string, ToolRecipeSelection>>(
+            () => (document.Selections ?? []).ToDictionary(s => s.Id));
         return execution.Steps.Select(step =>
         {
             var recipeIndex = step.Order - 1;
@@ -64,6 +66,7 @@ public static class ToolRecipeOrderedGraphRunRecordProjection
                 LevelFrameQualityContentSha256 = step.LevelFrameQualityContentSha256,
                 FrameChainContentSha256 = step.FrameChainContentSha256,
                 SemanticFingerprint = step.OutputSemanticFingerprint,
+                AppliedMeasurementRoi = ValidateAppliedRoi(step, recipeStep, execution.SourceContentSha256, selections),
                 AlgorithmEvidence = step.SemanticIdentityEvidence is { } semanticEvidence
                     ? new InspectionRunAlgorithmEvidence(
                         semanticEvidence.AlgorithmDefinitionVersion,
@@ -77,6 +80,28 @@ public static class ToolRecipeOrderedGraphRunRecordProjection
                 SignedDeltaSidecar = ValidateSignedDeltaSidecar(recipeStep, step)
             };
         }).ToArray();
+    }
+
+    private static InspectionAppliedMeasurementRoi? ValidateAppliedRoi(
+        ToolRecipeOrderedGraphStepResult step, ToolRecipeStep definition, string sourceHash,
+        Lazy<Dictionary<string, ToolRecipeSelection>> selections)
+    {
+        if (step.RuntimeOutput is not ToolRecipeHeightMeasurementOutput { AppliedMeasurementRoi: { } roi })
+            return null;
+
+        // Verify the ordered selections and authored limits at publication. Reports never call a measurement tool.
+        var inputs = definition.InputEntityIds.Skip(1).Select(id =>
+            selections.Value.TryGetValue(id, out var value) ? value
+                : throw new InvalidDataException("Missing measurement selection.")).ToArray();
+        if (inputs.Length == 0 || inputs[^1].GridRectangle != roi.Rectangle || inputs[^1].Id != roi.SelectionId
+            || roi.SourceSha256 != sourceHash || roi.SourceEntityId != definition.InputEntityIds[0]
+            || step.SemanticIdentityEvidence is not { } algorithm
+            || algorithm.SdkPackageId != VisionSdkHeightMapInspection.PackageId
+            || step.OutputSemanticFingerprint != ToolRecipeHeightMeasurementExecution.CalculateSemanticFingerprint(
+                definition, sourceHash, roi.Unit, roi.FrameId, inputs,
+                algorithm.AlgorithmDefinitionVersion, algorithm.SdkPackageVersion))
+            throw new InvalidDataException("Applied measurement region does not match the executed step.");
+        return roi;
     }
 
     private static C3DCompletenessGridMetricOutput? ValidateCompletenessGrid(

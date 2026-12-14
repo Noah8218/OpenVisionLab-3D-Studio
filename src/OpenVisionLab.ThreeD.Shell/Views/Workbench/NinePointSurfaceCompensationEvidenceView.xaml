@@ -21,9 +21,9 @@
         <TextBlock Text="{Binding NinePointCompensationSummary}" TextWrapping="Wrap" Margin="0,0,0,6"
                    Foreground="{DynamicResource ThreeD.PrimaryTextBrush}" FontSize="12" />
         <TextBlock FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" Foreground="{DynamicResource ThreeD.MutedTextBrush}"
-                   Text="{i18n:ThreeDText Key=ThreeD.NinePoint.Coordinates, Korean='행·열은 0부터 시작합니다. X·Y는 원본 격자 좌표이며 높이 단위는 raw-height입니다.', English='Rows and columns start at 0. X/Y use source grid coordinates; height unit is raw-height.'}" />
+                   Text="{i18n:ThreeDText Key=ThreeD.NinePoint.Coordinates, Korean='행·열은 0부터 시작 · X·Y 원본 격자 좌표 · 높이 raw-height', English='Zero-based rows and columns. X and Y use the source grid. Height in raw-height.'}" />
         <ComboBox SelectedValue="{Binding NinePointPreviewKind, Mode=TwoWay}" SelectedValuePath="Tag" Margin="0,0,0,6"
-                  AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.NinePoint.Map, Korean='높이 맵', English='Height map'}">
+                  AutomationProperties.Name="{i18n:ThreeDText Key=ThreeD.NinePoint.Map, Korean='Height Map', English='Height map'}">
             <ComboBoxItem Tag="Source" Content="{i18n:ThreeDText Key=ThreeD.NinePoint.Source, Korean='원본 높이', English='Original height'}" />
             <ComboBoxItem Tag="Background" Content="{i18n:ThreeDText Key=ThreeD.NinePoint.Background, Korean='배경 곡면', English='Background surface'}" />
             <ComboBoxItem Tag="Corrected" Content="{i18n:ThreeDText Key=ThreeD.NinePoint.Corrected, Korean='보정 높이', English='Compensated height'}" />

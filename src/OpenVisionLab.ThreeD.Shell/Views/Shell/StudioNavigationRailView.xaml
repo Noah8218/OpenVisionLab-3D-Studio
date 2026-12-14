@@ -156,7 +156,7 @@
                              Command="{Binding SelectWorkspaceCommand}"
                              CommandParameter="{x:Static app:ShellWorkspaceMode.Teach}"
                              Style="{StaticResource RailRadioButtonStyle}"
-                             ToolTip="{views:ThreeDText Key=ThreeD.Navigation.AuthoringTip, Korean='검사 순서, 도구 설정과 3D 결과를 한 화면에서 편집합니다.', English='Edit the inspection chain, selected tool, and 3D result together.'}"
+                             ToolTip="{views:ThreeDText Key=ThreeD.Navigation.AuthoringTip, Korean='검사 순서·설정·3D 결과', English='Inspection sequence, settings and 3D results'}"
                              AutomationProperties.AutomationId="AuthoringModeButton"
                              AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Navigation.AuthoringAccessible, Korean='검사 작성 워크스페이스', English='Inspection authoring workspace'}">
                     <StackPanel Orientation="Vertical" HorizontalAlignment="Center" MaxWidth="68">
@@ -172,7 +172,7 @@
                              Command="{Binding SelectWorkspaceCommand}"
                              CommandParameter="{x:Static app:ShellWorkspaceMode.Validate}"
                              Style="{StaticResource RailRadioButtonStyle}"
-                             ToolTip="{views:ThreeDText Key=ThreeD.Navigation.ValidateTip, Korean='샘플 세트를 실행하고 NG 근거를 검토합니다.', English='Run the sample set and review failure evidence.'}"
+                             ToolTip="{views:ThreeDText Key=ThreeD.Navigation.ValidateTip, Korean='샘플 검증·NG 분석', English='Sample validation and failure analysis'}"
                              AutomationProperties.AutomationId="ValidateModeButton"
                              AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Navigation.ValidateAccessible, Korean='검사 검증 워크스페이스', English='Validate inspection workspace'}">
                     <StackPanel Orientation="Vertical" HorizontalAlignment="Center" MaxWidth="68">
@@ -188,7 +188,7 @@
                              Command="{Binding SelectWorkspaceCommand}"
                              CommandParameter="{x:Static app:ShellWorkspaceMode.Inspect}"
                              Style="{StaticResource RailRadioButtonStyle}"
-                             ToolTip="{views:ThreeDText Key=ThreeD.Navigation.InspectTip, Korean='체크한 파일을 저장된 레시피로 검사합니다.', English='Inspect checked files with the saved recipe.'}"
+                             ToolTip="{views:ThreeDText Key=ThreeD.Navigation.InspectTip, Korean='저장한 레시피로 체크한 파일 검사', English='Inspect checked files with the saved recipe'}"
                              AutomationProperties.AutomationId="InspectionModeButton"
                              AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Navigation.InspectAccessible, Korean='파일 검사 워크스페이스', English='File inspection workspace'}">
                     <StackPanel Orientation="Vertical" HorizontalAlignment="Center" MaxWidth="48">
@@ -204,7 +204,7 @@
                              Command="{Binding SelectWorkspaceCommand}"
                              CommandParameter="{x:Static app:ShellWorkspaceMode.Review}"
                              Style="{StaticResource RailRadioButtonStyle}"
-                             ToolTip="{views:ThreeDText Key=ThreeD.Navigation.ResultsTip, Korean='검사 판정, 실행 기록과 출력 비교를 확인합니다.', English='Review decisions, run records, and output comparison.'}"
+                             ToolTip="{views:ThreeDText Key=ThreeD.Navigation.ResultsTip, Korean='판정·실행 기록·출력 비교', English='Decisions, run history and output comparison'}"
                              AutomationProperties.AutomationId="ResultsModeButton"
                              AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Navigation.ResultsAccessible, Korean='검사 기록', English='Inspection records'}">
                     <StackPanel Orientation="Vertical" HorizontalAlignment="Center" MaxWidth="68">
@@ -310,7 +310,7 @@
                                       Tag="height-difference-edge"
                                       Click="OpenToolLabMenuItem_Click"
                                       AutomationProperties.AutomationId="OpenEdgeToolLabButton"
-                                      AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Navigation.HeightDifferenceEdgeToolLabAccessible, Korean='높이차 에지 Tool Lab 열기', English='Open Height Difference Edge Tool Lab'}" />
+                                      AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Navigation.HeightDifferenceEdgeToolLabAccessible, Korean='높이차 Edge Tool Lab 열기', English='Open Height Difference Edge Tool Lab'}" />
                             <Separator />
                             <MenuItem Header="{Binding PlacementTarget.DataContext.Localization.TwoPointLine, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                       Tag="two-point-line"
@@ -337,17 +337,17 @@
                                       Tag="landmark-correspondence"
                                       Click="OpenToolLabMenuItem_Click"
                                       AutomationProperties.AutomationId="OpenLandmarkCorrespondenceToolLabButton"
-                                      AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Navigation.LandmarkCorrespondenceToolLabAccessible, Korean='랜드마크 대응 Tool Lab 열기', English='Open Landmark Correspondence Tool Lab'}" />
+                                      AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Navigation.LandmarkCorrespondenceToolLabAccessible, Korean='Landmark 대응 Tool Lab 열기', English='Open Landmark Correspondence Tool Lab'}" />
                             <MenuItem Header="{Binding PlacementTarget.DataContext.Localization.XYZAffineSolve, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                       Tag="xyz-affine-solve"
                                       Click="OpenToolLabMenuItem_Click"
                                       AutomationProperties.AutomationId="OpenXYZAffineSolveToolLabButton"
-                                      AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Navigation.XYZAffineSolveToolLabAccessible, Korean='XYZ 어파인 계산 Tool Lab 열기', English='Open XYZ Affine Solve Tool Lab'}" />
+                                      AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Navigation.XYZAffineSolveToolLabAccessible, Korean='XYZ Affine 계산 Tool Lab 열기', English='Open XYZ Affine Solve Tool Lab'}" />
                             <MenuItem Header="{Binding PlacementTarget.DataContext.Localization.XYZAffineApply, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                       Tag="xyz-affine-apply"
                                       Click="OpenToolLabMenuItem_Click"
                                       AutomationProperties.AutomationId="OpenXYZAffineApplyToolLabButton"
-                                      AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Navigation.XYZAffineApplyToolLabAccessible, Korean='XYZ 어파인 적용 Tool Lab 열기', English='Open Apply XYZ Affine Tool Lab'}" />
+                                      AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Navigation.XYZAffineApplyToolLabAccessible, Korean='XYZ Affine 적용 Tool Lab 열기', English='Open Apply XYZ Affine Tool Lab'}" />
                             <MenuItem Header="{Binding PlacementTarget.DataContext.Localization.RegridHeightMap, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                       Tag="re-grid-height-map"
                                       Click="OpenToolLabMenuItem_Click"

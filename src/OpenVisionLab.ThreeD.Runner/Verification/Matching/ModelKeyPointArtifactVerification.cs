@@ -212,9 +212,9 @@ internal static class ModelKeyPointArtifactVerification
                 $"artifact={first.Semantics};overlay={overlayValidity.Evidence}"),
             Check(
                 "vision-sdk-package-provenance",
-                VisionSdkHeightMapInspection.PackageVersion == "3.3.0-rc.1.integration.20261102.138"
+                VisionSdkHeightMapInspection.PackageVersion == "3.6.0"
                 && VisionSdkHeightMapInspection.PackageSourceCommit
-                    == "a550fadeec5b35103d1288743aa6746e4e4a60a2",
+                    == "aaff82a0564cbf6de49e78daac99866edc280466",
                 $"version={VisionSdkHeightMapInspection.PackageVersion};commit={VisionSdkHeightMapInspection.PackageSourceCommit}")
         };
 

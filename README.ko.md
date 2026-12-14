@@ -2,184 +2,240 @@
 
 [English](README.md) | 한국어
 
-3D 검사 조건을 티칭하고 레시피로 저장해 같은 형식(C3D)의 여러 파일에 반복 적용합니다.
+3D 스캔 데이터에서 높이, 단차, 평탄도, 휨을 측정합니다.
 
-로컬 3D 데이터의 규칙 기반 검사 조건을 설정하고 검사를 반복하는 Windows 데스크톱 앱입니다.
-도구 입력을 연결하고 검사 영역과 하한·상한을 설정한 뒤, 파일별 측정값과 결과를 확인합니다.
+기준 시편의 C3D 파일에서 검사 영역(ROI)과 허용 범위를 지정하고 레시피를 저장합니다.
+같은 레시피로 여러 파일을 일괄 검사한 뒤 NG 항목을 선택하면 3D 화면과 단면에서 측정 위치를 볼 수 있습니다.
 
 [![CI](https://github.com/Noah8218/OpenVisionLab-3D-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/Noah8218/OpenVisionLab-3D-Studio/actions/workflows/ci.yml)
 ![Windows](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4) ![.NET](https://img.shields.io/badge/.NET-10-512BD4) [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
-![합성 PCB 스캔 8장을 하나의 레시피로 검사: 5장 OK, 3장 NG와 NG 값·한계 표시](docs/assets/openvisionlab-3d-pcb-lot-inspection.gif)
+![PCB 일괄 검사 예제에서 PCB-A03의 휨 측정 위치를 표시한 화면](docs/assets/openvisionlab-3d-pcb-lot-inspection.gif)
 
-합성 PCB 스캔 8장을 하나의 레시피로 검사합니다. 5장은 OK이고, 휜 보드·비틀린 보드·얇은 보드는
-NG이며, NG마다 값과 한계가 표시됩니다.
+**검사 예제 · PCB 휨**
 
-## 3단계로 시작하기
+같은 레시피로 검사한 8장 중 **5장은 OK, 3장은 NG**입니다.
+PCB-A03의 휨(PV)은 **610.88**로 상한 **296**을 넘었습니다. **기판 휨**을 선택하고 **높이** 화면을 열면 측정 영역이 표시됩니다.
+텍스처는 SMD 부품의 위치를, 컬러맵은 높이 차이를 보여줍니다.
 
-1. `https://github.com/Noah8218/OpenVisionLab-3D-Studio.git`를 clone하고 저장소 폴더로 이동합니다.
-2. [Shell을 빌드하고 실행합니다](#소스에서-빌드).
-3. **레시피 센터**에서 [Thickness Coupon 레시피](3D/Samples/ThicknessCouponV1/inspection-recipe.ov3d-recipe.json)를 엽니다.
-   연결된 입력 파일도 같은 폴더에 둡니다. 입력 데이터와 `raw-height` 단위는
-   [샘플 안내](3D/Samples/ThicknessCouponV1/README.md)를 확인합니다.
+## 빠른 시작
 
-자체 실행형 Windows 패키지가 있다면 압축을 풀고
-`OpenVisionLab.ThreeD.Shell.exe`를 실행합니다. .NET 런타임이 포함되어 있습니다.
-[Windows 패키지 시작 안내](docs/OPENVISIONLAB_3D_WINDOWS_PACKAGE_QUICK_START.md)를 확인합니다.
+1. `git clone https://github.com/Noah8218/OpenVisionLab-3D-Studio.git` 실행 후 저장소 폴더로 이동합니다.
+2. [3D Studio를 빌드하고 실행합니다](#소스에서-빌드).
+3. `Ctrl+O`로 [Thickness Coupon 레시피](3D/Samples/ThicknessCouponV1/inspection-recipe.ov3d-recipe.json)를 열고 `Ctrl+F5`로 패드 8개를 검사합니다. [샘플 C3D 파일](3D/Samples/ThicknessCouponV1/README.md)은 레시피와 같은 폴더에 둡니다.
 
-## 지원 작업
+[Windows 패키지](docs/OPENVISIONLAB_3D_WINDOWS_PACKAGE_QUICK_START.md)에는 .NET 런타임이 포함됩니다. 압축을 풀고 `OpenVisionLab 3D Studio.exe`를 실행하면 됩니다.
 
-- 도구 입력을 연결하고 레시피의 ROI를 설정합니다.
-- 높이 맵을 전처리하고 휨(Warpage)과 기준면에 대한 Thickness를 측정합니다.
-- 같은 형식의 파일을 일괄 검사하고 파일별 결과와 저장된 Run Record를 확인합니다.
-- 3D·높이 이미지·단면을 보고, C3D 높이 맵에 정렬된 이미지를 텍스처로 표시합니다.
+## 주요 기능
 
-## 입력부터 검사 결과까지
+- **티칭** — Tool 입력을 연결하고 ROI를 지정합니다. 전처리 결과는 원본과 별도로 저장됩니다.
+- **측정** — 기준면 대비 높이 차이, 표면의 평탄도와 휨, 두 면 사이의 Gap과 Flush, 체적을 측정합니다.
+- **Viewer** — 3D·높이·단면을 전환하거나 Split에서 같은 위치를 비교합니다.
+- **검사 기록** — Run Record에서 파일별 판정, 측정값, 허용 범위를 다시 볼 수 있습니다.
 
-레시피와 3D 입력을 열고 티칭 조건을 조정한 뒤 검사를 실행해 파일별 결과를 확인합니다.
-
-![PCB 레시피 티칭: 텍스처를 입힌 합성 스캔의 기판 두께, IC 높이, 기판 휨 결과](docs/assets/openvisionlab-3d-pcb-teach.png)
-
-1. 저장된 레시피를 열거나 새 레시피를 만들고 3D 파일을 불러옵니다.
-2. 도구를 추가하고 입력을 연결한 뒤 필요한 ROI를 지정합니다.
-3. 설정을 적용하고 선택한 도구를 실행해 결과를 확인합니다.
-4. 레시피를 저장하고 검사 목록에 같은 형식의 파일을 추가합니다.
-5. 검사를 실행하고 파일별 상태·측정값·하한·상한을 확인합니다.
-6. 저장된 Run Record를 열어 당시 조건과 결과를 확인합니다.
-
-파일 열기, 결과 선택, 파라미터 편집, 저장한 설정 복원, 표시 설정 변경만으로 검사나 샘플 검증을 실행하지 않습니다.
-
-![검사 목록의 NG 보드와 NG 값·한계](docs/assets/openvisionlab-3d-pcb-result-ng.png)
-
-## 포함된 Thickness Coupon 예제
-
-저장소와 자체 실행형 패키지에는 패드 8개를 각각 검사하는 Thickness Coupon이 포함됩니다.
-
-![기준·측정 영역이 짝을 이루는 Thickness Coupon](3D/Samples/ThicknessCouponV1/source-height-preview.png)
-
-| 항목 | 포함 내용 |
+| 검증 메뉴 | 주요 결과 |
 | --- | --- |
-| 높이 격자 | 1280 × 840 |
-| 배치 | 4 × 2로 배열된 패드 8개 |
-| 레시피 | Thickness 단계 8개와 편집 가능한 ROI 16개 |
-| ROI 조건 | 기준 영역과 측정 영역은 같은 패드 안에 배치 |
+| [패드 검증](#패드-검증) | 패드별 과검·미검, 3D 위치 |
+| [패키지 검사](#패키지-검사) | 범프 높이·직경·Pitch·Bridge |
+| [단면 검사](#단면-검사) | A–B 단면과 3D 좌표 |
+| [위치 추종](#위치-추종) | 마크 오차, 이동량, 회전각 |
+| [필터 비교](#필터-비교) | 필터 전후 과검·미검 |
+| [측정 이력](#측정-이력) | 교정 기간·GR&R·공정능력 |
+
+## 티칭부터 일괄 검사까지
+
+![SMD 기판의 텍스처와 두께, IC 높이, 휨 측정 영역](docs/assets/openvisionlab-3d-pcb-teach.png)
+
+1. 레시피를 열거나 새 레시피에 C3D 파일을 불러옵니다.
+2. Tool을 추가하고 입력과 ROI를 지정합니다.
+3. 설정을 적용한 뒤 `F5`로 선택한 Tool을 실행합니다.
+4. 레시피를 저장하고 검사 목록에 파일을 추가합니다.
+5. 검사를 실행하면 결과표에 파일별 판정과 측정값, 상한·하한이 표시됩니다.
+6. Run Record를 열어 당시 검사 조건과 결과를 비교합니다.
+
+파일 열기, 설정 변경, 레시피 복원, 화면 전환만으로는 검사나 검증이 시작되지 않습니다.
+
+![PCB-A03의 기판 두께와 휨 측정값, 상한을 표시한 결과표](docs/assets/openvisionlab-3d-pcb-result-ng.png)
+
+## Thickness Coupon 예제
+
+저장소와 Windows 패키지에 포함된 예제입니다. 패드마다 기준 ROI와 측정 ROI가 한 쌍씩 있습니다.
+
+![Thickness Coupon의 패드별 기준 ROI와 측정 ROI](3D/Samples/ThicknessCouponV1/source-height-preview.png)
+
+| 항목 | 설정 |
+| --- | --- |
+| 높이 맵 | 1280 × 840 |
+| 패드 | 4 × 2 배열, 총 8개 |
+| 레시피 | Thickness 8단계, 편집 가능한 ROI 16개 |
+| ROI 배치 | 같은 패드 안에 기준 ROI와 측정 ROI 배치 |
 | 단위 | `raw-height` |
 
-**레시피 센터**에서 다음 레시피를 엽니다.
+레시피 경로
 
 ```text
 3D\Samples\ThicknessCouponV1\inspection-recipe.ov3d-recipe.json
 ```
 
-C3D 입력 파일은 레시피 옆에 있습니다. 저장소나 패키지 폴더 전체를 옮기면 예제를 계속 사용할 수 있습니다.
+폴더를 옮길 때는 레시피와 C3D 파일을 함께 옮깁니다.
 
-## 도구 순서 구성
+## Tool 구성
 
-레시피에 전처리·측정 도구를 배치하고 각 단계의 입력·영역·파라미터를 설정합니다.
-전체 레시피를 실행하면 생성한 출력을 연결된 후속 도구에 전달합니다.
+전처리 Tool의 출력을 측정 Tool의 입력에 연결합니다. 전체 레시피를 실행하면 설정한 순서대로 처리됩니다.
 
-| 작업 | 도구 | 확인할 내용 |
+| 작업 | Tool | 결과 |
 | --- | --- | --- |
-| 높이 맵 전처리 | Median filter, noise removal, leveling, 9점 곡면 보정, ROI crop | 입력·처리 후 높이 맵 |
-| 표면 휨 측정 | Warpage | ROI 안의 PV와 RMS 편차 |
-| 높이 차 측정 | Thickness | 기준면에서 측정 영역까지의 부호 있는 높이 차 |
+| 높이 맵 전처리 | Median, 노이즈 제거, Leveling, 9점 곡면 보정, ROI Crop | 전처리 전후 높이 맵 |
+| 표면 휨 | Warpage | ROI 안의 PV와 RMS |
+| 두께 | Thickness | 기준면 대비 높이 차이와 방향 |
 
-사용 가능한 도구는 입력 형식과 필요한 영역에 따라 달라집니다.
-높이 맵 측정 도구에는 높이 맵 입력이 필요합니다. 메시와 포인트클라우드는 별도로 볼 수 있습니다.
+사용할 수 있는 Tool은 입력 형식과 ROI에 따라 달라집니다. 높이 맵 측정에는 C3D를 사용합니다. Mesh와 Point Cloud는 Viewer에서 열 수 있습니다.
 
 <details>
-<summary>다른 검사 도구와 입력 제약</summary>
+<summary>검사 기능과 입력 형식</summary>
 
 ## 검사 범위
 
-| 구분 | 작업과 제약 |
+| 구분 | 지원 범위 |
 | --- | --- |
-| 입력 확인 | C3D 레시피 입력, Viewer 전용 GLB·STL·LAS·LAZ 가져오기, 진행·취소, Source Quality 근거와 선택적 센서→장면 방향 |
-| 전처리 | Median filter, 노이즈 제거, 표면 평탄화, ROI crop. 각 단계는 원본을 바꾸지 않고 새 높이 맵을 만들며, 후속 도구가 그 출력을 사용 |
-| 높이 검사 | Thickness, Warpage, Plane Flatness, Height Deviation, Gap/Flush, Volume, 격자·영역 통계 |
-| 형상 검사 | 점 쌍·단면 측정, 선·평면·에지·랜드마크, Nominal/Actual 메시 비교와 보존된 Surface Match 검토 |
-| 티칭 | 3D 보기와 전체 해상도 높이 이미지에서 사각형·원·다각형 영역을 편집하고, 검토·적용·취소·삭제를 명시적으로 실행. 다각형은 윤곽으로 저장되며, 별도의 Grid Polygon Domain 단계가 이를 격자 영역 출력으로 만듦 |
-| 검증 | Good·Bad·Held-out 샘플 역할, 실행 결과, 실패 분석, 임계값 검토와 Held-out 재실행 |
-| 결과 근거 | Viewer 오버레이, 측정값, 보고서, 출력 비교, 매칭 검토, 헤드리스 Runner 기록과 개인정보를 제외하는 지원 ZIP |
-| 레시피 저장 | 단계 순서·입력·파라미터·ROI 역할·출력·검증 설정 저장과 복원 |
+| 입력 | C3D 불러오기·취소, Source Quality, 센서 방향 설정 |
+| 전처리 | Median, 노이즈 제거, Leveling, ROI Crop. 원본을 유지하고 처리한 높이 맵을 다음 Tool로 전달 |
+| 높이 | Thickness, Warpage, Plane Flatness, Height Deviation, Gap/Flush, Volume, 영역별 통계 |
+| 형상 | 두 점 사이 거리, 단면, 직선, 평면, Edge, Landmark, Nominal/Actual Mesh 비교, 저장된 Surface Match 결과 |
+| 티칭 | 3D와 원본 해상도 높이 이미지에서 사각형·원·다각형 ROI 편집, 미리보기, 적용, 취소, 삭제 |
+| 검증 | 기준 판정과 검사 결과 비교, NG 원인 분석, 임계값 조정, Test 시편 재검사 |
+| 결과 | ROI 오버레이, 측정값, 보고서, 출력 비교, 매칭 결과, Runner 기록, 개인정보를 제외한 지원 ZIP |
+| 레시피 | Tool 순서, 입력, 파라미터, ROI 역할, 출력과 검증 설정 저장·복원 |
 
-측정값은 입력 파일에 지정된 단위를 따릅니다. `raw-height`를 물리 단위로 자동 변환하지 않습니다.
-물리 공차를 적용하려면 교정과 판정 기준을 먼저 확인해야 합니다.
+다각형 ROI는 외곽선으로 저장됩니다. 내부 셀을 선택하려면 **Grid Polygon Domain**을 사용합니다.
+Surface Match는 저장된 결과를 검토하는 용도로만 지원합니다.
 
-3D Viewer 도구 모음에서 로컬 데이터를 가져옵니다. `C3D`는 레시피 입력으로 연결하고,
-`GLB`·`STL`·`LAS`·`LAZ`는 Viewer에만 표시해 기존 레시피 입력을 보존합니다.
-`.gltf`·OBJ·PCD·XYZ·TIFF·RAW는 일반 가져오기 형식으로 제공하지 않습니다.
-Surface Match 실험은 검토 전용이며 일반 검사 도구로 취급하지 않습니다.
+Viewer에서 `C3D`를 열면 레시피 입력으로 연결됩니다. `GLB`, `STL`, `LAS`, `LAZ`는 기존 입력을 바꾸지 않고 화면에만 표시합니다.
+일반 파일 열기에서는 `.gltf`, OBJ, PCD, XYZ, TIFF, RAW를 지원하지 않습니다.
+
+`raw-height`는 입력 파일에 저장된 높이값입니다. mm 단위로 공차를 적용하려면 먼저 높이값을 교정해야 합니다.
 
 </details>
 
-## 휨(Warpage) 측정
+### 검증 메뉴별 결과
 
-선택한 ROI의 유효한 점으로 기준면을 피팅하고, 표면 편차의 PV와 RMS 값을 확인합니다.
-9점 곡면 보정은 후속 검사에 사용할 별도의 보정 높이 맵을 만듭니다.
-PCB 예제에서는 사용하지 않습니다.
+아래 그래프는 예제 데이터의 검사 결과입니다. 높이는 원본값(`raw-height`), 평면 거리는 픽셀(px)로 표시합니다.
 
-PCB 예제의 기판 휨 단계는 기준 보드에서 PV 196.27(한계 296)을 보고합니다.
-휜 보드와 비틀린 보드는 이 한계를 넘습니다.
+#### 패키지 검사
 
-## Thickness(기준면 대비 높이 차) 측정
+**P4와 P5 사이에서 Bridge 1건**을 검출했습니다. P4를 선택하고 **Bridge → P5**를 누르면 연결된 범프로 이동합니다.
+P3에서는 범프를 찾지 못했고, P6에서는 후보 2개가 검출됐습니다.
 
-기준 ROI와 측정 ROI를 지정합니다. Thickness는 피팅한 기준면에서 측정 영역까지의
-부호 있는 높이(H)축 방향 높이 차를 반환합니다. 기준면에 대한 높이 차이며,
-서로 대응하는 위·아래 표면 한 쌍의 두께를 측정하는 기능은 아닙니다.
+![P3 범프 누락, P4와 P5 사이의 Bridge, P6의 중복 후보](docs/assets/openvisionlab-3d-bump-map.png)
 
-PCB 예제에서 기판 두께는 기준 테이블에서 기판까지(1709.92, 한계 1502–1913),
-IC 높이는 IC 옆 기판에서 IC 상면까지(1403.8, 한계 1234–1572) 측정합니다.
-휜 보드는 2079.53으로 상한을 넘어 NG입니다. 3D Viewer와 결과표에서 측정값과 OK/NG 표시를 확인합니다.
+P1과 P2의 높이는 각각 12와 16입니다. 두 범프 모두 직경은 11.97 px이고 중심 간 Pitch는 48 px입니다.
 
-웨이퍼 예제는 중앙, 중간 반경 4곳, 대각선 4곳의 아홉 지점에서 두께를 측정합니다.
-척 면이 기준면이므로 지점마다 진공 척 위에 자기 기준 ROI가 있습니다.
+#### 단면 검사
 
-![합성 웨이퍼 스캔의 두께 측정 9지점과 척 기준 영역](docs/assets/openvisionlab-3d-wafer-teach.png)
+기준 시편과 비교 시편의 A–B 단면을 겹쳐 봅니다. **다음 제외 구간**을 누르면 높이값이 없는 지점으로 이동합니다.
 
-정상 웨이퍼는 아홉 지점과 휨 단계(PV ≤ 56)를 모두 통과합니다.
-웨이퍼 8장 로트에서 불량 3장은 서로 다른 곳에서 NG가 납니다. 연삭 함몰은 중앙에서만,
-국부 돌출은 그 돌출이 덮는 지점에서만, 비틀린 웨이퍼는 대각선 반대편 두 지점에서 NG입니다.
-세 장 모두 휨 단계도 NG입니다. **NG 항목만**을 켜면 결과표에 NG인 단계만 나옵니다.
-NG인 단계는 첫 행에 판정이 표시되고, Minimum·Maximum 행에서 어느 값이 범위를 벗어났는지 확인합니다.
+![A–B 단면 121개 지점 중 33번은 비교 시편만, 59~63번은 두 시편 모두 높이값이 없는 구간](docs/assets/openvisionlab-3d-profile-comparison.png)
 
-![합성 웨이퍼 8장 검사: 웨이퍼마다 NG 지점과 값이 표시됨](docs/assets/openvisionlab-3d-wafer-lot-inspection.gif)
+32번 지점의 높이는 기준 93.29, 비교 96.29로 차이는 **+3.00**입니다.
+33번은 비교 시편에서만, 59~63번은 두 시편 모두에서 높이값이 없어 그래프가 끊깁니다.
 
-## 3D 보기와 텍스처
+#### 위치 추종
 
-3D·높이 이미지·단면 뷰에서 입력과 도구 결과를 확인합니다.
-뷰어는 회전·이동·맞춤, 좌표 표시와 ROI 오버레이를 제공합니다.
-화면의 숫자는 소수점 둘째 자리까지 표시하며, 계산과 저장 값은 원래 정밀도를 유지합니다.
+**정렬 확인**을 누르면 기준 마크 A와 확인 마크 B의 위치 오차가 표시됩니다.
+점선은 기준 ROI, 주황색 실선은 시편의 이동과 회전을 반영한 ROI입니다.
 
-C3D 높이 맵에서는 **색상·높이 표시**를 열고 **영상 선택…**으로
-전체 높이 맵에 정렬된 이미지를 선택합니다. **텍스처 표시**는 이미지와 높이 색상 표시를
-전환하고, **제거**는 텍스처를 해제합니다. 저장한 선택은 같은 레시피와 입력을 열 때
-이미지 파일 검증 후 복원됩니다. 텍스처 표시는 높이 값이나 검사 입력을 바꾸지 않습니다.
+![기준 ROI를 벗어난 점이 이동·회전한 ROI 안에 들어온 결과](docs/assets/openvisionlab-3d-roi-tracking.png)
+
+흰 원으로 표시한 점은 (74, 38)에서 (81, 34)로 이동했습니다. 이동 후 ROI의 평균 높이(48셀)는 **12.73**입니다.
+
+#### 필터 비교
+
+시편 6장의 휨을 필터 적용 전후로 비교했습니다. 그림의 `!`는 기준 판정과 다른 결과입니다.
+
+![원본에서는 노이즈 시편 A03과 B03을 과검했고 두 필터는 찍힘 시편 A02와 B02를 놓침](docs/assets/openvisionlab-3d-filter-results.png)
+
+두 필터 모두 과검을 2건에서 0건으로 줄였습니다. 반면 **A02와 B02**의 폭 1셀짜리 찍힘도 사라져 불량 4건 중 2건을 놓쳤습니다.
+
+#### 패드 검증
+
+Lot 또는 패드 번호로 검사 결과를 검색합니다. 시편 S3의 P1은 평균 두께 **8**로 허용 범위 **7~9** 안에 있어 두께 검사를 통과했습니다.
+패드의 기준 라벨은 스크래치로 인한 NG이므로 패드 검증에서는 **미검**으로 집계됩니다.
+해당 행에서 **3D**를 열면 측정 ROI를 볼 수 있습니다.
+
+#### 측정 이력
+
+**공정능력**에서 기준 60건과 비교 21건을 분석한 결과는 **Cp 2.6884**, **Cpk 2.3043**입니다.
+공정 안정성을 확인하지 못한 경우에는 지수 대신 산출 제외 사유가 표시됩니다.
+
+## Warpage
+
+ROI 안의 높이값으로 기준면을 피팅하고, 기준면 대비 편차를 PV와 RMS로 표시합니다.
+PV는 최대 편차에서 최소 편차를 뺀 값입니다.
+
+PCB 예제에서 기준 시편의 PV는 **193.63**으로 상한 **296** 이내입니다. 휨과 비틀림이 있는 기판은 이 상한을 넘습니다.
+9점 곡면 보정은 별도의 높이 맵을 생성합니다. 이 예제에서는 보정을 적용하지 않았습니다.
+
+## Thickness
+
+Thickness는 기준 ROI에 피팅한 평면에서 측정 ROI까지의 높이 차이를 H축 방향으로 계산합니다.
+부호는 기준면의 어느 쪽에 있는지를 나타냅니다. 측정에는 높이 맵 한 장만 필요합니다.
+
+PCB 예제에서 기판 두께는 테이블을 기준으로, IC 높이는 IC 옆 기판을 기준으로 측정합니다.
+
+| 항목 | 측정값 | 허용 범위 |
+| --- | ---: | ---: |
+| 기판 두께 | 1707.85 | 1502–1913 |
+| IC 높이 | 1403.18 | 1234–1572 |
+
+휨이 있는 PCB-A03의 기판 두께는 **2078.05**로 상한 **1913**을 넘었습니다.
+
+웨이퍼는 중앙 1곳, 중간 반경 4곳, 대각선 4곳에서 두께를 측정합니다.
+각 지점의 기준 ROI는 진공 척 위에 둡니다.
+
+![웨이퍼 두께 측정 예제의 9개 측정 지점과 척 기준 영역](docs/assets/openvisionlab-3d-wafer-teach.png)
+
+정상 웨이퍼는 두께 9개 지점과 Warpage(PV ≤ 56)를 모두 통과합니다.
+8장 중 NG 3장은 모두 Warpage 상한을 넘었고, 두께가 허용 범위를 벗어난 지점은 서로 달랐습니다.
+
+- 연삭 함몰 — 중앙 1곳
+- 국부 돌출 — 돌출부가 있는 1곳
+- 비틀림 — 대각선 양쪽 2곳
+
+**NG 항목만**을 켜면 실패한 단계만 남습니다. 각 단계 첫 행에 판정이 표시되고, Minimum과 Maximum 행에서 범위를 벗어난 값을 찾을 수 있습니다.
+
+![웨이퍼 8장의 검사 결과와 NG 지점별 측정값](docs/assets/openvisionlab-3d-wafer-lot-inspection.gif)
+
+## 3D Viewer와 텍스처
+
+3D·높이·단면에서 원본과 Tool 결과를 비교합니다. 회전, 이동, 화면 맞춤, 좌표 표시, ROI 오버레이를 지원합니다.
+결과표는 소수점 둘째 자리까지 표시하며 계산값과 저장값의 정밀도는 유지됩니다.
+
+C3D를 연 뒤 **색상·높이 표시 → 영상 선택…** 메뉴에서 높이 맵에 정렬된 이미지를 지정합니다.
+**텍스처 표시**로 이미지와 컬러맵을 전환하고 **제거**로 이미지를 해제합니다.
+같은 레시피와 입력을 다시 열면 이미지 파일을 확인한 뒤 텍스처를 복원합니다.
+텍스처를 바꿔도 높이값과 검사 입력은 그대로입니다.
 
 <details>
-<summary>작은 화면 레이아웃</summary>
+<summary>Compact 화면</summary>
 
-![작은 화면(Compact)에서 확인하는 NG 보드 결과](docs/assets/openvisionlab-3d-pcb-result-ng-compact.png)
+![Compact 화면의 PCB-A03 검사 결과](docs/assets/openvisionlab-3d-pcb-result-ng-compact.png)
 
 </details>
 
-PCB와 웨이퍼 시연에는 레이저 라인 프로파일러 모델로 만든 합성 C3D 스캔을 사용했습니다.
-PCB에는 생성한 재질 이미지와 모의한 휨·비틀림·얇은 보드가, 웨이퍼에는 모의한 연삭 함몰·국부 돌출·비틀림이
-들어 있습니다. 웨이퍼 스캔에는 센서 펌웨어가 걸러 낸 것처럼 고립된 튐 픽셀이 없고, 웨이퍼의 높이 색은
-표면 변화가 보이도록 수동 범위 10650–10730 `raw-height`를 썼습니다. PCB와 웨이퍼 입력과 레시피는
-저장소에 없습니다. 이미지 밝기는 높이 측정값이 아니며, 예시는 보정된 카메라 촬영 데이터가 아닙니다.
-영상의 마우스 커서는 기록한 포인터 위치에 맞춰 그린 것입니다.
+PCB와 웨이퍼 시연에는 검사 조건별 차이를 보여주기 위해 만든 C3D 예제 파일을 사용했습니다. PCB의 SMD 텍스처 밝기는 높이와 무관합니다.
+웨이퍼는 단일 픽셀 노이즈가 없는 데이터로, 높이 표시 범위를 10650–10730으로 설정했습니다.
+웨이퍼 GIF의 커서는 녹화한 포인터 위치에 맞춰 표시했습니다.
 
-포함된 [Thickness Coupon](3D/Samples/ThicknessCouponV1/README.md)에는 바로 실행할 수 있는
-레시피가 있으며, 단위는 `raw-height`로 명시되어 있습니다.
+시연용 PCB·웨이퍼 파일과 레시피는 저장소에 포함되지 않습니다.
+직접 실행할 수 있는 예제는 [Thickness Coupon](3D/Samples/ThicknessCouponV1/README.md)입니다.
 
 ## 소스에서 빌드
 
-Windows 10 build 19041 이상 또는 Windows 11 x64, Git, PowerShell 5.1 이상과
-[global.json](global.json)이 선택하는 SDK(`10.0.300`, `latestFeature`)가 필요합니다.
-뷰어에는 OpenGL 호환 GPU와 드라이버가 필요합니다.
-`OpenVisionLab.ThreeDStudio.slnx` 또는 대응하는 `.sln`을 열고
-시작 프로젝트를 `OpenVisionLab.ThreeD.Shell`로 지정합니다.
+Windows 10 빌드 19041 이상 또는 Windows 11(x64), Git, PowerShell 5.1 이상이 필요합니다.
+.NET SDK 버전은 [global.json](global.json)의 `10.0.300`, `latestFeature` 설정을 따릅니다.
+3D Viewer에는 OpenGL을 지원하는 GPU와 드라이버가 필요합니다.
+
+Visual Studio에서 `OpenVisionLab.ThreeDStudio.slnx` 또는 `.sln`을 열고 `OpenVisionLab.ThreeD.Shell`을 시작 프로젝트로 지정합니다.
 
 ```powershell
 dotnet restore OpenVisionLab.ThreeDStudio.slnx
@@ -187,47 +243,44 @@ dotnet build OpenVisionLab.ThreeDStudio.slnx -c Release --no-restore
 dotnet run --project src/OpenVisionLab.ThreeD.Shell/OpenVisionLab.ThreeD.Shell.csproj -c Release --no-build
 ```
 
-고정된 의존성은 `third_party`에 포함되며 패키지 소스는 [NuGet.Config](NuGet.Config)에 있습니다.
-별도 SDK 저장소를 받을 필요는 없습니다. 자세한 내용은
-[소스 설정과 프로젝트 안내](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md)를 확인합니다.
+저장소의 `third_party`에 필요한 SDK 패키지가 포함되어 있어 별도 SDK 저장소는 필요 없습니다.
+패키지 소스는 [NuGet.Config](NuGet.Config), 설치 절차는 [빌드 환경 설정](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md)에 있습니다.
 
-Python 3.13은 전체 독립 검증에 필요하며 일반 빌드·앱 실행에는 필요하지 않습니다.
-검사 명령은 [개발·검증 안내](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#local-paths-and-tests)를 확인합니다.
+[전체 검증](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#local-paths-and-tests)에는 Python 3.13이 필요합니다. 일반 빌드와 실행에는 필요 없습니다.
 
 <details>
-<summary>소스 빌드 도구 확인·설치</summary>
+<summary>빌드 환경 점검 및 설치</summary>
 
-다음 명령은 설치 상태만 확인합니다.
+설치 상태만 점검하는 명령입니다.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup-development-environment.ps1 -CheckOnly -Scope Build
 ```
 
-누락된 도구는 고정된 `winget` 패키지 ID로 설치합니다.
+다음 명령은 지정된 `winget` 패키지 ID로 누락된 항목을 설치합니다.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\setup-development-environment.ps1 -InstallMissing -Scope Build
 ```
 
-Windows·NuGet의 경로 길이 문제를 줄이려면 짧은 로컬 경로에 clone합니다.
-설정 안내에는 NuGet 캐시 경로와 재설치 후 복구 절차도 있습니다.
+Windows와 NuGet의 경로 길이 제한을 피하려면 저장소를 짧은 경로에 둡니다.
+설치 안내에는 NuGet 캐시 경로 설정과 재설치 후 복구 절차도 있습니다.
 
 </details>
 
-주 앱은 `src/OpenVisionLab.ThreeD.Shell`이며 `src/OpenVisionLab.ThreeDStudio`는 Viewer 전용 호스트입니다.
-시작 프로젝트를 고를 때 [코드 진입 경로](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#start-here)를 확인합니다.
+[시작 프로젝트 선택](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#start-here)에서 메인 앱과 Viewer 전용 호스트(`src/OpenVisionLab.ThreeDStudio`)의 차이를 설명합니다.
 
-## 자체 실행형 Windows 패키지 만들기
+## Windows 패키지 빌드
 
-소스 저장소에서 다음 명령을 실행합니다.
+저장소 루트에서 실행합니다.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-windows-app.ps1
 ```
 
-기본 출력은 `artifacts\release\openvisionlab-3d-studio-win-x64`입니다.
-앱, 런타임, 샘플, 레시피, 사용자 문서, 라이선스 고지와 SHA-256 매니페스트가 포함된
-폴더형 `win-x64` 패키지입니다. [패키지 시작 안내](docs/OPENVISIONLAB_3D_WINDOWS_PACKAGE_QUICK_START.md)를 확인합니다.
+기본 출력 폴더는 `artifacts\release\openvisionlab-3d-studio-win-x64`입니다.
+앱, .NET 런타임, 샘플, 레시피, 사용자 문서, 라이선스 고지, SHA-256 목록이 포함됩니다.
+[Windows 패키지 실행 방법](docs/OPENVISIONLAB_3D_WINDOWS_PACKAGE_QUICK_START.md)
 
 ## 키보드 단축키
 
@@ -235,43 +288,41 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-windows-app.
 | --- | --- |
 | `Ctrl+N` | 새 레시피 |
 | `Ctrl+O` | 레시피 열기 |
-| `Ctrl+Shift+O` | C3D 높이 입력 열기 |
+| `Ctrl+Shift+O` | C3D 파일 열기 |
 | `Ctrl+S` | 레시피 저장 |
 | `Ctrl+Shift+S` | 다른 이름으로 레시피 저장 |
-| `F5` | 선택 도구 실행 |
+| `F5` | 선택한 Tool 실행 |
 | `Ctrl+F5` | 현재 레시피 실행 |
-| `Enter` | 현재 ROI 후보 적용 |
-| `Esc` | 현재 ROI 후보 취소 |
-| `Delete` | 선택한 지원 ROI 또는 레시피 항목 삭제 |
+| `Enter` | ROI 적용 |
+| `Esc` | ROI 편집 취소 |
+| `Delete` | 선택한 ROI 또는 레시피 항목 삭제 |
 
 ## 문서
 
-**사용자 문서:** [첫 검사](docs/OPENVISIONLAB_3D_USER_TUTORIAL.md) · [샘플 데이터](docs/OPENVISIONLAB_3D_SAMPLE_DATA.md)
+**사용자** · [첫 검사](docs/OPENVISIONLAB_3D_USER_TUTORIAL.md) · [샘플 데이터](docs/OPENVISIONLAB_3D_SAMPLE_DATA.md)
 
-**개발자 문서:** [SDK 패키지 경계](docs/OPENVISIONLAB_3D_VISION_SDK_PACKAGE_BOUNDARY_20260805.md) · [실행 프로젝트와 Viewer Host](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#start-here) · [문서 색인](docs/README.md)
+**개발자** · [SDK 연동](docs/OPENVISIONLAB_3D_VISION_SDK_PACKAGE_BOUNDARY_20260805.md) · [실행 프로젝트와 Viewer Host](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#start-here) · [문서 목록](docs/README.md)
 
 - [개발·검증 안내](docs/OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md#local-paths-and-tests)
-- [샘플 출처·고지](3D/PublicSamples/README.md)
-- 입력 품질(Source Quality)과 개인정보를 제외하는 지원 ZIP 내보내기는 [문서 색인](docs/README.md)에서 찾습니다.
-
 - [기여 규칙과 버전 관리](AGENTS.md)
+- [샘플 출처·고지](3D/PublicSamples/README.md)
+- [Source Quality 및 지원 ZIP 내보내기](docs/README.md)
 
-현재 버전: `v0.8.2` · [변경 이력](CHANGELOG.md)
+현재 버전: `v0.9.0` · [변경 이력](CHANGELOG.md)
 
-## 상태와 제한
+## 사용 시 제한 사항
 
-- 최신 원격 Workbench 검사에서 도킹·렌더 정리, 임계값 후보 검토, 속성 편집기 초기 문구 항목이 실패했습니다. 원인은 분류 중이며 전체 CI 통과본이 아닙니다.
-
-- 현재 버전은 공개 소스 릴리스이며, 운영 환경 검증 완료를 뜻하지 않습니다.
-- 측정 단위는 입력 데이터를 따릅니다. 포함된 예시는 `raw-height` 단위이며 보정된 카메라 촬영 데이터가 아닙니다.
-- 도구 선택 중 UI가 멈출 수 있습니다. 일부 네이티브 대화상자의 복구, 분리 패널과 버튼을 누른 채 유지하는 상태는 검증되지 않았습니다.
+- 양산 적용 전 실제 시편으로 측정 정확도와 허용 범위를 검증해야 합니다.
+- SIFT 레시피를 다른 SDK 버전에서 사용할 때는 기준 시편의 회전각과 허용 범위를 다시 확인합니다.
+- 측정 단위는 입력 파일을 따릅니다. 예제의 `raw-height`는 교정된 센서 측정값이 아닙니다.
+- Tool을 선택할 때 화면이 잠시 멈출 수 있습니다. 일부 대화상자 복구, 분리 패널, 버튼을 누른 상태의 동작은 추가 검증이 필요합니다.
 
 ## OpenVisionLab 프로젝트
 
 | 프로젝트 | 용도 |
 | --- | --- |
 | [2D Workbench](https://github.com/Noah8218/OpenVisionLab) | 규칙 기반 2D 검사 레시피 |
-| [3D Studio](https://github.com/Noah8218/OpenVisionLab-3D-Studio) | 3D 티칭, Thickness와 Warpage |
+| [3D Studio](https://github.com/Noah8218/OpenVisionLab-3D-Studio) | 3D 검사 티칭, 치수·형상 측정, 반복 검사 |
 | [Labeling Studio](https://github.com/Noah8218/OpenVisionLab-Labeling-Studio) | 라벨링·학습·모델 비교 |
 | [Machine Studio](https://github.com/Noah8218/OpenVisionLab-Machine-Studio) | 하드웨어 준비 전 머신 시뮬레이션 |
 | [Vision SDK](https://github.com/Noah8218/OpenVisionLab-Vision-SDK) | 공통 C# 검사 라이브러리 |

@@ -47,7 +47,30 @@
                         <DataTrigger Binding="{Binding IsCompactLayout, ElementName=Root}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
                     </Style.Triggers></Style></Button.Style>
                 </Button>
-                <Button DockPanel.Dock="Right" Content="{Binding AutoCaption, ElementName=Root}" Style="{StaticResource AutoButton}" Click="OnAuto" AutomationProperties.Name="{Binding AutoCaption, ElementName=Root}" />
+                <Button DockPanel.Dock="Right" MinHeight="20" Click="OnAuto" AutomationProperties.AutomationId="HeightLegendReset"
+                        AutomationProperties.Name="{Binding Content, RelativeSource={RelativeSource Self}}">
+                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource AutoButton}">
+                        <Setter Property="Content" Value="{Binding AutoCaption, ElementName=Root}" />
+                        <Style.Triggers><DataTrigger Binding="{Binding IsSliceActive, ElementName=Root}" Value="True">
+                            <Setter Property="Content" Value="{Binding SliceAllCaption, ElementName=Root}" />
+                            <Setter Property="BorderBrush" Value="{DynamicResource ThreeD.AccentBrush}" />
+                        </DataTrigger></Style.Triggers>
+                    </Style></Button.Style>
+                </Button>
+                <Button DockPanel.Dock="Right" Margin="0,0,3,0" MinHeight="20" Content="{Binding SliceCaption, ElementName=Root}"
+                        Click="OnStartSlice" ToolTip="{Binding SliceHelp, ElementName=Root}"
+                        AutomationProperties.AutomationId="HeightLegendSlice" AutomationProperties.Name="{Binding SliceHelp, ElementName=Root}">
+                    <Button.Style><Style TargetType="Button" BasedOn="{StaticResource AutoButton}">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers><MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding CanStartSlice, ElementName=Root}" Value="True" />
+                                <Condition Binding="{Binding IsEffectivelyCollapsed, ElementName=Root}" Value="False" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Visibility" Value="Visible" />
+                        </MultiDataTrigger></Style.Triggers>
+                    </Style></Button.Style>
+                </Button>
                 <Border Margin="0,0,3,0" Padding="3,1" BorderThickness="1" BorderBrush="{Binding BorderBrush, ElementName=Root}" CornerRadius="2">
                     <TextBlock Text="{Binding ModeCaption, ElementName=Root}" TextWrapping="Wrap" FontSize="10" VerticalAlignment="Center" AutomationProperties.AutomationId="HeightLegendModeChip" />
                 </Border>
@@ -65,19 +88,35 @@
             <Line x:Name="AutomaticUpperLine" X1="0" X2="26" Stroke="{Binding Foreground, ElementName=Root}" StrokeThickness="1" StrokeDashArray="2,2" IsHitTestVisible="False" />
             <Line x:Name="AutomaticLowerLine" X1="0" X2="26" Stroke="{Binding Foreground, ElementName=Root}" StrokeThickness="1" StrokeDashArray="2,2" IsHitTestVisible="False" />
             <Border x:Name="GradientTrack" Canvas.Left="7" Width="10" BorderBrush="{Binding BorderBrush, ElementName=Root}" BorderThickness="1" CornerRadius="2" Background="{Binding Gradient, ElementName=Root}" />
+            <Border x:Name="AboveSlice" Canvas.Left="0" Canvas.Top="6" Width="26" Height="0" Background="{Binding Background, ElementName=Root}" Opacity="0.82" IsHitTestVisible="False" />
+            <Border x:Name="BelowSlice" Canvas.Left="0" Width="26" Height="0" Background="{Binding Background, ElementName=Root}" Opacity="0.82" IsHitTestVisible="False" />
             <Thumb x:Name="RangeBody" Canvas.Left="7" Width="10" Cursor="SizeNS" Background="Transparent" Focusable="True" KeyboardNavigation.IsTabStop="False" KeyDown="OnBodyKeyDown" DragStarted="OnDragStarted" DragDelta="OnBodyDrag" DragCompleted="OnDragCompleted" MouseDoubleClick="OnAuto" AutomationProperties.Name="{Binding ModeCaption, ElementName=Root}">
                 <Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="Transparent" BorderBrush="{Binding BorderBrush, ElementName=Root}" BorderThickness="1" /></ControlTemplate></Thumb.Template>
             </Thumb>
-            <Thumb x:Name="UpperHandle" Canvas.Left="1" Style="{StaticResource Handle}" DragStarted="OnDragStarted" DragDelta="OnUpperDrag" DragCompleted="OnDragCompleted" KeyDown="OnHandleKeyDown" MouseDoubleClick="OnNumericInput" AutomationProperties.Name="{Binding UpperCaption, ElementName=Root}" />
-            <Thumb x:Name="LowerHandle" Canvas.Left="1" Style="{StaticResource Handle}" DragStarted="OnDragStarted" DragDelta="OnLowerDrag" DragCompleted="OnDragCompleted" KeyDown="OnHandleKeyDown" MouseDoubleClick="OnNumericInput" AutomationProperties.Name="{Binding LowerCaption, ElementName=Root}" />
+            <Thumb x:Name="UpperHandle" Canvas.Left="1" DragStarted="OnDragStarted" DragDelta="OnUpperDrag" DragCompleted="OnDragCompleted" KeyDown="OnHandleKeyDown" MouseDoubleClick="OnNumericInput">
+                <Thumb.Style><Style TargetType="Thumb" BasedOn="{StaticResource Handle}">
+                    <Setter Property="AutomationProperties.Name" Value="{Binding UpperCaption, ElementName=Root}" />
+                    <Style.Triggers><DataTrigger Binding="{Binding IsSliceActive, ElementName=Root}" Value="True">
+                        <Setter Property="AutomationProperties.Name" Value="{Binding SliceUpperCaption, ElementName=Root}" />
+                    </DataTrigger></Style.Triggers>
+                </Style></Thumb.Style>
+            </Thumb>
+            <Thumb x:Name="LowerHandle" Canvas.Left="1" DragStarted="OnDragStarted" DragDelta="OnLowerDrag" DragCompleted="OnDragCompleted" KeyDown="OnHandleKeyDown" MouseDoubleClick="OnNumericInput">
+                <Thumb.Style><Style TargetType="Thumb" BasedOn="{StaticResource Handle}">
+                    <Setter Property="AutomationProperties.Name" Value="{Binding LowerCaption, ElementName=Root}" />
+                    <Style.Triggers><DataTrigger Binding="{Binding IsSliceActive, ElementName=Root}" Value="True">
+                        <Setter Property="AutomationProperties.Name" Value="{Binding SliceLowerCaption, ElementName=Root}" />
+                    </DataTrigger></Style.Triggers>
+                </Style></Thumb.Style>
+            </Thumb>
         </Canvas>
         <Canvas Grid.Row="1" Grid.Column="1" Margin="4,0,0,0" IsHitTestVisible="False">
             <Canvas.Style><Style TargetType="Canvas"><Style.Triggers><DataTrigger Binding="{Binding ColorStyle, ElementName=Root}" Value="tolerance"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger><DataTrigger Binding="{Binding IsEffectivelyCollapsed, ElementName=Root}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></Canvas.Style>
-            <TextBlock x:Name="UpperValueLabel" Text="{Binding Maximum, ElementName=Root, StringFormat={}{0:0.##}}" FontSize="10.5" FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Typography.NumeralAlignment="Tabular" />
+            <TextBlock x:Name="UpperValueLabel" FontSize="10.5" FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Typography.NumeralAlignment="Tabular" />
             <TextBlock x:Name="UpperQuarterLabel" FontSize="10.5" FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Typography.NumeralAlignment="Tabular" />
             <TextBlock x:Name="MiddleLabel" FontSize="10.5" FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Typography.NumeralAlignment="Tabular" />
             <TextBlock x:Name="LowerQuarterLabel" FontSize="10.5" FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Typography.NumeralAlignment="Tabular" />
-            <TextBlock x:Name="LowerValueLabel" Text="{Binding Minimum, ElementName=Root, StringFormat={}{0:0.##}}" FontSize="10.5" FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Typography.NumeralAlignment="Tabular" />
+            <TextBlock x:Name="LowerValueLabel" FontSize="10.5" FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Typography.NumeralAlignment="Tabular" />
         </Canvas>
         <Grid Grid.Row="1" Grid.ColumnSpan="2" Margin="0,0,0,0" IsHitTestVisible="False">
             <Grid.Style><Style TargetType="Grid"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers>

@@ -43,7 +43,7 @@
                 </Grid>
                 <Border Margin="0,12,0,0" Padding="12" Background="{DynamicResource ThreeD.PanelBrush}" BorderBrush="{DynamicResource ThreeD.DividerBrush}" BorderThickness="1">
                     <StackPanel>
-                        <TextBlock FontSize="13" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.R19.SavedInputs, Korean='도구와 입력', English='Tools and inputs'}" />
+                        <TextBlock FontSize="13" FontWeight="SemiBold" Text="{i18n:ThreeDText Key=ThreeD.R19.SavedInputs, Korean='Tool과 입력', English='Tools and inputs'}" />
                         <ItemsControl Margin="0,6,0,0" ItemsSource="{Binding BrowsedRecipe.Steps}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -113,7 +113,7 @@
                         <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,4,0,4" Text="{Binding BrowsedRecipe.Source.Format}" TextWrapping="Wrap" />
                         <TextBlock Grid.Row="2" Margin="0,4,12,4" Foreground="{DynamicResource ThreeD.MutedTextBrush}" TextWrapping="Wrap" Text="{i18n:ThreeDText Key=ThreeD.Recipe.HeightUnit, Korean='높이 단위', English='Height unit'}" />
                         <TextBlock Grid.Row="2" Grid.Column="1" Margin="0,4,0,4" Text="{Binding BrowsedRecipe.Source.Unit}" TextWrapping="Wrap" AutomationProperties.AutomationId="RecipeSourceHeightUnit" />
-                        <TextBlock Grid.Row="3" Margin="0,4,12,4" Foreground="{DynamicResource ThreeD.MutedTextBrush}" TextWrapping="Wrap" Text="{i18n:ThreeDText Key=ThreeD.Recipe.GridSize, Korean='격자 크기 (열 × 행)', English='Grid size (columns × rows)'}" />
+                        <TextBlock Grid.Row="3" Margin="0,4,12,4" Foreground="{DynamicResource ThreeD.MutedTextBrush}" TextWrapping="Wrap" Text="{i18n:ThreeDText Key=ThreeD.Recipe.GridSize, Korean='Grid 크기 (열 × 행)', English='Grid size (columns × rows)'}" />
                         <TextBlock Grid.Row="3" Grid.Column="1" Margin="0,4,0,4" TextWrapping="Wrap" AutomationProperties.AutomationId="RecipeSourceGridSize"><TextBlock.Text><MultiBinding StringFormat="{}{0} × {1}"><Binding Path="BrowsedRecipe.Source.GridWidth" /><Binding Path="BrowsedRecipe.Source.GridHeight" /></MultiBinding></TextBlock.Text></TextBlock>
                         <TextBlock Grid.Row="4" Margin="0,4,12,4" Foreground="{DynamicResource ThreeD.MutedTextBrush}" TextWrapping="Wrap" Text="{i18n:ThreeDText Key=ThreeD.Recipe.Frame, Korean='좌표계', English='Coordinate frame'}" />
                         <TextBlock Grid.Row="4" Grid.Column="1" Margin="0,4,0,4" Text="{Binding BrowsedRecipe.Source.FrameId}" TextWrapping="Wrap" />
@@ -146,10 +146,10 @@
                 </ListBox>
                 <StackPanel Grid.Column="1" Margin="16,0,0,0">
                     <TextBlock Text="{Binding SelectedBrowsedStep.ToolName}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{i18n:ThreeDText Key=ThreeD.Recipe.SelectTool, Korean='검사 도구를 선택하세요.', English='Select an inspection tool.'}">
+                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{i18n:ThreeDText Key=ThreeD.Recipe.SelectTool, Korean='Tool 선택', English='Select tool'}">
                         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding SelectedBrowsedStep}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
                     </TextBlock>
-                    <Expander Margin="0,8,0,0" IsExpanded="False" Header="{i18n:ThreeDText Key=ThreeD.Recipe.ToolIdentity, Korean='도구 식별 정보', English='Tool identity'}">
+                    <Expander Margin="0,8,0,0" IsExpanded="False" Header="{i18n:ThreeDText Key=ThreeD.Recipe.ToolIdentity, Korean='Tool 식별 정보', English='Tool identity'}">
                         <TextBlock Margin="8" Text="{Binding SelectedBrowsedStep.Id}" TextWrapping="Wrap" />
                     </Expander>
                     <TextBlock Margin="0,10,0,4" Text="{i18n:ThreeDText Key=ThreeD.R19.SavedInputs, Korean='입력', English='Inputs'}" Foreground="{DynamicResource ThreeD.MutedTextBrush}" />
@@ -204,7 +204,7 @@
                                             <TextBlock Grid.Row="2" Grid.Column="1" Margin="0,4,0,4" Text="{Binding FrameId}" TextWrapping="Wrap" />
                                             <TextBlock Grid.Row="3" Margin="0,4,12,4" Foreground="{DynamicResource ThreeD.MutedTextBrush}" TextWrapping="Wrap" Text="{i18n:ThreeDText Key=ThreeD.Recipe.InputFormat, Korean='입력 형식', English='Input format'}" />
                                             <TextBlock Grid.Row="3" Grid.Column="1" Margin="0,4,0,4" Text="{Binding SourceBinding.Format}" TextWrapping="Wrap" />
-                                            <TextBlock Grid.Row="4" Margin="0,4,12,4" Foreground="{DynamicResource ThreeD.MutedTextBrush}" TextWrapping="Wrap" Text="{i18n:ThreeDText Key=ThreeD.Recipe.GridSize, Korean='격자 크기 (열 × 행)', English='Grid size (columns × rows)'}" />
+                                            <TextBlock Grid.Row="4" Margin="0,4,12,4" Foreground="{DynamicResource ThreeD.MutedTextBrush}" TextWrapping="Wrap" Text="{i18n:ThreeDText Key=ThreeD.Recipe.GridSize, Korean='Grid 크기 (열 × 행)', English='Grid size (columns × rows)'}" />
                                             <TextBlock Grid.Row="4" Grid.Column="1" Margin="0,4,0,4" TextWrapping="Wrap" AutomationProperties.AutomationId="RecipeRegionGridSize"><TextBlock.Text><MultiBinding StringFormat="{}{0} × {1}"><Binding Path="SourceBinding.GridWidth" /><Binding Path="SourceBinding.GridHeight" /></MultiBinding></TextBlock.Text></TextBlock>
                                         </Grid>
                                     </Expander>
@@ -213,7 +213,7 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <TextBlock Text="{i18n:ThreeDText Key=ThreeD.R19.RegionSelectionEmpty, Korean='이 레시피에는 저장된 영역 선택이 없습니다.', English='This recipe has no saved region selections.'}" TextWrapping="Wrap">
+                <TextBlock Text="{i18n:ThreeDText Key=ThreeD.R19.RegionSelectionEmpty, Korean='저장된 영역 없음', English='No saved regions'}" TextWrapping="Wrap">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
                             <Setter Property="Visibility" Value="Collapsed" />
@@ -376,7 +376,7 @@
                                             <Setter Property="BorderBrush" Value="Transparent" />
                                             <Setter Property="BorderThickness" Value="1" />
                                             <Setter Property="Tag" Value="{Binding DataContext.RemoveRecentTeachingRecipeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                            <Setter Property="ToolTip" Value="{Binding Path}" />
+                                            <Setter Property="ToolTip" Value="{Binding Name}" />
                                             <Setter Property="ContextMenu">
                                                 <Setter.Value>
                                                     <ContextMenu>
@@ -453,7 +453,7 @@
                                             </Style.Triggers>
                                         </Style>
                                     </StackPanel.Style>
-                                    <TextBlock Text="{i18n:ThreeDText Key=ThreeD.R19.RecentRecipeSearchEmpty, Korean='검색 결과가 없습니다.', English='No recipes match this search.'}" TextAlignment="Center" TextWrapping="Wrap">
+                                    <TextBlock Text="{i18n:ThreeDText Key=ThreeD.R19.RecentRecipeSearchEmpty, Korean='검색 결과 없음', English='No matches'}" TextAlignment="Center" TextWrapping="Wrap">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Visibility" Value="Collapsed" />
@@ -463,18 +463,7 @@
                                             </Style>
                                         </TextBlock.Style>
                                     </TextBlock>
-                                    <TextBlock Text="{i18n:ThreeDText Key=ThreeD.R19.RecentRecipeSearchEmptyHint, Korean='검색어나 필터를 바꾸거나 초기화하세요.', English='Change or clear the search or filters.'}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Visibility="{Binding HasRecentRecipeFilter, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                    <TextBlock Text="{i18n:ThreeDText Key=ThreeD.R19.RecentRecipeEmpty, Korean='최근 레시피가 없습니다.', English='There are no recent recipes.'}" TextAlignment="Center" TextWrapping="Wrap">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding HasRecentRecipeFilter}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                    <TextBlock Margin="0,4,0,0" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{i18n:ThreeDText Key=ThreeD.R19.RecentRecipeEmptyHint, Korean='기존 레시피 열기에서 레시피를 찾아 여세요.', English='Find and open a recipe from Open Existing Recipe.'}" TextAlignment="Center" TextWrapping="Wrap">
+                                    <TextBlock Text="{i18n:ThreeDText Key=ThreeD.R19.RecentRecipeEmpty, Korean='최근 레시피 없음', English='No recent recipes'}" TextAlignment="Center" TextWrapping="Wrap">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Visibility" Value="Visible" />
@@ -569,7 +558,7 @@
                                 </ListBox.ItemContainerStyle>
                                 <ListBoxItem Padding="8,9" Tag="overview" Content="{i18n:ThreeDText Key=ThreeD.R19.RecipeOverview, Korean='요약', English='Overview'}" />
                                 <ListBoxItem Padding="8,9" Tag="input" Content="{i18n:ThreeDText Key=ThreeD.R19.RecipeInputConditions, Korean='입력 조건', English='Input conditions'}" />
-                                <ListBoxItem Padding="8,9" Tag="tools" Content="{i18n:ThreeDText Key=ThreeD.R19.RecipeTools, Korean='검사 도구', English='Inspection tools'}" />
+                                <ListBoxItem Padding="8,9" Tag="tools" Content="{i18n:ThreeDText Key=ThreeD.R19.RecipeTools, Korean='검사 Tool', English='Inspection tools'}" />
                                 <ListBoxItem Padding="8,9" Tag="regions" Content="{i18n:ThreeDText Key=ThreeD.R19.RecipeRegions, Korean='검사 영역', English='Inspection regions'}" />
                                 <ListBoxItem Padding="8,9" Tag="criteria" Content="{i18n:ThreeDText Key=ThreeD.R19.RecipeCriteria, Korean='판정 조건', English='Inspection criteria'}" />
                             </ListBox>

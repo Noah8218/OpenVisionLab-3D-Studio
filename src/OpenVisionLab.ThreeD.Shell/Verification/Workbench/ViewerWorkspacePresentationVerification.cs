@@ -684,6 +684,12 @@ internal static class ViewerWorkspacePresentationVerification
                 && viewerSourceLoaded
                 && mainViewer.CurrentC3DSourcePath == authoredWorkbench.Source.Path,
                 $"opened={recipeOpened};viewerLoaded={viewerSourceLoaded};viewer={mainViewer.CurrentC3DSourcePath};source={authoredWorkbench.Source.Path}");
+            var initialCamera = mainViewer.CaptureCameraState();
+            Check("U09 fresh C3D starts in fitted ISO with only the floor grid hidden",
+                initialCamera is { ProjectionMode: ViewerProjectionMode.Orthographic, YawDegrees: -45, PitchDegrees: 35.264 }
+                && initialCamera.IsValid && !mainViewer.HostState.Presentation.FloorGridVisible,
+                $"camera={initialCamera};floor={mainViewer.HostState.Presentation.FloorGridVisible}");
+            VerifyDataSwitchLayout(layoutWorkspaceView, layoutTestWindow, viewerDataButtons, Check);
             mainPresentationBar.Presentation.OpenDisplaySettingsCommand.Execute(null);
             layoutTestWindow.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(layoutTestWindow.UpdateLayout));
             var distributionRadio = OpenVisionLab.ThreeD.Shell.Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<RadioButton>(viewerDisplaySettingsPopup.Child)
@@ -888,16 +894,60 @@ internal static class ViewerWorkspacePresentationVerification
                 $"footer={viewerBottomStatus.ActualHeight};coordinate={cubeViewModel.DisplayedCoordinateCaption}");
             var cubeHome = (Button)mainViewer.FindName("CubeHomeButton");
             var cubeProjectionButtons = (StackPanel)mainViewer.FindName("CubeProjectionButtons");
+            bool BothCubeButtonsFit()
+            {
+                var projection = cubeProjection.TransformToAncestor(cubePanel).TransformBounds(new Rect(cubeProjection.RenderSize));
+                var home = cubeHome.TransformToAncestor(cubePanel).TransformBounds(new Rect(cubeHome.RenderSize));
+                var panel = new Rect(cubePanel.RenderSize);
+                panel.Inflate(0.01, 0.01);
+                return panel.Contains(projection) && panel.Contains(home) && projection.Right <= home.Left
+                    && projection.Width >= cubeProjection.DesiredSize.Width - 0.01
+                    && home.Width + cubeHome.Margin.Left >= cubeHome.DesiredSize.Width - 0.01;
+            }
             Check("D41 perspective and reset remain together below the Compact cube",
                 cubeProjection.ActualHeight == 20 && cubeHome.ActualHeight == 20
                 && cubeProjection.TranslatePoint(new Point(), cubeProjectionButtons).Y == cubeHome.TranslatePoint(new Point(), cubeProjectionButtons).Y
-                && cubeProjectionButtons.ActualHeight == 20 && ReferenceEquals(cubeHome.Command, cubeViewModel.SetCameraOrientationCommand),
+                && BothCubeButtonsFit() && cubeProjectionButtons.ActualHeight == 20 && ReferenceEquals(cubeHome.Command, cubeViewModel.SetCameraOrientationCommand),
                 $"buttons={cubeProjectionButtons.ActualWidth}x{cubeProjectionButtons.ActualHeight};projection={cubeProjection.ActualWidth};home={cubeHome.ActualWidth}");
+            OpenVisionLab.ThreeD.Viewer.Hosting.IOpenVisionThreeDViewerHost cameraHost = mainViewer;
+            cameraHost.UseTopView();
+            var topCamera = cameraHost.CaptureCameraState();
+            cameraHost.UseIsoView();
+            var isoCamera = cameraHost.CaptureCameraState();
+            var wideWidth = mainViewer.Width;
+            mainViewer.Width = 300;
+            layoutTestWindow.UpdateLayout();
+            var splitCamera = cameraHost.CaptureCameraState();
+            mainViewer.Width = wideWidth;
+            layoutTestWindow.UpdateLayout();
+            Check("U09 fitted ISO follows a narrow viewport and returns to its original framing",
+                splitCamera.OrthographicHeight > isoCamera.OrthographicHeight && cameraHost.CaptureCameraState() == isoCamera,
+                $"full={isoCamera};split={splitCamera};restored={cameraHost.CaptureCameraState()}");
+            cubeViewModel.ZoomCamera(0.7);
+            cubeViewModel.Pan(0.25, 0, 0);
+            var manualCamera = cameraHost.CaptureCameraState();
+            mainViewer.Width = 300;
+            layoutTestWindow.UpdateLayout();
+            Check("U09 split preserves manual pan and zoom", cameraHost.CaptureCameraState() == manualCamera,
+                $"manual={manualCamera};split={cameraHost.CaptureCameraState()}");
+            cameraHost.UseIsoView();
+            cameraHost.TryApplyCameraState(splitCamera);
+            mainViewer.Width = wideWidth;
+            layoutTestWindow.UpdateLayout();
+            Check("U09 a restored pose matching the fit remains fixed on resize",
+                cameraHost.CaptureCameraState() == splitCamera, $"saved={splitCamera};actual={cameraHost.CaptureCameraState()}");
+            cameraHost.UsePerspectiveView();
             var projectionToggleBefore = mainViewer.CaptureCameraState();
+            Check("U09 Top, ISO and legacy perspective use the actual Viewer without inspection",
+                topCamera is { ProjectionMode: ViewerProjectionMode.TopOrthographic, PitchDegrees: 90 }
+                && isoCamera is { ProjectionMode: ViewerProjectionMode.Orthographic, YawDegrees: -45, PitchDegrees: 35.264 }
+                && projectionToggleBefore is { ProjectionMode: ViewerProjectionMode.Perspective, YawDegrees: -24, PitchDegrees: 42 }
+                && !authoredWorkbench.IsDirty && mainViewer.HostState.Inspection.PublishedResultCount == 0,
+                $"top={topCamera};iso={isoCamera};perspective={projectionToggleBefore}");
             cubeProjection.Command!.Execute(null);
             mainViewer.UpdateLayout();
             Check("D41 orthographic caption retains one projection/reset row",
-                cubeViewModel.IsOrthographicView && cubeProjectionButtons.ActualHeight == 20
+                cubeViewModel.IsOrthographicView && BothCubeButtonsFit() && cubeProjectionButtons.ActualHeight == 20
                 && cubeProjection.TranslatePoint(new Point(), cubeProjectionButtons).Y == cubeHome.TranslatePoint(new Point(), cubeProjectionButtons).Y,
                 $"buttons={cubeProjectionButtons.ActualWidth}x{cubeProjectionButtons.ActualHeight};projection={((TextBlock)mainViewer.FindName("CubeOrthographicCaption")).Text}");
             var orthographicToggleState = mainViewer.CaptureCameraState();
@@ -952,7 +1002,7 @@ internal static class ViewerWorkspacePresentationVerification
                     ((TextBlock)mainViewer.FindName("CubeOrthographicCaption")).Text == "Ortho"
                     && cubeHome.Content as string == OpenVisionLab.ThreeD.Viewer.Localization.ViewerLocalization.Shared.Resolve("ThreeD.Viewer.HomeView", "초기화", "Home")
                     && cubeProjectionButtons.ActualHeight == 20 && projectionBounds.Top == homeBounds.Top
-                    && projectionBounds.Left >= 0 && homeBounds.Right <= nativeViewport.ActualWidth,
+                    && BothCubeButtonsFit() && projectionBounds.Left >= 0 && homeBounds.Right <= nativeViewport.ActualWidth,
                     $"buttons={cubeProjectionButtons.ActualWidth}x{cubeProjectionButtons.ActualHeight};projection={projectionBounds};home={homeBounds};caption={cubeHome.Content}");
             }
             finally
@@ -963,6 +1013,8 @@ internal static class ViewerWorkspacePresentationVerification
             }
             mainViewer.FitAll();
             mainViewer.UpdateLayout();
+            var defaultFloor = mainPresentationBar.Presentation!.FloorGridVisible;
+            mainPresentationBar.Presentation.FloorGridVisible = true;
             var floorLabels = (Canvas)mainViewer.FindName("ViewerFloorLabels");
             var refreshFloorLabels = typeof(OpenVisionThreeDViewerControl).GetMethod("UpdateC3DFloorLabels", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             refreshFloorLabels.Invoke(mainViewer, null);
@@ -997,15 +1049,16 @@ internal static class ViewerWorkspacePresentationVerification
                 && mainViewer.HostState.Inspection.PublishedResultCount == 0 && !authoredWorkbench.IsDirty,
                 $"floor={floorLabels.Visibility};published={mainViewer.HostState.Inspection.PublishedResultCount}");
             cubeViewModel.C3DSampleVisible = true;
+            mainPresentationBar.Presentation.FloorGridVisible = defaultFloor;
             mainViewer.TryApplyCameraState(cubeCameraBefore);
             mainViewer.UpdateLayout();
             Check("v3 real Viewer menu moves into its pane header without changing command ownership",
                 ReferenceEquals(paneMenuHost.Content, nativeMenu) && ReferenceEquals(nativeMenu.DataContext, cubeViewModel)
                 && ReferenceEquals(nativeFitRoi.Command, cubeViewModel.FitRoiCommand)
                 && nativeToolbar.Visibility == Visibility.Collapsed && nativeMenu.ActualHeight == 28
-                && cubePanel.Width == 80 && cubeViewport.Height == 80 && cubeProjection.ActualHeight == 20
+                && cubeViewport.ActualWidth == 80 && cubeViewport.Height == 80 && cubeProjection.ActualHeight == 20 && BothCubeButtonsFit()
                 && !authoredWorkbench.IsDirty && !authoredWorkbench.IsOrderedRunRunning,
-                $"menu={nativeMenu.ActualWidth}x{nativeMenu.ActualHeight};toolbar={nativeToolbar.Visibility};cube={cubePanel.Width}/{cubeViewport.Height};projection={cubeProjection.ActualHeight}");
+                $"menu={nativeMenu.ActualWidth}x{nativeMenu.ActualHeight};toolbar={nativeToolbar.Visibility};cube={cubeViewport.ActualWidth}/{cubeViewport.Height};projection={cubeProjection.ActualHeight}");
             mainViewer.SetWorkspaceHeaderHost(null, false);
             mainViewer.UpdateLayout();
             Check("detached Viewer restores its own menu before a workspace reattaches it",
@@ -1105,35 +1158,67 @@ internal static class ViewerWorkspacePresentationVerification
                 OpenVisionLab.ThreeD.Viewer.Rendering.WpfScreenshotCapture.Capture(mainViewer).Bitmap,
                 Path.ChangeExtension(reportPath, ".short-legend.png"));
             mainViewer.Height = 540;
-            mainViewer.UpdateLayout();
+            void SettleLegend() => mainViewer.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(mainViewer.UpdateLayout));
+            SettleLegend();
             var roomyLegendBounds = nativeLegend.TransformToAncestor(nativeSurface).TransformBounds(new Rect(nativeLegend.RenderSize));
             var roomyCubeBounds = cubePanel.TransformToAncestor(nativeSurface).TransformBounds(new Rect(cubePanel.RenderSize));
+            var continuousLabels = new[] { "UpperValueLabel", "UpperQuarterLabel", "MiddleLabel", "LowerQuarterLabel", "LowerValueLabel" }
+                .Select(name => (TextBlock)contextualLegend.FindName(name)).ToArray();
+            var expectedLabels = Enumerable.Range(0, 5).Select(index =>
+                (cubeViewModel.C3DHeightColorMaximumRaw * (4 - index) / 4 + cubeViewModel.C3DHeightColorMinimumRaw * index / 4).ToString("0.##", CultureInfo.CurrentCulture));
+            var originalLegendInformation = contextualLegend.Information;
             Check("V5 sufficient pane space restores all five values and saved expansion without camera or inspection changes",
                 !contextualLegend.IsCompactLayout && !contextualLegend.IsEffectivelyCollapsed && contextualLegend.IsCollapsed == savedLegendCollapse
-                && collapseButton.IsEnabled && compactInformation.IsVisible && !roomyCubeBounds.IntersectsWith(roomyLegendBounds)
+                && collapseButton.IsEnabled && contextualLegend.ColorStyle == "continuous" && !compactInformation.IsVisible
+                && informationScroll.Visibility == Visibility.Collapsed && !string.IsNullOrWhiteSpace(originalLegendInformation)
+                && Equals(contextualLegend.ToolTip, originalLegendInformation) && !roomyCubeBounds.IntersectsWith(roomyLegendBounds)
                 && roomyLegendBounds.Bottom <= nativeSurface.ActualHeight
-                && OpenVisionLab.ThreeD.Shell.Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<TextBlock>(nativeLegend).Count(text => text.FontFamily.Source.StartsWith("Segoe UI Variable Text", StringComparison.Ordinal) && text.Typography.NumeralAlignment == FontNumeralAlignment.Tabular && text.IsVisible) == 5
+                && continuousLabels.All(text => text.IsVisible && text.ActualWidth > 0 && text.ActualHeight > 0
+                    && text.FontFamily.Source.StartsWith("Segoe UI Variable Text", StringComparison.Ordinal) && text.Typography.NumeralAlignment == FontNumeralAlignment.Tabular)
+                && continuousLabels.Select(text => text.Text).SequenceEqual(expectedLabels)
                 && mainViewer.CaptureCameraState() == cameraBeforeChrome
                 && mainViewer.HostState.Inspection.PublishedResultCount == mainInspectionBeforePresentation.PublishedResultCount,
-                $"surface={nativeSurface.RenderSize};legend={roomyLegendBounds};saved={contextualLegend.IsCollapsed};effective={contextualLegend.IsEffectivelyCollapsed}");
-            var originalLegendInformation = contextualLegend.Information;
-            var longLegendInformation = string.Concat(Enumerable.Repeat("긴_입력_맵_이름_1280x840_", 12)) + ".C3D\n결측 15.5%\n범위 밖 ↓10.0% ↑10.0%";
-            contextualLegend.SetCurrentValue(HeightLegendRangeBar.InformationProperty, longLegendInformation);
-            mainViewer.UpdateLayout();
+                $"surface={nativeSurface.RenderSize};legend={roomyLegendBounds};style={contextualLegend.ColorStyle};ticks={string.Join(',', continuousLabels.Select(text => text.Text))};scroll={informationScroll.Visibility}");
+            var originalOptions = cubeViewModel.HeightDisplayOptions;
             var rangeBeforeInformationScroll = (contextualLegend.Minimum, contextualLegend.Maximum);
-            informationScroll.ScrollToBottom();
-            mainViewer.UpdateLayout();
-            Check("V5 long map information wraps and scrolls to its final statistics within the pane",
-                compactInformation.Text == longLegendInformation && compactInformation.TextWrapping == TextWrapping.Wrap
-                && informationScroll.ActualHeight <= 60 && informationScroll.ScrollableHeight > 0 && informationScroll.VerticalOffset > 0
-                && (contextualLegend.Minimum, contextualLegend.Maximum) == rangeBeforeInformationScroll
-                && contextualLegend.IsCollapsed == savedLegendCollapse && !authoredWorkbench.IsDirty,
-                $"information={informationScroll.ActualHeight};scroll={informationScroll.VerticalOffset}/{informationScroll.ScrollableHeight};range={rangeBeforeInformationScroll}");
-            OpenVisionLab.ThreeD.Viewer.Rendering.WpfScreenshotCapture.Save(
-                OpenVisionLab.ThreeD.Viewer.Rendering.WpfScreenshotCapture.Capture(mainViewer).Bitmap,
-                Path.ChangeExtension(reportPath, ".long-map-information.png"));
-            contextualLegend.SetCurrentValue(HeightLegendRangeBar.InformationProperty, originalLegendInformation);
-            informationScroll.ScrollToTop();
+            var longLegendInformation = string.Concat(Enumerable.Repeat("긴_입력_맵_이름_1280x840_", 12)) + ".C3D\n값 없음 15.5%\n범위 밖 ↓10.0% ↑10.0%";
+            var styleBinding = contextualLegend.GetBindingExpression(HeightLegendRangeBar.ColorStyleProperty)!;
+            var informationBinding = contextualLegend.GetBindingExpression(HeightLegendRangeBar.InformationProperty)!;
+            try
+            {
+                // Exercise only the bound legend control. There is no executed measurement in this Viewer fixture.
+                contextualLegend.SetCurrentValue(HeightLegendRangeBar.ColorStyleProperty, "tolerance");
+                contextualLegend.SetCurrentValue(HeightLegendRangeBar.InformationProperty, longLegendInformation);
+                SettleLegend();
+                informationScroll.ScrollToBottom();
+                SettleLegend();
+                Check("V5 long map information wraps and scrolls to its final statistics within the tolerance pane",
+                    contextualLegend.ColorStyle == "tolerance" && compactInformation.IsVisible && informationScroll.IsVisible
+                    && continuousLabels.All(text => !text.IsVisible) && compactInformation.Text == longLegendInformation
+                    && compactInformation.TextWrapping == TextWrapping.Wrap && cubeViewModel.HeightDisplayOptions == originalOptions
+                    && informationScroll.ActualHeight is > 0 and <= 60 && informationScroll.ScrollableHeight > 0
+                    && informationScroll.VerticalOffset > 0 && Math.Abs(informationScroll.VerticalOffset - informationScroll.ScrollableHeight) < 1
+                    && (contextualLegend.Minimum, contextualLegend.Maximum) == rangeBeforeInformationScroll
+                    && contextualLegend.IsCollapsed == savedLegendCollapse && !authoredWorkbench.IsDirty
+                    && mainViewer.CaptureCameraState() == cameraBeforeChrome
+                    && mainViewer.HostState.Inspection.PublishedResultCount == mainInspectionBeforePresentation.PublishedResultCount,
+                    $"isolated control;style={contextualLegend.ColorStyle};information={informationScroll.ActualHeight};scroll={informationScroll.VerticalOffset}/{informationScroll.ScrollableHeight};range={rangeBeforeInformationScroll}");
+                OpenVisionLab.ThreeD.Viewer.Rendering.WpfScreenshotCapture.Save(
+                    OpenVisionLab.ThreeD.Viewer.Rendering.WpfScreenshotCapture.Capture(layoutTestWindow).Bitmap,
+                    Path.ChangeExtension(reportPath, ".long-map-information.png"));
+            }
+            finally
+            {
+                informationScroll.ScrollToTop();
+                styleBinding.UpdateTarget();
+                informationBinding.UpdateTarget();
+                SettleLegend();
+            }
+            Check("V5 the original bound continuous legend returns after the isolated tolerance fixture",
+                cubeViewModel.HeightDisplayOptions == originalOptions && contextualLegend.Information == originalLegendInformation
+                && ReferenceEquals(informationBinding, contextualLegend.GetBindingExpression(HeightLegendRangeBar.InformationProperty))
+                && ReferenceEquals(styleBinding, contextualLegend.GetBindingExpression(HeightLegendRangeBar.ColorStyleProperty))
+                && continuousLabels.All(text => text.IsVisible) && !informationScroll.IsVisible, contextualLegend.ColorStyle);
             contextualLegend.SetCurrentValue(HeightLegendRangeBar.IsCollapsedProperty, true);
             mainViewer.Height = 240;
             mainViewer.UpdateLayout();
@@ -1245,6 +1330,7 @@ internal static class ViewerWorkspacePresentationVerification
                 && authoredWorkbench.HeightViewerPane.HeightImage.Frame?.SourcePath == authoredWorkbench.HeightViewerPane.SourcePath,
                 $"native={firstFourHeightView.HasNativeCoordinateImage};image={firstFourHeightImage.RenderSize};frame={authoredWorkbench.HeightViewerPane.HeightImage.Frame?.SourcePath}");
             var heightLegendModel = authoredWorkbench.HeightViewerPane.HeightImage;
+            HeightPinVerification.Verify(authoredWorkbench, firstFourHeightView, Check);
             var savedHeightLegendCollapse = heightLegendModel.IsHeightLegendCollapsed;
             heightLegendModel.IsHeightLegendCollapsed = false;
             var heightLegendFixture = new HeightImageViewerView { DataContext = heightLegendModel, UseEmbeddedChrome = true };
@@ -1598,9 +1684,9 @@ internal static class ViewerWorkspacePresentationVerification
                 var footerRuns = ((DockPanel)((Border)chartFixture.FindName("ProfileFooter")).Child).Children.OfType<TextBlock>().SelectMany(text => text.Inlines.OfType<System.Windows.Documents.Run>()).Select(run => run.Text).ToArray();
                 var cellUnit = ThreeDLocalization.Shared.Resolve("ThreeD.Profile.Cells", " 셀", " cells");
                 Check("D45 profile keeps raw/cell units visible and calibration identity accessible without a duplicate footer caption",
-                    calibrationCaption.Header?.ToString() == "교정 없음"
+                    calibrationCaption.Header?.ToString() == "Calibration 없음"
                     && footerRuns.Contains(cellUnit)
-                    && !footerRuns.Any(text => text.Contains("교정 없음", StringComparison.Ordinal)),
+                    && !footerRuns.Any(text => text.Contains("Calibration 없음", StringComparison.Ordinal)),
                     $"calibration={calibrationCaption.Header};footer={string.Concat(footerRuns)};unit={cellUnit}");
                 Check("D44 linked cursor selects the actual valid B endpoint", mainViewer.TrySetHeightProfileCursor(1), "valid endpoint; the source midpoint may be missing");
                 chartTestWindow.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(chartTestWindow.UpdateLayout));
@@ -1766,7 +1852,7 @@ internal static class ViewerWorkspacePresentationVerification
             chartFixture.UseTeachingDrawerLayout = true;
             chartTestWindow.UpdateLayout();
             Check("D53 drawer missing band is labeled and separate valid segments stay disconnected",
-                chartCanvas.Children.OfType<TextBlock>().Any(text => text.Text == "결측")
+                chartCanvas.Children.OfType<TextBlock>().Any(text => text.Text == "값 없음")
                 && chartCanvas.Children.OfType<Canvas>().Single().Children.Count == 0
                 && chartCanvas.Children.OfType<System.Windows.Shapes.Path>().Any(path => path.Stroke is not null && path.Data is PathGeometry { Figures.Count: 2 }),
                 "isolated missing-section render fixture; no interpolation across a missing band");
@@ -1787,7 +1873,7 @@ internal static class ViewerWorkspacePresentationVerification
             chartTestWindow.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(chartTestWindow.UpdateLayout));
             var selectCaption = (TextBlock)chartFixture.FindName("DrawerProfileEmptyMessage");
             Check("D53 drawer with actual input and no A/B gives the HTML section-tool instruction",
-                selectCaption.IsVisible && selectCaption.Text == "단면 도구(S)로 3D 또는 높이 보기에서 A–B를 그리세요"
+                selectCaption.IsVisible && selectCaption.Text == "단면(S) · 3D 또는 높이 보기에서 A–B 지정"
                 && !((HeightProfileViewModel)chartFixture.DataContext).ProfileAllSamplesMissing,
                 $"text={selectCaption.Text};visible={selectCaption.IsVisible}");
             var actualDrawerAdapter = chartFixture.DataContext;
@@ -1795,7 +1881,7 @@ internal static class ViewerWorkspacePresentationVerification
             chartFixture.SetCurrentValue(HeightProfileView.ProfileStateProperty, beforeCursorLeave with { ValidSampleCount = 0, MissingSampleCount = 2, PathData = string.Empty, LinkedCursorVisible = false });
             chartTestWindow.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(chartTestWindow.UpdateLayout));
             Check("D53 isolated all-missing snapshot shows an explicit message without stale axes or cursor",
-                selectCaption.IsVisible && selectCaption.Text == "단면 구간이 모두 결측입니다" && chartCanvas.Children.Count == 0
+                selectCaption.IsVisible && selectCaption.Text == "단면 데이터 없음" && chartCanvas.Children.Count == 0
                 && ((Grid)chartFixture.FindName("ProfileChartBody")).Children.OfType<DockPanel>().All(header => header.Visibility == Visibility.Collapsed)
                 && ((Grid)chartFixture.FindName("ProfileChartBody")).Children.OfType<Grid>().All(header => header.Visibility == Visibility.Collapsed),
                 "isolated View binding fixture; message replaces both information rows; actual endpoint selection rejects missing cells");
@@ -1895,10 +1981,10 @@ internal static class ViewerWorkspacePresentationVerification
                         && Grid.GetRow(settingsActions) == 3,
                         $"scroll={scrollBounds};action={actionBounds};input={pickerBounds}");
                     SelectSettingsTab("EditorRegionTab");
-                    var appliedRoiColumn = OpenVisionLab.ThreeD.Shell.Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<TextBox>(settingsView).Single(editor => AutomationProperties.GetAutomationId(editor) == "AppliedRoiColumn");
-                    var appliedRoiRow = OpenVisionLab.ThreeD.Shell.Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<TextBox>(settingsView).Single(editor => AutomationProperties.GetAutomationId(editor) == "AppliedRoiRow");
-                    var appliedRoiWidth = OpenVisionLab.ThreeD.Shell.Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<TextBox>(settingsView).Single(editor => AutomationProperties.GetAutomationId(editor) == "AppliedRoiColumnCount");
-                    var appliedRoiHeight = OpenVisionLab.ThreeD.Shell.Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<TextBox>(settingsView).Single(editor => AutomationProperties.GetAutomationId(editor) == "AppliedRoiRowCount");
+                    var appliedRoiColumn = OpenVisionLab.ThreeD.Shell.Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<TextBox>(settingsView).Single(editor => editor.IsVisible && editor.DataContext is SelectedToolRegionItem { IsActive: true } && AutomationProperties.GetAutomationId(editor) == "AppliedRoiColumn");
+                    var appliedRoiRow = OpenVisionLab.ThreeD.Shell.Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<TextBox>(settingsView).Single(editor => editor.IsVisible && editor.DataContext is SelectedToolRegionItem { IsActive: true } && AutomationProperties.GetAutomationId(editor) == "AppliedRoiRow");
+                    var appliedRoiWidth = OpenVisionLab.ThreeD.Shell.Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<TextBox>(settingsView).Single(editor => editor.IsVisible && editor.DataContext is SelectedToolRegionItem { IsActive: true } && AutomationProperties.GetAutomationId(editor) == "AppliedRoiColumnCount");
+                    var appliedRoiHeight = OpenVisionLab.ThreeD.Shell.Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<TextBox>(settingsView).Single(editor => editor.IsVisible && editor.DataContext is SelectedToolRegionItem { IsActive: true } && AutomationProperties.GetAutomationId(editor) == "AppliedRoiRowCount");
                     var appliedRectangle = previewWorkbench.SelectedToolWorkspace.ActiveRegion?.Rectangle;
                     Check("v3 ROI fields display the actual applied rectangle and preserve explicit editing",
                         appliedRectangle is not null && appliedRoiColumn.Text == appliedRectangle.Column.ToString()
@@ -1907,25 +1993,8 @@ internal static class ViewerWorkspacePresentationVerification
                         && new[] { appliedRoiColumn, appliedRoiRow, appliedRoiWidth, appliedRoiHeight }.All(editor => editor.IsReadOnly)
                         && !previewWorkbench.IsDirty && !previewWorkbench.IsOrderedRunRunning && !previewWorkbench.IsSelectedStepPreviewRunning,
                         $"rectangle={appliedRectangle};column={appliedRoiColumn.Text};row={appliedRoiRow.Text};width={appliedRoiWidth.Text};height={appliedRoiHeight.Text}");
-                    var settingsWidthBeforeRoiCheck = settingsView.Width;
-                    foreach (var (viewWidth, expectedFieldWidth) in new[] { (286d, 128d), (316d, 143d) })
-                    {
-                        settingsView.Width = viewWidth;
-                        settingsTestWindow.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(settingsTestWindow.UpdateLayout));
-                        var roiFields = new[] { appliedRoiColumn, appliedRoiRow, appliedRoiWidth, appliedRoiHeight };
-                        var columnBounds = appliedRoiColumn.TransformToAncestor(settingsView).TransformBounds(new Rect(appliedRoiColumn.RenderSize));
-                        var rowBounds = appliedRoiRow.TransformToAncestor(settingsView).TransformBounds(new Rect(appliedRoiRow.RenderSize));
-                        var widthBounds = appliedRoiWidth.TransformToAncestor(settingsView).TransformBounds(new Rect(appliedRoiWidth.RenderSize));
-                        var verticalBar = (ScrollBar)settingsScroller.Template.FindName("PART_VerticalScrollBar", settingsScroller);
-                        var fieldWidthWithGutter = expectedFieldWidth - verticalBar.ActualWidth / 2;
-                        Check($"ROI fields retain equal 30px rows and 10px gaps beside the approved scrollbar gutter at {viewWidth}px",
-                            roiFields.All(editor => Math.Abs(editor.ActualHeight - 30) < 0.25 && Math.Abs(editor.ActualWidth - fieldWidthWithGutter) < 0.25)
-                            && Math.Abs(rowBounds.Left - columnBounds.Right - 10) < 0.25
-                            && Math.Abs(widthBounds.Top - columnBounds.Top - 59.4) < 0.25,
-                            $"field={appliedRoiColumn.ActualWidth:F2}x{appliedRoiColumn.ActualHeight:F2};gap={rowBounds.Left - columnBounds.Right:F2};rowDelta={widthBounds.Top - columnBounds.Top:F2}");
-                    }
-                    settingsView.Width = settingsWidthBeforeRoiCheck;
-                    settingsTestWindow.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(settingsTestWindow.UpdateLayout));
+                    VerifyCompactRoi(settingsView, settingsTestWindow, previewWorkbench,
+                        [appliedRoiColumn, appliedRoiRow, appliedRoiWidth, appliedRoiHeight], Check);
                     OpenVisionLab.ThreeD.Viewer.Rendering.WpfScreenshotCapture.Save(
                         OpenVisionLab.ThreeD.Viewer.Rendering.WpfScreenshotCapture.Capture(settingsView).Bitmap,
                         Path.ChangeExtension(reportPath, ".settings-input-290.png"));
@@ -1974,7 +2043,7 @@ internal static class ViewerWorkspacePresentationVerification
                     acceptanceGrid.CommitPendingEdit(out _);
                     var parameterDraft = (ThicknessStepProperties)previewWorkbench.SelectedToolWorkspace.ParameterDraft!;
                     Check("v3 normal settings place both thickness limits in Decision and keep the same draft",
-                        conditionsGrid.VisiblePropertyCount == 1 && acceptanceGrid.VisiblePropertyCount == 2
+                        conditionsGrid.VisiblePropertyCount == 2 && acceptanceGrid.VisiblePropertyCount == 2
                         && conditionsGrid.ShowAdvancedParameters && advancedSamples.IsChecked == true && advancedSamples.Visibility == Visibility.Collapsed
                         && ReferenceEquals(conditionsGrid.SelectedObject, parameterDraft) && ReferenceEquals(acceptanceGrid.SelectedObject, parameterDraft)
                         && previewWorkbench.IsDirty == parameterDisplayDirtyBefore && !previewWorkbench.IsOrderedRunRunning && !previewWorkbench.IsSelectedStepPreviewRunning,
@@ -1984,9 +2053,9 @@ internal static class ViewerWorkspacePresentationVerification
                     var conditionNames = TypeDescriptor.GetProperties(((System.Windows.Controls.WpfPropertyGrid.PropertyGrid)conditionsGrid.FindName("InnerGrid")).SelectedObject).Cast<PropertyDescriptor>().Select(property => property.Name).ToArray();
                     var decisionNames = TypeDescriptor.GetProperties(((System.Windows.Controls.WpfPropertyGrid.PropertyGrid)acceptanceGrid.FindName("InnerGrid")).SelectedObject).Cast<PropertyDescriptor>().Select(property => property.Name).ToArray();
                     Check("v3 Conditions and Decision preserve every thickness parameter without duplication",
-                        conditionNames.SequenceEqual(new[] { nameof(ThicknessStepProperties.MinimumValidSampleCount) })
+                        conditionNames.ToHashSet().SetEquals(new[] { nameof(ThicknessStepProperties.MinimumValidSampleCount), nameof(ThicknessStepProperties.MaximumReferenceFitRms) })
                         && decisionNames.ToHashSet().SetEquals(new[] { nameof(ThicknessStepProperties.MinimumThickness), nameof(ThicknessStepProperties.MaximumThickness) })
-                        && conditionsGrid.VisiblePropertyCount + acceptanceGrid.VisiblePropertyCount == 3,
+                        && conditionsGrid.VisiblePropertyCount + acceptanceGrid.VisiblePropertyCount == 4,
                         $"conditions={string.Join(",", conditionNames)};decision={string.Join(",", decisionNames)}");
                     var applyParameters = (Button)settingsView.FindName("SelectedToolFooterApplyButton");
                     Progress("resolved named Teaching Apply button before draft");
@@ -2026,7 +2095,7 @@ internal static class ViewerWorkspacePresentationVerification
                     conditionsGrid.CommitPendingEdit(out _);
                     settingsTestWindow.Dispatcher.Invoke(DispatcherPriority.Render, new Action(settingsTestWindow.UpdateLayout));
                     Check("v3 Tool Lab restores the full original PropertyGrid and hides the duplicate Decision editor",
-                        conditionsGrid.AcceptanceParametersOnly is null && conditionsGrid.VisiblePropertyCount == 3
+                        conditionsGrid.AcceptanceParametersOnly is null && conditionsGrid.VisiblePropertyCount == 4
                         && acceptanceGrid.Visibility == Visibility.Collapsed && ReferenceEquals(conditionsGrid.SelectedObject, previewWorkbench.SelectedToolWorkspace.ParameterDraft),
                         $"filter={conditionsGrid.AcceptanceParametersOnly};properties={conditionsGrid.VisiblePropertyCount};decision={acceptanceGrid.Visibility}");
                 }
@@ -2178,7 +2247,8 @@ internal static class ViewerWorkspacePresentationVerification
                     nativeMenu.IsVisible && header.ActualHeight == 32 && nativeMenu.ActualHeight == 28
                     && layoutWorkspaceView.ActualWidth + layoutWorkspaceView.Margin.Left + layoutWorkspaceView.Margin.Right == chromeWidth
                     && layoutWorkspaceView.ActualHeight + layoutWorkspaceView.Margin.Top + layoutWorkspaceView.Margin.Bottom == layoutTestWindow.Height
-                    && cubePanel.ActualWidth == expectedCubeSize && cubeViewport.ActualHeight == expectedCubeSize
+                    && cubeViewport.ActualWidth == expectedCubeSize && cubeViewport.ActualHeight == expectedCubeSize
+                    && BothCubeButtonsFit() && cubePanel.ActualWidth >= expectedCubeSize
                     && !menuBounds.IntersectsWith(cubeBounds) && menuBounds.Right <= layoutWorkspaceView.ActualWidth
                     && ReferenceEquals(nativeFitRoi.Command, cubeViewModel.FitRoiCommand)
                     && mainViewer.HostState.Inspection.PublishedResultCount == 0,
@@ -2660,9 +2730,11 @@ internal static class ViewerWorkspacePresentationVerification
                 if (!pinnedWorkbench.TryOpenTeachingRecipe(recipePath, out var pinOpenError)) throw new InvalidOperationException(pinOpenError);
                 var otherInput = Path.Combine(Path.GetDirectoryName(reportPath)!, "pinned-other-input.C3D");
                 var badInput = Path.Combine(Path.GetDirectoryName(reportPath)!, "pinned-truncated-input.C3D");
-                File.Copy(pinnedWorkbench.Source.Path, otherInput);
+                var secondInput = Path.Combine(Path.GetDirectoryName(reportPath)!, "second-pinned-input.C3D");
+                C3DHeightFieldSnapshot.CreateForVerification("fixture.a", 3, 2, [10, 11, 12, 13, 14, 15]).SaveC3D(otherInput);
+                C3DHeightFieldSnapshot.CreateForVerification("fixture.b", 3, 2, [21, 24, 22, 23, 29, 25]).SaveC3D(secondInput);
                 File.Copy(otherInput, badInput);
-                pinnedWorkbench.SetValidationSetSources([otherInput, badInput]);
+                pinnedWorkbench.SetValidationSetSources([otherInput, secondInput, badInput]);
                 pinnedWorkbench.SplitViewerVerticallyCommand.Execute(null);
                 WaitForPresentationTask(pinnedWorkbench.EnsureHeightImageSourceAsync());
                 var teachingFrame = pinnedWorkbench.HeightImageViewer.Frame;
@@ -2680,15 +2752,42 @@ internal static class ViewerWorkspacePresentationVerification
                     otherFrame?.SourcePath == otherInput && otherFrame.SourceContentSha256 == expectedOtherSha
                     && !ReferenceEquals(otherFrame, teachingFrame) && ReferenceEquals(pinnedWorkbench.HeightImageViewer.Frame, teachingFrame),
                     $"pin={pinnedWorkbench.AuxiliaryViewerPane.SourcePath};frame={otherFrame?.SourcePath};teaching={teachingFrame?.SourcePath}");
-                File.WriteAllBytes(badInput, File.ReadAllBytes(otherInput)[..128]);
+                var pinnedImage = pinnedWorkbench.AuxiliaryViewerPane.HeightImage;
+                var firstPixels = pinnedImage.DisplayPixelSha256;
+                var firstResult = pinnedWorkbench.CurrentMeasurementOutput;
+                var firstLogCount = pinnedWorkbench.RunLog.Count;
+                bool AtCell(double expected)
+                {
+                    pinnedImage.UpdateHover(1, 1);
+                    return pinnedImage.Frame?.TryGetCell(1, 1, out var cell) == true
+                        && cell.RawHeight == expected && pinnedImage.LinkedCursorIsValid
+                        && pinnedImage.LinkedCursorColumn == 1 && pinnedImage.LinkedCursorRow == 1;
+                }
+                Check("U04 first pin owns the cursor", AtCell(14) && firstPixels.Length == 64,
+                    $"source={otherCandidate.Id};pixelHash={firstPixels};cursor={pinnedImage.CursorCoordinateSummary}");
+                var nextCandidate = pinnedWorkbench.ViewerWorkspaceCandidates.Single(item => item.SourcePath == secondInput);
+                pinnedWorkbench.AuxiliaryViewerContentId = nextCandidate.Id;
+                WaitForPresentationTask(pinnedImage.ObservedLoadTask);
+                Check("U04 second pin replaces the first grid at the same cell",
+                    nextCandidate.Id != otherCandidate.Id && pinnedImage.Frame?.SourcePath == secondInput
+                    && pinnedImage.Frame.SourceContentSha256 != expectedOtherSha && pinnedImage.DisplayPixelSha256 != firstPixels
+                    && AtCell(29) && ReferenceEquals(pinnedWorkbench.HeightImageViewer.Frame, teachingFrame),
+                    $"source={nextCandidate.Id};pixelHash={pinnedImage.DisplayPixelSha256};cursor={pinnedImage.CursorCoordinateSummary}");
+                File.WriteAllBytes(badInput, File.ReadAllBytes(otherInput)[..^1]);
                 pinnedWorkbench.AuxiliaryViewerContentId = badCandidate.Id;
                 WaitForPresentationTask(pinnedWorkbench.AuxiliaryViewerPane.HeightImage.ObservedLoadTask);
                 Check("V5 a registered file truncated before Height selection clears the previous file and reports its own error",
                     pinnedWorkbench.AuxiliaryViewerPane.IsHeight && pinnedWorkbench.AuxiliaryViewerPane.HeightImage.Frame is null
-                    && pinnedWorkbench.AuxiliaryViewerPane.HeightImage.HasError && ReferenceEquals(pinnedWorkbench.HeightImageViewer.Frame, teachingFrame),
+                    && pinnedWorkbench.AuxiliaryViewerPane.HeightImage.HasError && ReferenceEquals(pinnedWorkbench.HeightImageViewer.Frame, teachingFrame)
+                    && !pinnedImage.HasLinkedCursor && pinnedImage.DisplayFrame is null,
                     $"frame={pinnedWorkbench.AuxiliaryViewerPane.HeightImage.Frame?.SourcePath};error={pinnedWorkbench.AuxiliaryViewerPane.HeightImage.Error}");
                 pinnedWorkbench.AuxiliaryViewerContentId = otherCandidate.Id;
                 WaitForPresentationTask(pinnedWorkbench.AuxiliaryViewerPane.HeightImage.ObservedLoadTask);
+                Check("U04 returning to A restores its coordinates and pixels without executing",
+                    pinnedImage.DisplayPixelSha256 == firstPixels && pinnedImage.Frame?.SourceContentSha256 == expectedOtherSha
+                    && AtCell(14) && pinnedWorkbench.RunLog.Count == firstLogCount
+                    && ReferenceEquals(pinnedWorkbench.CurrentMeasurementOutput, firstResult),
+                    $"pixelHash={pinnedImage.DisplayPixelSha256};cursor={pinnedImage.CursorCoordinateSummary}");
                 Check("V5 valid pinned Height recovers without changing the teaching input, ROIs or execution state",
                     pinnedWorkbench.AuxiliaryViewerPane.HeightImage.Frame?.SourcePath == otherInput && !pinnedWorkbench.AuxiliaryViewerPane.HeightImage.HasError
                     && pinnedWorkbench.Source.Path == teachingPath && pinnedWorkbench.IsDirty == pinnedDirty
@@ -2700,6 +2799,24 @@ internal static class ViewerWorkspacePresentationVerification
                 Check("V5 the default Height Image item retains the existing shared input controls",
                     ReferenceEquals(pinnedWorkbench.AuxiliaryViewerPane.HeightImage, pinnedWorkbench.HeightImageViewer)
                     && ReferenceEquals(pinnedWorkbench.HeightImageViewer.Frame, teachingFrame), "default route and Frame retained");
+
+                var port = pinnedWorkbench.Source.Id;
+                pinnedWorkbench.MainViewerContentId = port;
+                pinnedWorkbench.SetC3DSource(secondInput);
+                Check("R02 replacing the file retains its custom input port but invalidates the old ROI bindings",
+                    port == "source.thickness-coupon-v1" && pinnedWorkbench.Source.Id == port
+                    && pinnedWorkbench.EffectiveMainViewerContentId == port
+                    && pinnedWorkbench.MainViewerPane.SourcePath == secondInput
+                    && pinnedWorkbench.RecipeSession.SourceBindingErrors.Count > 0
+                    && pinnedWorkbench.CurrentOrderedRunResult is null,
+                    $"port={pinnedWorkbench.Source.Id};active={pinnedWorkbench.EffectiveMainViewerContentId};stale={pinnedWorkbench.RecipeSession.SourceBindingErrors.Count}");
+                pinnedWorkbench.SetC3DSource(teachingPath);
+                Check("R02 restoring the exact source recovers the original ROI bindings without execution",
+                    pinnedWorkbench.Source.Id == port && pinnedWorkbench.MainViewerPane.SourcePath == teachingPath
+                    && pinnedWorkbench.RecipeSession.SourceBindingErrors.Count == 0
+                    && pinnedWorkbench.GetCurrentAppliedTeachingSelections().Select(item => item.Id).SequenceEqual(pinnedRois)
+                    && pinnedWorkbench.CurrentOrderedRunResult is null && !pinnedWorkbench.IsOrderedRunRunning,
+                    $"port={port};stale={pinnedWorkbench.RecipeSession.SourceBindingErrors.Count}");
             }
             layoutTestWindow.Close();
             summary = $"Viewer workspace presentation verification: Pass ({passed} checks)";
@@ -3113,6 +3230,159 @@ internal static class ViewerWorkspacePresentationVerification
             return false;
         }
         finally { host?.Close(); }
+    }
+
+    private static void VerifyDataSwitchLayout(ViewerWorkspaceView view, Window host, ToggleButton[] buttons, Action<string, bool, string> check)
+    {
+        var switchPanel = (Border)view.FindName("ViewerInspectionDataSwitch");
+        var menu = Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<Menu>(switchPanel).Single();
+        var item = (MenuItem)menu.Items[0];
+        var toolbar = (Border)view.FindName("ViewerLayoutToolbar");
+        var help = (ToggleButton)view.FindName("ViewerHelpButton");
+        var languageBefore = OpenVisionLanguageService.CurrentLanguage;
+        var widthBefore = host.Width;
+        Rect Bounds(FrameworkElement element) => element.TransformToAncestor(view).TransformBounds(new Rect(element.RenderSize));
+        try
+        {
+            foreach (var language in new[] { OpenVisionLanguage.Korean, OpenVisionLanguage.English })
+            {
+                OpenVisionLanguageService.SetLanguage(language, save: false);
+                foreach (var width in new[] { 1140d, 640d, 460d })
+                {
+                    host.Width = width;
+                    host.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(host.UpdateLayout));
+                    var header = (ContentPresenter)item.Template.FindName("HeaderContent", item);
+                    var label = Bounds(header);
+                    var ink = header.TransformToAncestor(view).TransformBounds(VisualTreeHelper.GetDescendantBounds(header));
+                    var visible = Rect.Intersect(Bounds(menu), Bounds(item));
+                    visible.Intersect(Bounds(toolbar));
+                    visible.Intersect(new Rect(view.RenderSize));
+                    for (Visual ancestor = header; ancestor != view; ancestor = (Visual)VisualTreeHelper.GetParent(ancestor))
+                        if (VisualTreeHelper.GetClip(ancestor) is { } clip)
+                            visible.Intersect(ancestor.TransformToAncestor(view).TransformBounds(clip.Bounds));
+                    var expected = language == OpenVisionLanguage.Korean ? "입력 / 결과" : "Input / result";
+                    var xInset = Math.Min(label.Left - visible.Left, visible.Right - label.Right);
+                    var yInset = Math.Min(label.Top - visible.Top, visible.Bottom - label.Bottom);
+                    check($"ViewerClip {language} data menu at {width}px has full glyphs, padding and separate actions",
+                        header.IsVisible && item.Header as string == expected && !ink.IsEmpty && visible.Contains(ink)
+                        && label.Width >= header.DesiredSize.Width - 0.1 && label.Height >= header.DesiredSize.Height - 0.1
+                        && xInset >= 3 && yInset >= 1 && Bounds(buttons[^1]).Right <= Bounds(menu).Left
+                        && !Bounds(menu).IntersectsWith(Bounds(help)),
+                        $"view={view.ActualWidth};label={item.Header};desired={header.DesiredSize};box={label};ink={ink};visible={visible};insets={xInset:F1}/{yInset:F1};previous={Bounds(buttons[^1])}");
+                }
+            }
+        }
+        finally
+        {
+            host.Width = widthBefore;
+            OpenVisionLanguageService.SetLanguage(languageBefore, save: false);
+            host.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(host.UpdateLayout));
+        }
+    }
+
+    private static void VerifyCompactRoi(SelectedToolWorkspaceView view, Window host, ToolWorkbenchViewModel workbench,
+        TextBox[] fields, Action<string, bool, string> check)
+    {
+        var owner = (WrapPanel)((StackPanel)fields[0].Parent).Parent;
+        var labels = owner.Children.OfType<StackPanel>().SelectMany(group => group.Children.OfType<TextBlock>()).ToArray();
+        var external = (ContentControl)view.FindName("AppliedRoiGeometry");
+        var routes = Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<ItemsControl>(view)
+            .Single(element => AutomationProperties.GetAutomationId(element) == "SelectedToolDataInputs");
+        var widthBefore = view.Width;
+        var languageBefore = OpenVisionLanguageService.CurrentLanguage;
+        void Refresh() => host.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(host.UpdateLayout));
+        Rect Bounds(FrameworkElement element) => element.TransformToAncestor(view).TransformBounds(new Rect(element.RenderSize));
+        try
+        {
+            foreach (var language in new[] { OpenVisionLanguage.Korean, OpenVisionLanguage.English })
+            {
+                OpenVisionLanguageService.SetLanguage(language, save: false);
+                var expected = language == OpenVisionLanguage.Korean
+                    ? new[] { "열", "행", "너비", "높이", "셀" } : new[] { "Column", "Row", "Width", "Height", "cells" };
+                foreach (var width in new[] { 260d, 286d, 316d })
+                {
+                    host.Width = view.Width = width;
+                    Refresh();
+                    var picker = Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<ComboBox>(routes).Single();
+                    var selected = (SelectedToolInputItem)picker.DataContext;
+                    var row = (Grid)picker.Parent;
+                    var viewButton = row.Children.OfType<Button>().Single();
+                    check($"RoiCompact {language} single height input at {width}px uses the free label width",
+                        selected.RequiredContract == "HeightField" && row.Children.OfType<TextBlock>().All(label => !label.IsVisible)
+                        && picker.IsVisible && Bounds(picker).Left == Bounds(row).Left && Bounds(picker).Right < Bounds(viewButton).Left
+                        && picker.SelectedItem is SelectedToolInputChoice choice && choice.DisplayName == picker.ToolTip as string
+                        && picker.SelectedValue as string == selected.EntityId && AutomationProperties.GetName(picker).Length > 0
+                        && ReferenceEquals(viewButton.Command, workbench.SelectWorkspaceInputCommand),
+                        $"contract={selected.RequiredContract};picker={Bounds(picker)};row={Bounds(row)};view={Bounds(viewButton)};tooltip={picker.ToolTip}");
+                    var groups = owner.Children.OfType<StackPanel>().ToArray();
+                    var owners = Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<WrapPanel>(view)
+                        .Where(panel => panel.IsVisible && AutomationProperties.GetAutomationId(panel) == "AppliedRoiGeometry").ToArray();
+                    foreach (var name in new[] { "Reference", "Measurement" })
+                    {
+                        var title = (TextBlock)view.FindName(name + "RoiLifecycleState");
+                        var card = (Grid)((ContentControl)view.FindName(name + "Geometry")).Parent;
+                        var actions = card.Children.OfType<StackPanel>().Single(s => Grid.GetColumn(s) == 1);
+                        var titleBox = Bounds(title);
+                        var actionBox = Bounds(actions);
+                        var offset = Math.Abs(titleBox.Top + titleBox.Height / 2 - actionBox.Top - actionBox.Height / 2);
+                        check($"RoiCompact {language} {name} title and action centers at {width}px",
+                            offset <= 2 && titleBox.Right <= actionBox.Left && card.ActualHeight <= 52,
+                            $"offset={offset};title={titleBox};actions={actionBox};height={card.ActualHeight}");
+                    }
+                    check($"RoiCompact {language} one inline summary per card at {width}px",
+                        !external.IsVisible && owners.Length == 2 && owners.All(panel => panel.ActualHeight <= 24
+                            && panel.DataContext is SelectedToolRegionItem { Rectangle: { } rect }
+                            && Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<TextBox>(panel)
+                                .Select(box => box.Text).SequenceEqual(new[] { rect.Column.ToString(), rect.Row.ToString(),
+                                    rect.ColumnCount.ToString(), rect.RowCount.ToString() }))
+                        && !((TextBlock)view.FindName("ReferenceRoiSummaryText")).IsVisible
+                        && !((TextBlock)view.FindName("MeasurementRoiSummaryText")).IsVisible,
+                        $"count={owners.Length};bounds={string.Join(';', owners.Select(Bounds))}");
+                    foreach (var field in fields) field.SetCurrentValue(TextBox.TextProperty, "88888888");
+                    Refresh();
+                    var boxes = fields.Select(Bounds).ToArray();
+                    var captions = labels.Select(Bounds).ToArray();
+                    check($"RoiCompact {language} long coordinates at {width}px wrap only between position and size",
+                        owner.IsVisible && labels.Select(label => label.Text).SequenceEqual(new[] { "X", "Y", "×", expected[4] })
+                        && fields.All(field => field.IsVisible && field.IsReadOnly && !field.IsTabStop
+                            && field.ViewportWidth > 0 && field.ExtentWidth <= field.ViewportWidth + 0.1)
+                        && Enumerable.Range(0, fields.Length).All(i => AutomationProperties.GetName(fields[i]) == $"{expected[i]} ({expected[4]})")
+                        && boxes[0].Top == boxes[1].Top && boxes[2].Top == boxes[3].Top
+                        && captions[0].Right <= boxes[0].Left && boxes[0].Right <= captions[1].Left
+                        && captions[1].Right <= boxes[1].Left && boxes[2].Right <= captions[2].Left
+                        && captions[2].Right <= boxes[3].Left && boxes[3].Right <= captions[3].Left
+                        && groups.All(g => Bounds(g).Right <= Bounds(owner).Right + 0.1)
+                        && (Bounds(groups[0]).Bottom <= Bounds(groups[1]).Top + 0.1 || Bounds(groups[0]).Right <= Bounds(groups[1]).Left + 0.1)
+                        && Bounds(owner).Height <= 48,
+                        $"labels={string.Join('/', labels.Select(label => label.Text))};owner={Bounds(owner)};fields={string.Join(';', boxes)};unit={captions[3]}");
+                    foreach (var field in fields) field.GetBindingExpression(TextBox.TextProperty)!.UpdateTarget();
+                }
+            }
+            var original = workbench.SelectedToolWorkspace.DataInputs.Single();
+            routes.SetCurrentValue(ItemsControl.ItemsSourceProperty, new[] { original, original with { Position = 1, RequiredContract = "FilteredHeightField" } });
+            Refresh();
+            var rows = Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<ComboBox>(routes).ToArray();
+            check("RoiCompact multi-input rows retain distinct contract labels",
+                rows.Length == 2 && rows.All(picker => ((Grid)picker.Parent).Children.OfType<TextBlock>()
+                    .Any(label => label.IsVisible && label.Text == ((SelectedToolInputItem)picker.DataContext).RequiredContractDisplay)),
+                $"pickerCount={rows.Length}");
+        }
+        finally
+        {
+            routes.GetBindingExpression(ItemsControl.ItemsSourceProperty)!.UpdateTarget();
+            host.Width = view.Width = widthBefore;
+            OpenVisionLanguageService.SetLanguage(languageBefore, save: false);
+            Refresh();
+        }
+        var rectangle = workbench.SelectedToolWorkspace.ActiveRegion?.Rectangle;
+        workbench.BeginTeachingSelectionCaptureCommand.Execute(null);
+        Refresh();
+        check("RoiCompact hides applied coordinates during active drawing", workbench.IsTeachingSelectionCaptureActive && !owner.IsVisible, $"visible={owner.IsVisible}");
+        workbench.CancelTeachingSelectionCaptureCommand.Execute(null);
+        Refresh();
+        check("RoiCompact cancelling restores the applied rectangle and input without execution",
+            owner.IsVisible && rectangle == workbench.SelectedToolWorkspace.ActiveRegion?.Rectangle && routes.Items.Count == 1
+            && !workbench.IsDirty && !workbench.IsOrderedRunRunning && !workbench.IsSelectedStepPreviewRunning, $"rectangle={rectangle}");
     }
 
     private static void WriteReport(string reportPath, IEnumerable<string> lines)

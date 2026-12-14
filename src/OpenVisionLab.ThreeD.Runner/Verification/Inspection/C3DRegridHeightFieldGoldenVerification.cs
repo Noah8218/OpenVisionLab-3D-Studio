@@ -13,6 +13,10 @@ internal static class C3DRegridHeightFieldGoldenVerification
         var cases = new[]
         {
             Check("explicit-grid-missing-cell-and-publish-coverage", VerifyProjectionAndCoverage),
+            Check("flat-offset-grid", () => VerifySourceSupport([7, 7, 7, 7, 7, 7])),
+            Check("thin-groove", () => VerifySourceSupport([7, 2, 7, 7, 2, 7])),
+            Check("steep-step", () => VerifySourceSupport([-50, -50, 80, -50, -50, 80])),
+            Check("overlap-without-hole-fill", () => VerifySourceSupport([1, 4, 2, 3, 5, 6], overlap: true)),
             Check("deterministic-collision-winner-and-canonical-hash", VerifyCollisionAndDeterminism),
             Check("out-of-bounds-and-reference-identity-rejected", VerifyRejectedInput),
             Check("typed-recipe-adapter-and-incomplete-publish-gate", VerifyRecipeAdapterAndCoverageBlock)
@@ -63,6 +67,44 @@ internal static class C3DRegridHeightFieldGoldenVerification
         return (pass, $"first={first.Output?.ContentSha256};second={second.Output?.ContentSha256};collisions={output?.CollisionCount};winner={output?.Cells[0].SourceRow},{output?.Cells[0].SourceColumn}");
     }
 
+    private static (bool Passed, string Evidence) VerifySourceSupport(double[] heights, bool overlap = false)
+    {
+        // Two rows of known cell centres. Move the last sample into its neighbour
+        // for the collision case. The old cell must remain empty.
+        var points = new[]
+        {
+            new C3DTransformedPoint(0, 0, 1, 10.25, 21.5, heights[0] + 3),
+            new C3DTransformedPoint(0, 1, 4, 10.75, 21.5, heights[1] + 3),
+            new C3DTransformedPoint(0, 2, 2, 11.25, 21.5, heights[2] + 3),
+            new C3DTransformedPoint(1, 0, 3, 10.25, 24.5, heights[3] + 3),
+            new C3DTransformedPoint(1, 1, 5, 10.75, 24.5, heights[4] + 3),
+            new C3DTransformedPoint(1, 2, 6, overlap ? 10.875 : 11.25, 24.5, heights[5] + 3)
+        };
+        var cloud = CreateCloud(points);
+        var profile = C3DReferenceGridProfile.Create(
+            cloud.ReferenceFrameId, cloud.ReferenceUnit, cloud.ReferenceProvenance, cloud.ReferenceRevision,
+            new(10, 20, 3), new(1, 0, 0), new(0, 1, 0), new(0, 0, 1), 0.5, 3, 2, 3, 1);
+        var evaluation = C3DRegridHeightFieldRule.Evaluate(new("step.regrid", cloud, profile, "derived.height-field"));
+        if (evaluation.Output is not { } field) return (false, evaluation.Result.Message);
+
+        var expectedCount = overlap ? 5 : 6;
+        var areaError = field.PopulatedCellCount * profile.PitchU * profile.PitchV - (overlap ? 7.5 : 9);
+        var maximumError = 0d;
+        for (var i = 0; i < expectedCount; i++)
+        {
+            var cell = field.Cells[i];
+            if (!cell.HasValue || cell.SourceRow != points[i].Row || cell.SourceColumn != points[i].Column)
+                return (false, $"cell {i} lost its source");
+            maximumError = Math.Max(maximumError, Math.Abs(cell.Height - heights[i]));
+        }
+        var pass = evaluation.Result.Status == (overlap ? ResultStatus.Warning : ResultStatus.Pass)
+            && field.PopulatedCellCount == expectedCount && field.CollisionCount == (overlap ? 1 : 0)
+            && field.ReferenceGridProfileSha256 == profile.ContentSha256 && field.SourceContentSha256 == cloud.ContentSha256
+            && (!overlap || (!field.Cells[5].HasValue && field.Cells[5].SourceRow == -1 && !field.MeetsMinimumCoverage))
+            && Nearly(areaError, 0) && Nearly(maximumError, 0);
+        return (pass, $"sourcePoints={points.Length};mapped={field.PopulatedCellCount};collisions={field.CollisionCount};areaError={areaError:R};maximumHeightError={maximumError:R}");
+    }
+
     private static (bool Passed, string Evidence) VerifyRejectedInput()
     {
         var cloud = CreateCloud([new C3DTransformedPoint(0, 0, 0, 2.0, 0.0, 1.0)]);
@@ -91,7 +133,7 @@ internal static class C3DRegridHeightFieldGoldenVerification
         return (pass, $"prepared={prepared}:{message};status={evaluation.Result.Status};coverage={evaluation.Output?.CoverageRatio:G17};publishEligible={evaluation.Output?.MeetsMinimumCoverage}");
     }
 
-    private static C3DTransformedPointCloud CreateCloud(IReadOnlyList<C3DTransformedPoint>? points = null)
+    internal static C3DTransformedPointCloud CreateCloud(IReadOnlyList<C3DTransformedPoint>? points = null)
     {
         var snapshot = C3DHeightFieldSnapshot.CreateForVerification(SourceId, 3, 2, [1d, 4d, 2d, 3d, 5d, 6d], SourceUnit, SourceFrame);
         var transform = CreatePublishedTransform(snapshot);

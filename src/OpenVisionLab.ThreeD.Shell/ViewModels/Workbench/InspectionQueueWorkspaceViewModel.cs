@@ -4,11 +4,14 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Windows.Input;
 using OpenVisionLab;
+using OpenVisionLab.Logging;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Presentation.Converters;
+using OpenVisionLab.ThreeD.Shell.Services;
 
 namespace OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
 
@@ -106,6 +109,8 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
     private readonly RelayCommand openRunRecordCommand;
     private readonly RelayCommand openPreviousRunRecordCommand;
     private readonly RelayCommand exportCsvCommand;
+    private readonly RelayCommand exportReportCommand;
+    private bool exportingReport;
     private readonly RelayCommand returnToTeachingCommand;
     private readonly RelayCommand retryRecordSaveCommand;
     private readonly RelayCommand newInspectionContextCommand;
@@ -127,6 +132,10 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
     private int cancelRequested;
     private int disposalState;
     private int recordSaveGate;
+    private int restoreGeneration;
+    private bool restoring;
+    private bool checkpointActive;
+    private InspectionQueueSampleItem? runningSample;
 
     public InspectionQueueWorkspaceViewModel(
         Func<ToolRecipeDocument> createDocument,
@@ -172,9 +181,14 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
             _ => OpenRunRecordRequested?.Invoke(this, new InspectionQueueRunRecordRequestEventArgs(SelectedSample!.RunRecordPath!)),
             _ => !IsRunning && SelectedSample?.CanOpenCurrentRunRecord == true);
         openPreviousRunRecordCommand = new RelayCommand(
-            _ => OpenRunRecordRequested?.Invoke(this, new InspectionQueueRunRecordRequestEventArgs(SelectedSample!.PreviousRunRecordPath!)),
+            _ =>
+            {
+                var sample = SelectedSample!;
+                OpenRunRecordRequested?.Invoke(this, new InspectionQueueRunRecordRequestEventArgs(sample.PreviousRunRecordPath!, sample.RunRecordPath));
+            },
             _ => !IsRunning && SelectedSample?.CanOpenPreviousRunRecord == true);
         exportCsvCommand = new RelayCommand(_ => ExportCsvRequested?.Invoke(this, EventArgs.Empty), _ => !IsRunning && samples.Count > 0);
+        exportReportCommand = new RelayCommand(async mode => await ExportReportAsync(mode), CanExportReport);
         returnToTeachingCommand = new RelayCommand(
             _ => ReturnToTeachingRequested?.Invoke(this, EventArgs.Empty),
             _ => !IsRunning);
@@ -193,12 +207,14 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
     public event EventHandler? SelectFilesRequested;
     public event EventHandler? SelectFolderRequested;
     public event EventHandler? ExportCsvRequested;
+    internal event EventHandler<InspectionReportPathEventArgs>? ReportPathRequested;
     public event EventHandler<InspectionQueueRunRecordRequestEventArgs>? OpenRunRecordRequested;
     public event EventHandler? ReturnToTeachingRequested;
     public event EventHandler<InspectionQueueSelectionChangedEventArgs>? UseSelectedInputForTeachingRequested;
     public event EventHandler<InspectionQueueSelectionChangedEventArgs>? SelectedSampleChanged;
 
     public ReadOnlyObservableCollection<InspectionQueueSampleItem> Samples => readOnlySamples;
+    internal InspectionQueueCheckpointStore? Checkpoints { get; set; }
     public ReadOnlyObservableCollection<InspectionQueueSampleItem> VisibleSamples => readOnlyVisibleSamples;
     public ICommand AddFilesCommand => addFilesCommand;
     public ICommand AddFolderCommand => addFolderCommand;
@@ -219,6 +235,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
     public ICommand OpenRunRecordCommand => openRunRecordCommand;
     public ICommand OpenPreviousRunRecordCommand => openPreviousRunRecordCommand;
     public ICommand ExportCsvCommand => exportCsvCommand;
+    public ICommand ExportReportCommand => exportReportCommand;
     public ICommand ReturnToTeachingCommand => returnToTeachingCommand;
     public ICommand UseSelectedInputForTeachingCommand => useSelectedInputForTeachingCommand;
     public bool CanUseSelectedInputForTeaching => CanEditQueue && canUseTeachingInput() && SelectedSample is { } sample
@@ -234,8 +251,8 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
     public bool HasVisibleSamples => visibleSamples.Count > 0;
     public bool AreVisibleSamplesChecked => visibleSamples.Count > 0 && visibleSamples.All(item => item.IsChecked);
     public string EmptyQueueText => HasSamples
-        ? Localize("검색·상태 필터에 맞는 파일이 없습니다.", "No files match the search and status filter.")
-        : Localize("검사할 파일이나 폴더를 추가하세요.", "Add files or a folder to inspect.");
+        ? Localize("검색·필터 결과 없음", "No matching files")
+        : Localize("검사 파일 없음", "No inspection files");
     public bool HasSelectedSample => SelectedSample is not null;
     public bool ShowOnlyFailedSteps
     {
@@ -244,6 +261,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
         {
             if (showOnlyFailedSteps == value) return;
             showOnlyFailedSteps = value;
+            exportReportCommand.RaiseCanExecuteChanged();
             OnPropertyChanged();
             OnPropertyChanged(nameof(VisibleStepResults));
             OnPropertyChanged(nameof(VisibleOutputResults));
@@ -269,22 +287,34 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
                 .SelectMany(sample => (sample.Record!.Steps ?? []).SelectMany(step => step.Metrics
                     .Where(metric => metric.Status.HasValue)
                     .Select(metric => (step, metric, point: InspectionQueueMeasurementPoint.FromRecord(sample, step, metric),
-                        settings: step.SemanticFingerprint ?? sample.Record.Recipe.Sha256))))
-                .GroupBy(item => (item.step.Id, item.metric.Name, item.metric.Kind, item.metric.Unit, item.settings)).ToArray();
+                        settings: step.SemanticFingerprint ?? sample.Record.Recipe.Sha256,
+                        frame: string.IsNullOrWhiteSpace(sample.Record.Source.FrameId) ? null : sample.Record.Source.FrameId))))
+                .GroupBy(item => (item.step.Id, item.metric.Name, item.metric.Kind, item.metric.Unit, item.settings, item.frame,
+                    SeparateRun: item.frame is null || string.IsNullOrWhiteSpace(item.settings) ? item.point.RunId : null)).ToArray();
+            var splitSettings = groups.GroupBy(group => (group.Key.Id, group.Key.Name, group.Key.Kind, group.Key.Unit, group.Key.settings))
+                .Where(settings => settings.Skip(1).Any()).Select(settings => settings.Key).ToHashSet();
+            // One local ordinal per settings / frame combination. The stored identities still own grouping.
+            var conditionNumbers = groups.Select(group => (group.Key.settings, group.Key.frame, group.Key.SeparateRun))
+                .Distinct().Select((key, index) => (key, index)).ToDictionary(item => item.key, item => item.index + 1);
             return groups.Select(group =>
             {
-                var values = group.Where(item => item.step.Status != ResultStatus.Error && double.IsFinite(item.metric.Value))
+                var recorded = group.DistinctBy(item => item.point.RunId).ToArray();
+                var values = recorded.Where(item => item.step.Status != ResultStatus.Error && double.IsFinite(item.metric.Value))
                     .Select(item => item.metric.Value).ToArray();
-                return new InspectionQueueMeasurementSummary(group.First().step.ToolName, group.Key.Name, group.Key.Unit,
-                    group.Count(item => item.step.Status != ResultStatus.Error && item.metric.Status == ResultStatus.Pass),
-                    group.Count(item => item.step.Status != ResultStatus.Error && item.metric.Status == ResultStatus.Fail),
-                    group.Count(item => item.step.Status == ResultStatus.Error), values.Length == 0 ? null : values.Min(),
+                return new InspectionQueueMeasurementSummary(recorded[0].step.ToolName, group.Key.Name, group.Key.Unit,
+                    recorded.Count(item => item.step.Status != ResultStatus.Error && item.metric.Status == ResultStatus.Pass),
+                    recorded.Count(item => item.step.Status != ResultStatus.Error && item.metric.Status == ResultStatus.Fail),
+                    recorded.Count(item => item.step.Status == ResultStatus.Error), values.Length == 0 ? null : values.Min(),
                     values.Length == 0 ? null : values.Sum(value => value / values.Length), values.Length == 0 ? null : values.Max())
                 {
-                    StepId = group.Key.Id, Kind = group.Key.Kind, SettingsIdentity = group.Key.settings,
-                    HasMultipleSettings = groups.Count(other => other.Key.Id == group.Key.Id && other.Key.Name == group.Key.Name
-                        && other.Key.Kind == group.Key.Kind && other.Key.Unit == group.Key.Unit) > 1,
-                    Points = Array.AsReadOnly(group.Select(item => item.point).ToArray())
+                    StepId = group.Key.Id, Kind = group.Key.Kind, SettingsIdentity = group.Key.settings, FrameId = group.Key.frame,
+                    ConditionNumber = conditionNumbers[(group.Key.settings, group.Key.frame, group.Key.SeparateRun)],
+                    FrameLabel = group.Key.SeparateRun is { } runId
+                        ? $"{group.Key.frame ?? "—"} · {runId}"
+                        : splitSettings.Contains((group.Key.Id, group.Key.Name, group.Key.Kind, group.Key.Unit, group.Key.settings)) ? group.Key.frame : null,
+                    HasMultipleSettings = groups.Any(other => other.Key.Id == group.Key.Id && other.Key.Name == group.Key.Name
+                        && other.Key.Kind == group.Key.Kind && other.Key.Unit == group.Key.Unit && other.Key.settings != group.Key.settings),
+                    Points = Array.AsReadOnly(recorded.Select(item => item.point).ToArray())
                 };
             }).ToArray();
         }
@@ -316,7 +346,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
         $"Inspect {RunScopeTargetCount} {SelectedRunScope switch { InspectionQueueRunScope.Selected => "selected", InspectionQueueRunScope.All => "all", InspectionQueueRunScope.Checked => "checked", InspectionQueueRunScope.Remaining => "remaining", _ => "NG/error" }}");
     public int RemainingCount => GetTargets(InspectionQueueRunScope.Remaining).Count;
     public string RunRemainingLabel => Localize($"남은 파일 {RemainingCount}", $"Remaining files {RemainingCount}");
-    public string InspectionBasisText => recipeContext is { } context ? Path.GetFileName(context.Path) : SavedRecipeText;
+    public string InspectionBasisText => recipeContext is { } context ? OperatorFileDisplayName.FromPath(context.Path) : SavedRecipeText;
     public string RunCheckedLabel => Localize($"체크한 {CheckedCount}개 검사", $"Inspect {CheckedCount} checked");
     public int PassCount => Count(InspectionQueueItemState.Pass);
     public int FailCount => Count(InspectionQueueItemState.Fail);
@@ -327,13 +357,27 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
     public int RunningCount => Count(InspectionQueueItemState.Running);
     public int ProcessedCount => PassCount + FailCount + WarningCount + ErrorCount;
     public string ProcessedCountText => Localize($"검사 완료 {ProcessedCount} / {AllCount}", $"Inspected {ProcessedCount} / {AllCount}");
+    public string QueueProgressLabel
+    {
+        get
+        {
+            if (!HasSamples) return Localize("대기", "Ready");
+            if (HasPendingRecordSave) return Localize("기록 미저장", "Record unsaved");
+            var processed = ProcessedCount;
+            if (IsRunning || RunningCount > 0) return Localize($"검사 중 {processed} / {AllCount}", $"Inspecting {processed} / {AllCount}");
+            if (CancelledCount > 0) return Localize($"검사 중지 {processed} / {AllCount}", $"Stopped {processed} / {AllCount}");
+            if (processed == 0) return Localize("검사 전", "Not started");
+            if (processed == AllCount) return Localize("검사 완료", "Complete");
+            return Localize($"처리 {processed} / {AllCount}", $"Processed {processed} / {AllCount}");
+        }
+    }
     public string PassRateText => ProcessedCount == 0 ? "—%" : (100d * PassCount / ProcessedCount).ToString("0.0", CultureInfo.InvariantCulture) + "%";
     public string ProcessingSummaryText => Localize($"처리 {ProcessedCount}/{AllCount} · 체크 {CheckedCount}", $"Processed {ProcessedCount}/{AllCount} · checked {CheckedCount}");
     public string CountsText => Localize(
         $"전체 {AllCount} · 체크 {CheckedCount} · OK {PassCount} · NG {FailCount} · 주의 {WarningCount} · 오류 {ErrorCount} · 취소 {CancelledCount} · 검사 전 {UntestedCount} · 검사 중 {RunningCount}",
         $"All {AllCount} · checked {CheckedCount} · pass {PassCount} · fail {FailCount} · warning {WarningCount} · error {ErrorCount} · cancelled {CancelledCount} · untested {UntestedCount} · running {RunningCount}");
     public string SavedRecipeText => getRecipePath() is { Length: > 0 } path && File.Exists(path)
-        ? Path.GetFileName(path)
+        ? OperatorFileDisplayName.FromPath(path)
         : Localize("저장된 레시피 없음", "No saved recipe");
     public int ProgressPercent => totalRunTargetCount == 0
         ? 0
@@ -341,7 +385,9 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
     public string ProgressText => progressText;
     public string SummaryText
     {
-        get => localizedSummary is { } text ? Localize(text.Korean, text.English) : summaryText;
+        get => localizedSummary is { } text ? Localize(text.Korean, text.English)
+            : summaryText.Length == 0 && !IsRunning && samples.FirstOrDefault(row => row.RequiresReview) is { } review
+                ? review.Message : summaryText;
         private set
         {
             if (localizedSummary is null && summaryText == value) return;
@@ -356,8 +402,8 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
         {
             try
             {
-                if (HasPendingRecordSave) return Localize("기록 저장이 필요합니다. 저장 재시도 후 남은 파일을 직접 실행하세요.", "Save the pending Run Record, then explicitly inspect remaining files.");
-                if (!IsRecipeContextCurrent()) return Localize("저장된 레시피가 바뀌었습니다. '새 검사 목록'으로 준비한 뒤 실행하세요.", "The saved recipe has changed. Prepare a new inspection queue before running.");
+                if (HasPendingRecordSave) return Localize("검사 기록 미저장 · 저장 재시도 후 남은 파일 수동 실행", "Record unsaved. Retry saving, then run remaining files.");
+                if (!IsRecipeContextCurrent()) return Localize("레시피 변경 · 새 검사 목록 필요", "Recipe changed. New inspection list required.");
                 return getRecipeReadiness(createDocument()).Message;
             }
             catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
@@ -373,7 +419,11 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
         set
         {
             if (ReferenceEquals(selectedSample, value)) return;
-            if (selectedSample is not null) selectedSample.IsSelected = false;
+            if (selectedSample is not null)
+            {
+                selectedSample.IsSelected = false;
+                selectedSample.ReinspectionComparisonText = string.Empty;
+            }
             selectedSample = value;
             SelectedStepResult = null;
             SelectedOutputResult = null;
@@ -413,6 +463,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
             {
                 selectedOutputResult = value?.Outputs.FirstOrDefault();
                 OnPropertyChanged(nameof(SelectedOutputResult));
+                exportReportCommand.RaiseCanExecuteChanged();
             }
             OnPropertyChanged();
         }
@@ -428,6 +479,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
             selectedOutputResult = value;
             if (value is not null) SelectedStepResult = value.Step;
             OnPropertyChanged();
+            exportReportCommand.RaiseCanExecuteChanged();
         }
     }
 
@@ -497,9 +549,11 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
         ReindexSamples();
         RefreshCounts();
         RefreshProjection();
-        SetLocalizedSummary(
-            $"파일 {added}개 추가 · 중복 {duplicates}개 건너뜀 · 거부 {rejected}개",
-            $"Added {added} file(s) · skipped {duplicates} duplicate(s) · rejected {rejected}");
+        if (duplicates > 0 || rejected > 0)
+            SetLocalizedSummary($"추가 {added} · 중복 {duplicates} · 거부 {rejected}",
+                $"Added {added} · Duplicates {duplicates} · Rejected {rejected}");
+        else
+            SummaryText = string.Empty;
         RefreshCommands();
     }
 
@@ -516,6 +570,53 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
     {
         if (IsDisposed || string.IsNullOrWhiteSpace(message)) return;
         SummaryText = message;
+    }
+
+    private bool CanExportReport(object? mode)
+    {
+        if (exportingReport || !CanEditQueue || SelectedSample is not { CanOpenCurrentRunRecord: true } sample
+            || !visibleSamples.Contains(sample) || SelectedOutputResult is not { Measurement: { } metric } output
+            || !VisibleOutputResults.Any(item => ReferenceEquals(item, output))) return false;
+        return mode is "History" || mode is "Group" && recipeContext is not null
+            && output.Step is { ToolId: "thickness", HasGroup: true } && metric.Name is "Mean" or "Minimum" or "Maximum";
+    }
+
+    private async Task ExportReportAsync(object? mode)
+    {
+        if (!CanExportReport(mode)) return;
+        var output = SelectedOutputResult!;
+        var grouped = mode is "Group";
+        var records = samples.Where(item => item.Record is not null && item.RunRecordPath is not null)
+            .Select(item => (Path: item.RunRecordPath!, Record: item.Record!)).ToArray();
+        var recipe = grouped ? recipeContext!.Value.Path : null;
+        var request = new InspectionReportPathEventArgs(grouped, output.DisplayOrder, output.OutputName, records.Length);
+        ReportPathRequested?.Invoke(this, request);
+        if (request.Path is not { } path || !CanExportReport(mode) || !ReferenceEquals(output, SelectedOutputResult)) return;
+        exportingReport = true;
+        exportReportCommand.RaiseCanExecuteChanged();
+        try
+        {
+            await Task.Run(() => ShellRunRecordPersistence.ExportInspectionReport(path, records,
+                output.Step.StepId, output.OutputName, recipe));
+            if (!IsDisposed && !IsRunning)
+                SetLocalizedSummary("검사 보고서 저장 완료", "Inspection report saved");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+            or ArgumentException or NotSupportedException or InvalidOperationException or JsonException)
+        {
+            if (IsDisposed || IsRunning) return;
+            if (File.Exists(path) || Directory.Exists(path))
+                SetLocalizedSummary("내보내기 실패 · 새 파일명 필요", "Export failed. Choose a new file name.");
+            else if (error is InvalidDataException or JsonException)
+                SetLocalizedSummary("내보내기 실패 · 검사 기록과 레시피 확인", "Export failed. Check the records and recipe.");
+            else
+                SetLocalizedSummary("내보내기 실패 · 저장 경로 확인", "Export failed. Check the destination.");
+        }
+        finally
+        {
+            exportingReport = false;
+            if (!IsDisposed) exportReportCommand.RaiseCanExecuteChanged();
+        }
     }
 
     public IReadOnlyList<InspectionQueueExportRow> CreateExportRows() => samples.Select(item =>
@@ -554,6 +655,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
         OnPropertyChanged(nameof(HasPendingRecordSave));
         OnPropertyChanged(nameof(IsRunning));
         OnPropertyChanged(nameof(IsIdle));
+        OnPropertyChanged(nameof(QueueProgressLabel));
         OnPropertyChanged(nameof(RecipeReadinessText));
         OnPropertyChanged(nameof(SavedRecipeText));
         OnPropertyChanged(nameof(InspectionBasisText));
@@ -582,6 +684,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
         openRunRecordCommand.RaiseCanExecuteChanged();
         openPreviousRunRecordCommand.RaiseCanExecuteChanged();
         exportCsvCommand.RaiseCanExecuteChanged();
+        exportReportCommand.RaiseCanExecuteChanged();
         returnToTeachingCommand.RaiseCanExecuteChanged();
         retryRecordSaveCommand.RaiseCanExecuteChanged();
         newInspectionContextCommand.RaiseCanExecuteChanged();
@@ -592,6 +695,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
         if (Interlocked.Exchange(ref disposalState, 1) != 0) return;
         Interlocked.Exchange(ref cancelRequested, 1);
         if (IsRunning) cancelCurrentRun();
+        Checkpoints?.Dispose();
         foreach (var item in samples) item.PropertyChanged -= OnSamplePropertyChanged;
         samples.Clear();
         visibleSamples.Clear();
@@ -601,12 +705,173 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
         recipeContext = null;
     }
 
-    private bool CanEditQueue => !IsDisposed && !IsRunning && !HasPendingRecordSave && Volatile.Read(ref recordSaveGate) == 0;
+    private bool CanEditQueue => !IsDisposed && !restoring && !IsRunning && !HasPendingRecordSave && Volatile.Read(ref recordSaveGate) == 0;
     private bool IsDisposed => Volatile.Read(ref disposalState) != 0;
+
+    internal async Task RestoreInterruptedRunAsync(string path, string sha256, ToolRecipeDocument document)
+    {
+        if (Checkpoints is not { } store || IsDisposed || HasSamples || IsRunning || HasPendingRecordSave) return;
+        var generation = ++restoreGeneration;
+        store.Dispose();
+        restoring = false;
+        try
+        {
+            var checkpoint = store.Load(path, sha256);
+            if (checkpoint is null) return;
+            restoring = true;
+            RefreshCommands();
+            var restored = await Task.Run(() => checkpoint.Files.Select(entry =>
+            {
+                var valid = !entry.RequiresReview && entry.Sha256 is not null && ReadInputHash(entry.SourcePath) == entry.Sha256;
+                var saved = valid && entry.RunId is not null ? store.ReadConfirmed(checkpoint, entry) : default;
+                return (entry, saved, valid: valid && (entry.RunId is null || saved.Record is not null));
+            }).ToArray());
+            if (IsDisposed || generation != restoreGeneration) return;
+            if (HasSamples || !string.Equals(getRecipePath(), path, StringComparison.OrdinalIgnoreCase)
+                || ReadRecipeContext(path).Sha256 != sha256)
+            {
+                store.Dispose();
+                return;
+            }
+
+            var rows = new List<InspectionQueueSampleItem>();
+            foreach (var (entry, saved, valid) in restored)
+            {
+                var row = new InspectionQueueSampleItem(rows.Count + 1, entry.SourcePath, Localize)
+                {
+                    CheckpointHash = entry.Sha256,
+                    UnknownCheckpointState = entry.PendingState is null && entry.RunId is null,
+                    ResumeTarget = entry.Target && entry.RunId is null,
+                    IsChecked = valid && entry.Target && entry.RunId is null,
+                    Restored = true
+                };
+                if (!valid) RequireReview(row);
+                else if (saved.Record is { } record) row.SetRecord(record, saved.Path, document);
+                else if (entry.PendingState == InspectionQueuePendingState.Cancelled) row.SetCancelled(string.Empty);
+                else if (entry.PendingState == InspectionQueuePendingState.Error) row.SetError(string.Empty);
+                rows.Add(row);
+            }
+            recipeContext = (path, sha256);
+            checkpointActive = true;
+            foreach (var row in rows)
+            {
+                row.PropertyChanged += OnSamplePropertyChanged;
+                samples.Add(row);
+            }
+            SelectedRunScope = InspectionQueueRunScope.Remaining;
+            if (rows.Any(row => row.RequiresReview))
+            {
+                SummaryText = string.Empty;
+                OnPropertyChanged(nameof(SummaryText));
+            }
+            else SetLocalizedSummary("검사 목록 복원 · 남은 파일 대기", "Inspection list restored. Remaining files ready.");
+            RefreshProjection();
+            RefreshCounts();
+        }
+        catch (Exception exception) when (IsCheckpointFailure(exception))
+        {
+            if (IsDisposed || generation != restoreGeneration) return;
+            store.Dispose();
+            OVLog.Write(LogCategory.UI, LogLevel.Error, $"Inspection queue recovery: {exception}");
+            SetLocalizedSummary("검사 목록 복구 실패 · 기록 확인", "Inspection list recovery failed. Check the records.");
+        }
+        finally
+        {
+            if (!IsDisposed && generation == restoreGeneration)
+            {
+                restoring = false;
+                RefreshCommands();
+            }
+        }
+    }
+
+    private static bool IsCheckpointFailure(Exception exception) => exception is IOException or UnauthorizedAccessException
+        or InvalidDataException or ArgumentException or NotSupportedException or JsonException;
+
+    private static string? ReadInputHash(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return Convert.ToHexString(SHA256.HashData(stream));
+        }
+        catch (Exception exception) when (IsCheckpointFailure(exception)) { return null; }
+    }
+
+    private static void RequireReview(InspectionQueueSampleItem row)
+    {
+        row.RequiresReview = true;
+        row.IsChecked = false;
+        row.SetError(string.Empty);
+    }
+
+    private InspectionQueueCheckpoint CaptureCheckpoint(InspectionRunRecord? prepared = null)
+    {
+        var context = recipeContext!.Value;
+        return new(context.Path, context.Sha256, samples.Select(row =>
+        {
+            var record = ReferenceEquals(row, runningSample ?? pendingRecordSample) && prepared is not null
+                ? prepared : row.RunRecordPath is not null ? row.Record : null;
+            InspectionQueuePendingState? pending = record is not null || row.RequiresReview ? null : row.State switch
+            {
+                InspectionQueueItemState.Cancelled => InspectionQueuePendingState.Cancelled,
+                InspectionQueueItemState.Error => InspectionQueuePendingState.Error,
+                // The next file may have started by the time an in-flight checkpoint is read.
+                InspectionQueueItemState.Untested when !row.UnknownCheckpointState && (!IsRunning || !row.ResumeTarget) => InspectionQueuePendingState.Untested,
+                _ => null
+            };
+            return new InspectionQueueEntry(row.SourcePath, record?.Source.Sha256 ?? row.CheckpointHash,
+                row.ResumeTarget, record?.RunId, pending == InspectionQueuePendingState.Cancelled, row.RequiresReview, pending);
+        }).ToArray());
+    }
+
+    internal void PrepareRecordSave(InspectionRunRecord record)
+    {
+        if (!checkpointActive || (runningSample ?? pendingRecordSample) is not { } item) return;
+        if (!string.Equals(item.SourcePath, record.Source.Path, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException();
+        // Publish the intended ID before the atomic Run directory move. A crash after
+        // that move can then recover the exact record without a history/time heuristic.
+        try
+        {
+            Checkpoints!.Save(CaptureCheckpoint(record));
+        }
+        catch (Exception exception) when (IsCheckpointFailure(exception))
+        {
+            ReportCheckpointFailure(exception);
+            throw new IOException(SummaryText, exception);
+        }
+    }
+
+    private bool UpdateCheckpoint(bool clear = false)
+    {
+        if (!checkpointActive) return true;
+        try
+        {
+            if (clear || samples.Count == 0 || !samples.Any(row => row.RequiresReview || row.ResumeTarget && row.RunRecordPath is null))
+            {
+                Checkpoints!.Clear();
+                checkpointActive = false;
+            }
+            else Checkpoints!.Save(CaptureCheckpoint());
+            return true;
+        }
+        catch (Exception exception) when (IsCheckpointFailure(exception))
+        {
+            ReportCheckpointFailure(exception);
+            return false;
+        }
+    }
+
+    private void ReportCheckpointFailure(Exception exception)
+    {
+        OVLog.Write(LogCategory.UI, LogLevel.Error, $"Inspection queue save: {exception}");
+        SetLocalizedSummary("검사 목록 저장 실패 · 저장 위치 확인", "Inspection list save failed. Check the save location.");
+    }
 
     private void StartRun(InspectionQueueRunScope scope)
     {
-        if (IsDisposed) return;
+        if (IsDisposed || restoring) return;
         if (HasPendingRecordSave || Volatile.Read(ref recordSaveGate) != 0 || !IsRecipeContextCurrent())
         {
             SummaryText = RecipeReadinessText;
@@ -627,7 +892,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
             if (!readiness.CanRun || string.IsNullOrWhiteSpace(recipePath))
             {
                 SummaryText = string.IsNullOrWhiteSpace(recipePath)
-                    ? Localize("저장된 레시피를 먼저 여세요.", "Open a saved recipe first.")
+                    ? Localize("저장된 레시피 미선택", "No saved recipe selected")
                     : readiness.Message;
                 Interlocked.Exchange(ref isRunning, 0);
                 RefreshCommands();
@@ -646,7 +911,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
         var targets = GetTargets(scope);
         if (targets.Count == 0)
         {
-            SetLocalizedSummary("실행할 파일을 선택하세요.", "Select files to run.");
+            SetLocalizedSummary("실행할 파일 미선택", "No files selected");
             Interlocked.Exchange(ref isRunning, 0);
             RefreshCommands();
             return;
@@ -658,23 +923,58 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
         progressText = Localize($"0 / {totalRunTargetCount} 완료", $"0 / {totalRunTargetCount} completed");
         OnPropertyChanged(nameof(ProgressPercent));
         OnPropertyChanged(nameof(ProgressText));
-        foreach (var item in targets) item.BeginRun();
-        SetLocalizedSummary(
-            $"파일 {targets.Count}개 검사 중",
-            $"Inspecting {targets.Count} files");
+        SummaryText = string.Empty;
         RefreshCounts();
         RefreshCommands();
-        _ = ObserveRunAsync(RunTargetsAsync(document, recipePath, targets));
+        _ = ObserveRunAsync(RunTargetsAsync(document, recipePath, targets, scope));
     }
 
     private async Task RunTargetsAsync(
         ToolRecipeDocument document,
         string recipePath,
-        IReadOnlyList<InspectionQueueSampleItem> targets)
+        IReadOnlyList<InspectionQueueSampleItem> targets,
+        InspectionQueueRunScope scope)
     {
         var stopped = false;
         try
         {
+            if (Checkpoints is not null)
+            {
+                var rows = samples.ToArray();
+                var hashes = await Task.Run(() => rows.Select(row => ReadInputHash(row.SourcePath)).ToArray());
+                if (IsDisposed) return;
+                var requested = targets.ToHashSet();
+                for (var index = 0; index < rows.Length; index++)
+                {
+                    var row = rows[index];
+                    var resuming = checkpointActive && scope == InspectionQueueRunScope.Remaining && row.ResumeTarget
+                        && row.State is InspectionQueueItemState.Cancelled or InspectionQueueItemState.Untested;
+                    if ((row.Restored || resuming) && row.CheckpointHash != hashes[index]) RequireReview(row);
+                    if (!row.RequiresReview) row.CheckpointHash = hashes[index];
+                    row.ResumeTarget = requested.Contains(row) || checkpointActive && row.ResumeTarget && row.RunRecordPath is null;
+                }
+                targets = targets.Where(row => !row.RequiresReview).ToArray();
+                totalRunTargetCount = targets.Count;
+                UpdateProgress();
+                try
+                {
+                    var initial = CaptureCheckpoint();
+                    Checkpoints.Save(initial with
+                    {
+                        Files = initial.Files.Select((entry, index) => requested.Contains(rows[index])
+                            ? entry with { RunId = null, Cancelled = false, PendingState = null } : entry).ToArray()
+                    });
+                    checkpointActive = true;
+                }
+                catch (Exception exception) when (IsCheckpointFailure(exception))
+                {
+                    ReportCheckpointFailure(exception);
+                    return;
+                }
+            }
+            foreach (var item in targets) item.BeginRun();
+            if (Volatile.Read(ref cancelRequested) != 0 && targets.Count > 0)
+                targets[0].SetCancelled(string.Empty);
             foreach (var item in targets)
             {
                 if (IsDisposed || Volatile.Read(ref cancelRequested) != 0)
@@ -685,12 +985,18 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
 
                 if (!IsRecipeContextCurrent())
                 {
-                    SetLocalizedSummary("저장된 레시피가 변경되어 검사를 중단했습니다. 이전 결과는 그대로 남아 있습니다. 검사 목록을 새로 만드세요.", "Inspection stopped because the saved recipe changed. Previous results were retained. Prepare a new inspection queue.");
+                    SetLocalizedSummary("레시피 변경으로 검사 중단 · 이전 결과 유지 · 새 검사 목록 필요", "Inspection stopped after a recipe change. Previous results retained. New list required.");
                     return;
                 }
 
                 try
                 {
+                    using var inputLease = item.Restored ? File.OpenRead(item.SourcePath) : null;
+                    if (inputLease is not null && Convert.ToHexString(SHA256.HashData(inputLease)) != item.CheckpointHash)
+                    {
+                        RequireReview(item);
+                        continue;
+                    }
                     var input = validateInput(document, item.SourcePath);
                     if (!input.IsCompatible)
                     {
@@ -702,6 +1008,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
 
                     item.SetRunning();
                     SelectedSample = item;
+                    runningSample = item;
                     var outcome = await runInput(document, recipePath, item.SourcePath);
                     if (IsDisposed) return;
                     if (outcome.RecordSaveFailed)
@@ -709,7 +1016,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
                         pendingRecordSample = item;
                         pendingRecordDocument = document;
                         item.SetPendingRecord(outcome.Record, outcome.Message, document, outcome.MeasurementColors, outcome.HeightMaps);
-                        SummaryText = Localize($"검사 중단 · 계산 결과를 보존했습니다. 기록 저장 재시도가 필요합니다. {outcome.Message}", $"Inspection stopped · calculation retained. Retry saving its Run Record. {outcome.Message}");
+                        SummaryText = outcome.Message;
                         SelectedSampleChanged?.Invoke(this, new InspectionQueueSelectionChangedEventArgs(item));
                         return;
                     }
@@ -728,7 +1035,8 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
                     }
                     else
                     {
-                        item.SetRecord(outcome.Record, outcome.RecordPath, document, outcome.MeasurementColors, outcome.HeightMaps);
+                        item.SetRecord(outcome.Record, outcome.RecordPath, document, outcome.MeasurementColors, outcome.HeightMaps,
+                            hasExecutionSnapshot: true);
                     }
 
                     if (ReferenceEquals(SelectedSample, item))
@@ -761,18 +1069,18 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
             if (stopped)
             {
                 SetLocalizedSummary(
-                    "중지됨 · 완료 결과는 유지하고 현재 파일은 취소, 나머지는 검사 전로 남겼습니다.",
-                    "Stopped · completed results were kept, the current file was cancelled, and remaining files stay untested.");
+                    "검사 중지 · 완료 결과 유지 · 나머지 파일 미실행",
+                    "Stopped. Completed results retained. Remaining files untested.");
             }
             else
             {
-                SetLocalizedSummary(
-                    $"검사 완료 · OK {PassCount} · NG {FailCount} · 오류 {ErrorCount}",
-                    $"Inspection complete · Pass {PassCount} · NG {FailCount} · Error {ErrorCount}");
+                // Counts and verdicts belong to the live queue, including after a result is replaced or removed.
+                SummaryText = string.Empty;
             }
         }
         finally
         {
+            runningSample = null;
             if (!IsDisposed)
             {
                 Interlocked.Exchange(ref isRunning, 0);
@@ -783,6 +1091,11 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
                     {
                         item.SetCancelled(Localize("사용자가 현재 입력을 중지했습니다.", "The operator stopped the current input."));
                     }
+                }
+                if (!HasPendingRecordSave && checkpointActive)
+                {
+                    UpdateCheckpoint();
+                    OnPropertyChanged(nameof(SummaryText));
                 }
                 RefreshCounts();
                 RefreshCommands();
@@ -804,8 +1117,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
 
     private void Stop()
     {
-        if (!IsRunning) return;
-        Interlocked.Exchange(ref cancelRequested, 1);
+        if (!IsRunning || Interlocked.Exchange(ref cancelRequested, 1) != 0) return;
         SetLocalizedSummary("현재 입력을 중지하는 중입니다…", "Stopping the current input…");
         cancelCurrentRun();
         RefreshCommands();
@@ -813,11 +1125,12 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
 
     private IReadOnlyList<InspectionQueueSampleItem> GetTargets(InspectionQueueRunScope scope) => scope switch
     {
-        InspectionQueueRunScope.Selected => SelectedSample is { } selected ? [selected] : [],
-        InspectionQueueRunScope.All => samples.ToArray(),
-        InspectionQueueRunScope.Checked => samples.Where(item => item.IsChecked).ToArray(),
-        InspectionQueueRunScope.FailedAndError => samples.Where(item => item.State is InspectionQueueItemState.Fail or InspectionQueueItemState.Error).ToArray(),
-        _ => samples.Where(item => item.State is InspectionQueueItemState.Untested
+        InspectionQueueRunScope.Selected => SelectedSample is { RequiresReview: false } selected ? [selected] : [],
+        InspectionQueueRunScope.All => samples.Where(item => !item.RequiresReview).ToArray(),
+        InspectionQueueRunScope.Checked => samples.Where(item => !item.RequiresReview && item.IsChecked).ToArray(),
+        InspectionQueueRunScope.FailedAndError => samples.Where(item => !item.RequiresReview && item.State is InspectionQueueItemState.Fail or InspectionQueueItemState.Error).ToArray(),
+        _ => samples.Where(item => !item.RequiresReview && (!item.Restored || item.ResumeTarget && item.RunRecordPath is null)
+            && item.State is InspectionQueueItemState.Untested
             or InspectionQueueItemState.Cancelled
             or InspectionQueueItemState.Error).ToArray()
     };
@@ -876,12 +1189,14 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
                 SummaryText = outcome.Message;
                 return;
             }
-            item.SetRecord(outcome.Record, outcome.RecordPath, pendingRecordDocument, outcome.MeasurementColors, outcome.HeightMaps);
+            item.SetRecord(outcome.Record, outcome.RecordPath, pendingRecordDocument, outcome.MeasurementColors, outcome.HeightMaps,
+                hasExecutionSnapshot: true);
             pendingRecordSample = null;
             pendingRecordDocument = null;
             completedRunTargetCount++;
             UpdateProgress();
-            SetLocalizedSummary("기록을 저장했습니다. 남은 파일은 직접 실행하세요.", "Run Record saved. Explicitly inspect remaining files to continue.");
+            SetLocalizedSummary("기록 저장 완료 · 남은 파일 수동 실행", "Record saved. Run remaining files separately.");
+            UpdateCheckpoint();
             SelectedSampleChanged?.Invoke(this, new InspectionQueueSelectionChangedEventArgs(SelectedSample));
             RefreshCounts();
         }
@@ -900,13 +1215,18 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
 
     private void StartNewInspectionContext()
     {
-        if (!CanEditQueue || recipeContext is null) return;
-        foreach (var item in samples) item.BeginRun();
+        if (!CanEditQueue || recipeContext is null || !UpdateCheckpoint(clear: true)) return;
+        foreach (var item in samples)
+        {
+            if (item.RequiresReview) continue;
+            item.Restored = false;
+            item.BeginRun();
+        }
         recipeContext = null;
         totalRunTargetCount = 0;
         completedRunTargetCount = 0;
         UpdateProgress();
-        SetLocalizedSummary("새 검사 목록을 만들었습니다.", "New inspection list created.");
+        SummaryText = string.Empty;
         SelectedSampleChanged?.Invoke(this, new InspectionQueueSelectionChangedEventArgs(SelectedSample));
         RefreshCounts();
         RefreshCommands();
@@ -919,6 +1239,8 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
         if (index < 0) return;
         selected.PropertyChanged -= OnSamplePropertyChanged;
         samples.RemoveAt(index);
+        UpdateCheckpoint();
+        OnPropertyChanged(nameof(SummaryText));
         ReindexSamples();
         SelectedSample = samples.ElementAtOrDefault(Math.Min(index, samples.Count - 1));
         RefreshCounts();
@@ -928,14 +1250,14 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
 
     private void ClearQueue()
     {
-        if (!CanEditQueue) return;
+        if (!CanEditQueue || !UpdateCheckpoint(clear: true)) return;
         foreach (var item in samples) item.PropertyChanged -= OnSamplePropertyChanged;
         samples.Clear();
         recipeContext = null;
         SelectedSample = null;
         RefreshCounts();
         RefreshProjection();
-        SetLocalizedSummary("검사 목록을 비웠습니다. 원본 파일은 삭제하지 않았습니다.", "The inspection queue was cleared. Source files were not deleted.");
+        SummaryText = string.Empty;
         RefreshCommands();
     }
 
@@ -986,6 +1308,7 @@ public sealed class InspectionQueueWorkspaceViewModel : INotifyPropertyChanged, 
         OnPropertyChanged(nameof(UntestedCount));
         OnPropertyChanged(nameof(RunningCount));
         OnPropertyChanged(nameof(ProcessedCountText));
+        OnPropertyChanged(nameof(QueueProgressLabel));
         OnPropertyChanged(nameof(PassRateText));
         OnPropertyChanged(nameof(ProcessedCount));
         OnPropertyChanged(nameof(ProcessingSummaryText));
@@ -1098,6 +1421,7 @@ public sealed class InspectionQueueSampleItem : INotifyPropertyChanged
     private InspectionRunRecord? record;
     private string? runRecordPath;
     private string? previousRunRecordPath;
+    private string reinspectionComparisonText = string.Empty;
     private string message;
     private readonly Func<string, string, string> localize;
     private IReadOnlyList<InspectionQueueStepResultItem> steps = [];
@@ -1122,6 +1446,11 @@ public sealed class InspectionQueueSampleItem : INotifyPropertyChanged
         }
     }
     public string SourcePath { get; }
+    internal string? CheckpointHash { get; set; }
+    internal bool UnknownCheckpointState { get; set; }
+    internal bool ResumeTarget { get; set; }
+    internal bool RequiresReview { get; set; }
+    internal bool Restored { get; set; }
     public string FileName => Path.GetFileName(SourcePath);
     private int fileNamePrefixLength;
     // 이름이 모두 다른 파일이거나 접두가 이름 전체이면 0이어서 뒷부분(FileNameDistinct)이 이름 전체가 된다.
@@ -1140,7 +1469,7 @@ public sealed class InspectionQueueSampleItem : INotifyPropertyChanged
         get => isChecked;
         set
         {
-            if (isChecked == value) return;
+            if (isChecked == value || value && RequiresReview) return;
             isChecked = value;
             OnPropertyChanged();
         }
@@ -1169,13 +1498,15 @@ public sealed class InspectionQueueSampleItem : INotifyPropertyChanged
     }
     public string Message
     {
-        get => message;
+        get => RequiresReview ? localize("입력 변경 또는 기록 확인 불가 · 선택 제거 후 파일 다시 추가",
+            "Input changed or record unavailable. Remove the file and add it again.") : message;
         private set
         {
             if (message == value) return;
             message = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(StatusSummary));
+            OnPropertyChanged(nameof(RowDetail));
         }
     }
     public string? RunRecordPath
@@ -1228,6 +1559,8 @@ public sealed class InspectionQueueSampleItem : INotifyPropertyChanged
         {
             steps = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(RowDetail));
+            OnPropertyChanged(nameof(StatusSummary));
         }
     }
     public double? ElapsedMilliseconds => Record is { ElapsedMilliseconds: var elapsed } && double.IsFinite(elapsed) && elapsed >= 0 ? elapsed : null;
@@ -1244,28 +1577,47 @@ public sealed class InspectionQueueSampleItem : INotifyPropertyChanged
         InspectionQueueItemState.Cancelled => localize("취소", "Cancelled"),
         _ => state.ToString()
     };
-    public string StatusSummary => string.IsNullOrWhiteSpace(Message) ? StateText
-        : Record is null && Message is "실행을 기다립니다." or "Waiting for explicit Run."
-            ? $"{StateText} · {localize("실행을 기다립니다.", "Waiting for explicit Run.")}"
+    public string RowDetail => string.IsNullOrWhiteSpace(Message) || Record is null && Message is "실행을 기다립니다." or "Waiting for explicit Run."
+            ? string.Empty
         : Record is not null && Steps.Count > 0 && Message == $"Executed {Steps.Count} authored typed step(s) in recipe order."
-            ? $"{StateText} · {localize($"{Steps.Count}단계 검사 완료", Steps.Count == 1 ? "1 step inspected" : $"{Steps.Count} steps inspected")}"
-            : $"{StateText} · {Message}";
+            ? localize($"{Steps.Count}단계", Steps.Count == 1 ? "1 step" : $"{Steps.Count} steps")
+            : Message;
+    public string StatusSummary => RowDetail is { Length: > 0 } detail ? $"{StateText} · {detail}" : StateText;
     public string RecordedAtText => Record?.RecordedAtUtc.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture) ?? string.Empty;
     public string RecipeRevision => Record?.Recipe.Version ?? string.Empty;
     public string InputSha256 => Record?.Source.Sha256 ?? string.Empty;
     public string RecipeSha256 => Record?.Recipe.Sha256 ?? string.Empty;
     public bool CanOpenCurrentRunRecord => !string.IsNullOrWhiteSpace(RunRecordPath) && File.Exists(RunRecordPath);
     public bool CanOpenPreviousRunRecord => !string.IsNullOrWhiteSpace(PreviousRunRecordPath) && File.Exists(PreviousRunRecordPath);
+    internal InspectionRunRecord? PreviousConfirmedRecord { get; private set; }
+    internal InspectionRunRecord? LastConfirmedRecord => RunRecordPath is not null ? Record : PreviousConfirmedRecord;
+    public string ReinspectionComparisonText
+    {
+        get => reinspectionComparisonText;
+        internal set
+        {
+            if (reinspectionComparisonText == value) return;
+            reinspectionComparisonText = value;
+            OnPropertyChanged();
+        }
+    }
 
     internal void RefreshResultPresentation()
     {
         OnPropertyChanged(nameof(StateText));
+        OnPropertyChanged(nameof(RowDetail));
         OnPropertyChanged(nameof(StatusSummary));
     }
 
     public void BeginRun()
     {
-        if (RunRecordPath is not null) PreviousRunRecordPath = RunRecordPath;
+        UnknownCheckpointState = false;
+        ReinspectionComparisonText = string.Empty;
+        if (RunRecordPath is not null)
+        {
+            PreviousConfirmedRecord = Record;
+            PreviousRunRecordPath = RunRecordPath;
+        }
         RunRecordPath = null;
         Record = null;
         Steps = [];
@@ -1284,14 +1636,21 @@ public sealed class InspectionQueueSampleItem : INotifyPropertyChanged
 
     public void SetRecord(InspectionRunRecord value, string path, ToolRecipeDocument? document = null,
         IReadOnlyDictionary<string, HeightMeasurementColorSnapshot>? measurementColors = null,
-        IReadOnlyDictionary<string, InspectionQueueHeightMapSnapshot>? heightMaps = null)
+        IReadOnlyDictionary<string, InspectionQueueHeightMapSnapshot>? heightMaps = null,
+        bool hasExecutionSnapshot = false)
     {
+        ReinspectionComparisonText = string.Empty;
         Record = value;
         MeasurementColors = measurementColors ?? new Dictionary<string, HeightMeasurementColorSnapshot>();
         HeightMaps = heightMaps ?? new Dictionary<string, InspectionQueueHeightMapSnapshot>();
         RunRecordPath = Path.GetFullPath(path);
-        Steps = (value.Steps ?? []).Select(step => InspectionQueueStepResultItem.FromRecord(
-            step, document?.Steps.FirstOrDefault(authored => authored.Id == step.Id))).ToArray();
+        Steps = (value.Steps ?? []).Select(step =>
+        {
+            var authored = document?.Steps.FirstOrDefault(item => item.Id == step.Id);
+            // Reopening a record may resolve a display name, but only a fresh run owns its parameter snapshot.
+            if (!hasExecutionSnapshot && authored is not null) authored = authored with { Parameters = [] };
+            return InspectionQueueStepResultItem.FromRecord(step, authored);
+        }).ToArray();
         Message = value.Message;
         State = value.Status switch
         {
@@ -1304,6 +1663,7 @@ public sealed class InspectionQueueSampleItem : INotifyPropertyChanged
 
     public void SetError(string reason)
     {
+        ReinspectionComparisonText = string.Empty;
         Record = null;
         RunRecordPath = null;
         Steps = [];
@@ -1315,6 +1675,7 @@ public sealed class InspectionQueueSampleItem : INotifyPropertyChanged
         IReadOnlyDictionary<string, HeightMeasurementColorSnapshot>? measurementColors = null,
         IReadOnlyDictionary<string, InspectionQueueHeightMapSnapshot>? heightMaps = null)
     {
+        ReinspectionComparisonText = string.Empty;
         Record = value;
         MeasurementColors = measurementColors ?? new Dictionary<string, HeightMeasurementColorSnapshot>();
         HeightMaps = heightMaps ?? new Dictionary<string, InspectionQueueHeightMapSnapshot>();
@@ -1326,6 +1687,7 @@ public sealed class InspectionQueueSampleItem : INotifyPropertyChanged
 
     public void SetCancelled(string reason)
     {
+        ReinspectionComparisonText = string.Empty;
         Record = null;
         RunRecordPath = null;
         Steps = [];
@@ -1343,10 +1705,20 @@ public sealed record InspectionQueueMeasurementSummary(string ToolName, string M
     public string StepId { get; init; } = string.Empty;
     public MetricKind Kind { get; init; }
     public string SettingsIdentity { get; init; } = string.Empty;
+    public string? FrameId { get; init; }
     public bool HasMultipleSettings { get; init; }
+    internal string? FrameLabel { get; init; }
+    internal int ConditionNumber { get; init; }
+    public bool ShowSettingsLabel => HasMultipleSettings || FrameLabel is not null;
+    public string DisplayCondition => !ShowSettingsLabel ? string.Empty
+        : OpenVisionLanguageService.CurrentLanguage == OpenVisionLanguage.Korean
+            ? $"조건 {ConditionNumber}" : $"Settings {ConditionNumber}";
     public IReadOnlyList<InspectionQueueMeasurementPoint> Points { get; init; } = [];
     public string OutputLabel => string.IsNullOrEmpty(Unit) ? MetricName : $"{MetricName} ({Unit})";
-    public string SettingsLabel => SettingsIdentity.Length > 10 ? SettingsIdentity[..10] : SettingsIdentity;
+    public string SettingsLabel => FormatSettings(SettingsIdentity.Length > 10 ? SettingsIdentity[..10] : SettingsIdentity);
+    public string SettingsDetail => FormatSettings(SettingsIdentity);
+    private string FormatSettings(string settings) => FrameLabel is null ? settings
+        : string.IsNullOrWhiteSpace(settings) ? FrameLabel : $"{FrameLabel} · {settings}";
     private bool HasSharedRange => Points.Count > 0 && Points.Select(point => (point.LowerLimit, point.UpperLimit)).Distinct().Count() == 1;
     public double? LowerLimit => HasSharedRange ? Points[0].LowerLimit : null;
     public double? UpperLimit => HasSharedRange ? Points[0].UpperLimit : null;
@@ -1360,21 +1732,25 @@ public sealed record InspectionQueueMeasurementPoint(int Order, string FileName,
     public string StatusLabel => ThreeDLocalization.Shared.ResultStatusLabel(Status);
     public string RangeText => FormatRange(LowerLimit, UpperLimit, Unit);
 
+    public string RecordedAtText { get; init; } = string.Empty;
+
     internal static InspectionQueueMeasurementPoint FromRecord(InspectionQueueSampleItem sample, InspectionRunStepResult step, InspectionRunMetric metric)
     {
         var (lower, upper) = ReadRecordedRange(step, metric.Name, metric.Kind, metric.Unit);
         return new(sample.Order, sample.FileName, sample.SourcePath, sample.Record!.RunId,
             step.Status != ResultStatus.Error && double.IsFinite(metric.Value) ? metric.Value : null,
-            step.Status == ResultStatus.Error ? ResultStatus.Error : metric.Status!.Value, metric.Unit, lower, upper);
+            step.Status == ResultStatus.Error ? ResultStatus.Error : metric.Status!.Value, metric.Unit, lower, upper)
+        { RecordedAtText = sample.RecordedAtText };
     }
 
     internal static (double? Lower, double? Upper) ReadRecordedRange(InspectionRunStepResult step, string name, MetricKind kind, string unit)
     {
         var primary = ToolWorkbenchViewModel.SelectPrimaryMeasurementMetric(step.ToolId,
             step.Metrics.Select(item => new Metric(item.Name, item.Kind, item.Value, item.Unit, item.Status)).ToArray());
-        double? Bound(string name)
+        double? Bound(string name, string? alias = null)
         {
-            var candidates = step.Metrics.Where(item => item.Name == name && item.Unit == unit && item.Kind == kind).ToArray();
+            var candidates = step.Metrics.Where(item => (item.Name == name || alias is not null && item.Name == alias)
+                && item.Unit == unit && item.Kind == kind).ToArray();
             return candidates.Length > 0 && candidates.All(item => double.IsFinite(item.Value) && item.Value == candidates[0].Value) ? candidates[0].Value : null;
         }
         double? lower = null, upper = null;
@@ -1386,13 +1762,16 @@ public sealed record InspectionQueueMeasurementPoint(int Order, string FileName,
                 lower = recordedLower;
                 upper = recordedUpper;
             }
+            else if (step.ToolId == "plane-flatness" && name == "Flatness")
+            {
+                upper = Bound("Flatness tolerance", "MaximumFlatness");
+            }
             else
             {
                 var upperName = (step.ToolId, name) switch
                 {
                     ("warpage", "PeakToValley") => "MaximumPeakToValley",
                     ("warpage", "Rms") => "MaximumRms",
-                    ("plane-flatness", "Flatness") => "MaximumFlatness",
                     ("datum-plane-raw-height-deviation", "PeakToValleyRawHeight") => "MaximumPeakToValleyRawHeight",
                     _ => null
                 };
@@ -1421,7 +1800,8 @@ public sealed record InspectionQueueStepResultItem(
     double DurationMilliseconds)
 {
     private ToolResult? PresentationResult { get; init; }
-    private string ToolId { get; init; } = string.Empty;
+    internal string ToolId { get; private init; } = string.Empty;
+    internal bool HasGroup { get; private init; }
     private IReadOnlyList<ToolRecipeParameter> ExecutionParameters { get; init; } = [];
     internal bool IsUnjudged => Message == ToolRecipeStep.UnconfiguredAcceptanceMessage;
     public IReadOnlyList<InspectionQueueOutputResultItem> Outputs { get; private set; } = [];
@@ -1453,6 +1833,7 @@ public sealed record InspectionQueueStepResultItem(
         {
             PresentationResult = result,
             ToolId = step.ToolId,
+            HasGroup = authoredStep?.Group is not null,
             ExecutionParameters = authoredStep?.Parameters.ToArray() ?? [],
             Value = primary is not null && double.IsFinite(primary.Value)
                 ? $"{primary.Name}{Environment.NewLine}{primary.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}" : "—",
@@ -1480,7 +1861,15 @@ public sealed record InspectionQueueOutputResultItem(InspectionQueueStepResultIt
     public bool IsFirstOutput { get; init; } = true;
     public string OrderLabel => IsFirstOutput ? DisplayOrder.ToString("00", CultureInfo.InvariantCulture) : string.Empty;
     public string ToolLabel => IsFirstOutput ? ToolName : string.Empty;
-    public string CauseLabel => IsFirstOutput ? DisplayMessage : string.Empty;
+    public string CauseLabel => !IsFirstOutput ? string.Empty : (Step.ToolId, Step.Status, Step.Message) switch
+    {
+        ("thickness", nameof(ResultStatus.Pass), "All measured H-axis separations from the fitted reference surface are within limits.") =>
+            ThreeDLocalization.Shared.Resolve("ThreeD.Inspection.ThicknessWithinLimits", "높이차 규격 이내", "Height within limits"),
+        ("thickness", nameof(ResultStatus.Fail), "One or more measured H-axis separations from the reference surface exceed the limits." or
+            "One or more measured H-axis separations from the fitted reference surface exceed the limits.") =>
+            ThreeDLocalization.Shared.Resolve("ThreeD.Inspection.ThicknessOutsideLimits", "높이차 규격 이탈", "Height outside limits"),
+        _ => DisplayMessage
+    };
     public int DisplayOrder => Step.DisplayOrder;
     public string ToolName => Step.ToolName;
     public string OutputName => Measurement?.Name ?? "—";
@@ -1499,9 +1888,19 @@ public sealed record InspectionQueueOutputResultItem(InspectionQueueStepResultIt
 }
 
 
-public sealed class InspectionQueueRunRecordRequestEventArgs(string path) : EventArgs
+internal sealed class InspectionReportPathEventArgs(bool grouped, int stepNumber, string metric, int count) : EventArgs
+{
+    public bool Grouped { get; } = grouped;
+    public int StepNumber { get; } = stepNumber;
+    public string Metric { get; } = metric;
+    public int Count { get; } = count;
+    public string? Path { get; set; }
+}
+
+public sealed class InspectionQueueRunRecordRequestEventArgs(string path, string? reinspectionRecordPath = null) : EventArgs
 {
     public string Path { get; } = path;
+    public string? ReinspectionRecordPath { get; } = reinspectionRecordPath;
 }
 
 public sealed class InspectionQueueSelectionChangedEventArgs(InspectionQueueSampleItem? sample) : EventArgs

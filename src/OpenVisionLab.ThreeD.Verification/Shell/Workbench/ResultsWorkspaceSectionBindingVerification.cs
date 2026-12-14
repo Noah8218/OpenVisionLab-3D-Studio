@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -46,7 +47,7 @@ internal static class ResultsWorkspaceSectionBindingVerification
                 workspace.RefreshLocalization();
                 checks.Add(($"EmptyHistorySummaryNotifies-{language}", notifications.Contains(nameof(workspace.HistorySummary))
                     && workspace.HistorySummary == (language == OpenVisionLanguage.Korean
-                        ? "저장 기록 0개 · 유한 측정값 0개" : "0 saved records · 0 finite values")));
+                        ? "대상 0 · 측정 0 · 제외 0" : "Total 0 · Measured 0 · Excluded 0")));
             }
 
             var metric = new InspectionRunMetric("ValidSampleCount", MetricKind.Count, 12960, "count", ResultStatus.Pass);
@@ -72,7 +73,7 @@ internal static class ResultsWorkspaceSectionBindingVerification
                 OpenVisionLanguageService.SetLanguage(language, save: false);
                 workspace.RefreshLocalization();
                 Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-                var label = language == OpenVisionLanguage.Korean ? "유효 데이터 수" : "Valid sample count";
+                var label = language == OpenVisionLanguage.Korean ? "사용 샘플 수" : "Valid sample count";
                 checks.Add(($"MetricDisplayName-{language}", storedMetric.DisplayName == label
                     && workspace.Measurements.Single(item => item.Key == key).DisplayName == $"Thickness · {label}"));
                 checks.Add(($"LanguagePreservesStoredValuesAndSelection-{language}", workspace.SelectedMeasurement?.Key == key
@@ -800,7 +801,7 @@ internal static class ResultsWorkspaceSectionBindingVerification
         };
         var saved = new InspectionRunRecord(InspectionRunRecord.CurrentSchemaVersion, "saved-A",
             DateTimeOffset.Parse("2026-10-05T00:00:00Z"), new("ToolRecipe", "1", "coupon.ov3d-recipe.json", new string('A', 64)),
-            new("input.coupon", Path.Combine(Path.GetTempPath(), "saved-projection.C3D"), new string('1', 64), 0, "raw-height"),
+            new InspectionRunSource("input.coupon", Path.Combine(Path.GetTempPath(), "saved-projection.C3D"), new string('1', 64), 0, "raw-height") { FrameId = "fixture.frame" },
             "Thickness", ResultStatus.Fail, "Recorded failure", 12, savedMetrics, [], "Stored",
             new("", null, null, null, null, null));
         var snapshot = ResultsRunSnapshot.FromRecord(saved)!;
@@ -852,6 +853,7 @@ internal static class ResultsWorkspaceSectionBindingVerification
             savedWorkspace.Measurements.Count == 2 && savedWorkspace.TrendPoints.Count == 1
                 && savedWorkspace.TrendPoints[0].Metric.Value == 8 && savedWorkspace.TrendPoints[0].Unit == "raw-height",
             $"choices={savedWorkspace.Measurements.Count};points={savedWorkspace.TrendPoints.Count}"));
+        VerifyTrendComparisonGroups(saved, checks);
         savedWorkspace.SelectSection(ResultsWorkspaceSection.OutputCompare);
         savedWorkspace.SelectHistorySectionCommand.Execute("Failures");
         checks.Add(("GlobalHistoryNavigationPreservesTheTeachingDrawer",
@@ -935,6 +937,10 @@ internal static class ResultsWorkspaceSectionBindingVerification
                         }
                     }
                 }
+                var originalLanguage = OpenVisionLanguageService.CurrentLanguage;
+                try { VerifyInspectionSummaryLabels(layoutShell, layoutWindow, layoutView, layoutRoot, fixtureRoot, saved, checks); }
+                finally { OpenVisionLanguageService.SetLanguage(originalLanguage, save: false); }
+                layoutShell.SelectWorkspaceCommand.Execute(ShellWorkspaceMode.Teach);
                 checks.Add(("ResultsLayoutContextDoesNotExecuteInspection",
                     !layoutShell.Workbench.HasOrderedRunResult && layoutRunCount == 0,
                     "Workspace presentation changes retain zero completed inspection records."));
@@ -955,6 +961,392 @@ internal static class ResultsWorkspaceSectionBindingVerification
             }
         }
         return checks;
+    }
+
+    private static void VerifyTrendComparisonGroups(InspectionRunRecord template, List<(string Name, bool Passed, string Detail)> checks)
+    {
+        using var workspace = new ResultsWorkspaceViewModel();
+        var a1 = Sample("A1", "A", 10, 0);
+        var b = Sample("B1", "B", 20, 1);
+        var a2 = Sample("A2", "A", 12, 2);
+        workspace.RefreshHistory([a2, a1 with { Path = "duplicate-A1.json" }, b, a1]);
+        var points = workspace.TrendPoints;
+        var groupA = workspace.MeasurementStatistics.Single(row => row.FrameId == "A");
+        var groupB = workspace.MeasurementStatistics.Single(row => row.FrameId == "B");
+        checks.Add(("T-V07 trend and statistics separate recorded A-B-A frames and deduplicate the same RunId",
+            points.Select(point => point.Metric.Value).SequenceEqual([10d, 20d, 12d])
+            && !points[1].CanJoinTo(points[0]) && !points[2].CanJoinTo(points[1])
+            && groupA.ValueCount == 2 && groupA.Mean == 11 && groupA.SampleStandardDeviation is { } sigma && Math.Abs(sigma - Math.Sqrt(2)) < 1e-12
+            && groupB.ValueCount == 1 && groupB.Mean == 20 && groupB.SampleStandardDeviation is null
+            && groupA.GroupLabel.StartsWith("A · ", StringComparison.Ordinal) && groupB.GroupLabel.StartsWith("B · ", StringComparison.Ordinal),
+            $"points={points.Count};A={groupA.ValueCount}/{groupA.Mean}/{groupA.SampleStandardDeviation};B={groupB.ValueCount}/{groupB.Mean};labels={groupA.GroupLabel}/{groupB.GroupLabel}"));
+
+        workspace.RefreshHistory([a1, a2]);
+        var adjacent = workspace.TrendPoints;
+        var origin = adjacent[0];
+        var next = adjacent[1];
+        checks.Add(("T-V07 adjacent matching frame and metric connect while changed unit, metric key, or settings break the comparison",
+            next.CanJoinTo(origin) && workspace.MeasurementStatistics.Single().GroupLabel == groupA.RecipeIdentity
+            && !(next with { Metric = next.Metric with { Unit = "mm" } }).CanJoinTo(origin)
+            && !(next with { Metric = next.Metric with { Key = "secondary-metric" } }).CanJoinTo(origin)
+            && !(next with { Metric = next.Metric with { SettingsIdentity = "changed-settings" } }).CanJoinTo(origin),
+            "adjacent known A connects; other unit, metric, and settings do not"));
+
+        workspace.RefreshHistory([Sample("run-20261212-legacy-003", null, 10, 0), Sample("run-20261212-legacy-004", null, 12, 1)]);
+        var unframed = workspace.TrendPoints;
+        checks.Add(("T-V07 legacy entity fallback remains usable for preview but cannot join or aggregate distinct unframed runs",
+            unframed.All(point => point.Snapshot.FrameId == template.Source.EntityId && !point.Snapshot.HasRecordedFrame)
+            && !unframed[1].CanJoinTo(unframed[0]) && workspace.MeasurementStatistics.Count == 2
+            && workspace.MeasurementStatistics.All(row => row.ValueCount == 1 && row.SampleStandardDeviation is null),
+            $"unframedGroups={workspace.MeasurementStatistics.Count};fallback={unframed[0].Snapshot.FrameId}"));
+        checks.Add(("T-V07b unframed history labels identify each stored run even without a known frame for comparison",
+            workspace.MeasurementStatistics.Select(row => row.GroupLabel).SequenceEqual(
+                unframed.Select((point, index) => $"— · {point.Snapshot.RecipeIdentity} · #{index + 1}")),
+            string.Join(" / ", workspace.MeasurementStatistics.Select(row => row.GroupLabel))));
+
+        var measured = Sample("private-run-measured", "A", 10, 0);
+        var error = Sample("private-run-error", "A", 900, 1, ResultStatus.Error, ResultStatus.Error);
+        var zero = Sample("private-run-zero", "A", 0, 2, null, ResultStatus.Warning);
+        var rejected = Sample("private-run-ng", "A", 20, 3, ResultStatus.Fail, ResultStatus.Fail);
+        var otherUnit = Sample("private-run-mm", "A", 500, 4, unit: "mm");
+        workspace.RefreshHistory([measured, error, zero, rejected, rejected with { Path = "duplicate-ng.json" }, otherUnit]);
+        workspace.SelectedMeasurement = workspace.Measurements.Single(item => item.Unit == "raw-height");
+        var storedPoints = workspace.TrendPoints;
+        var measuredStatistics = workspace.MeasurementStatistics.Single();
+        checks.Add(("T-V08 reported errors do not affect saved measurement statistics",
+            measuredStatistics.TotalCount == 4 && measuredStatistics.ValueCount == 3 && measuredStatistics.ExcludedCount == 1
+            && measuredStatistics.Mean == 10 && measuredStatistics.Minimum == 0 && measuredStatistics.Maximum == 20
+            && measuredStatistics.SampleStandardDeviation == 10 && measuredStatistics.FailCount == 1 && measuredStatistics.ErrorCount == 1,
+            $"mean={measuredStatistics.Mean};range={measuredStatistics.Minimum}…{measuredStatistics.Maximum};sigma={measuredStatistics.SampleStandardDeviation};n={measuredStatistics.ValueCount}"));
+        checks.Add(("T-V08 chart retains zero and NG and only joins 0 to 20 across the recorded sequence",
+            storedPoints.Select(point => point.Metric.Value).SequenceEqual([10d, 0d, 20d])
+            && storedPoints.Select(point => point.DisplayVerdict).SequenceEqual(["OK", "—", "NG"])
+            && !storedPoints[1].CanJoinTo(storedPoints[0]) && storedPoints[2].CanJoinTo(storedPoints[1])
+            && error.Snapshot is { RunId: "private-run-error" } errorSnapshot
+            && errorSnapshot.Metrics.Single() is { Value: 900, Status: ResultStatus.Error }
+            && zero.Snapshot!.Metrics.Single().Status is null,
+            "plot excludes error values while the original recorded metric and status remain available"));
+        var previousLanguage = OpenVisionLanguageService.CurrentLanguage;
+        try
+        {
+            foreach (var language in new[] { OpenVisionLanguage.Korean, OpenVisionLanguage.English })
+            {
+                OpenVisionLanguageService.SetLanguage(language, save: false);
+                checks.Add(($"T-V08 history counts only the selected metric in {language}",
+                    workspace.HistorySummary == (language == OpenVisionLanguage.Korean
+                        ? "대상 4 · 측정 3 · 제외 1" : "Total 4 · Measured 3 · Excluded 1")
+                    && workspace.TrendPoints.Select(point => point.RecipeIdentity).All(name => name == "coupon"),
+                    workspace.HistorySummary));
+            }
+        }
+        finally
+        {
+            OpenVisionLanguageService.SetLanguage(previousLanguage, save: false);
+        }
+
+        var unitGap = Sample("unit-gap", "A", 8, 1, unit: "mm");
+        workspace.RefreshHistory([measured, unitGap, zero]);
+        var unitGapPoints = workspace.TrendPoints;
+        checks.Add(("T-V08 an incompatible unit breaks the line without entering the selected count",
+            unitGapPoints.Count == 2 && !unitGapPoints[1].CanJoinTo(unitGapPoints[0])
+            && workspace.MeasurementStatistics.Single() is { TotalCount: 2, ValueCount: 2, ExcludedCount: 0 },
+            "raw-height → mm → raw-height separates the two comparable values"));
+        var bothUnits = zero with
+        {
+            Snapshot = zero.Snapshot! with
+            {
+                Metrics = [unitGap.Snapshot!.Metrics.Single(), zero.Snapshot!.Metrics.Single()]
+            }
+        };
+        var otherMetric = unitGap with
+        {
+            Snapshot = unitGap.Snapshot! with
+            {
+                Metrics = [unitGap.Snapshot!.Metrics.Single() with { Key = "different-key", Name = "Other metric" }]
+            }
+        };
+        workspace.RefreshHistory([measured, otherMetric, bothUnits, rejected]);
+        var noUnitGap = workspace.TrendPoints;
+        checks.Add(("T-V08 an unrelated metric or a companion unit does not interrupt the selected line",
+            noUnitGap.Count == 3 && noUnitGap[1].CanJoinTo(noUnitGap[0]) && noUnitGap[2].CanJoinTo(noUnitGap[1])
+            && workspace.MeasurementStatistics.Single().TotalCount == 3,
+            "unrelated row and companion unit with the same RunId do not enter the selected count or sequence"));
+
+        var executionError = Sample("execution-error", "A", 30, 1, ResultStatus.Pass, ResultStatus.Error);
+        var metricError = Sample("metric-error", "A", 40, 2, ResultStatus.Error);
+        var nonFinite = Sample("not-finite", "A", double.PositiveInfinity, 3);
+        var notRun = Sample("not-run", "A", 0, 4, ResultStatus.NotRun, ResultStatus.NotRun);
+        workspace.RefreshHistory([executionError, metricError, nonFinite, notRun]);
+        var emptyStatistics = workspace.MeasurementStatistics.Single();
+        checks.Add(("T-V08 an all-excluded selected group still reports its counts and no statistics",
+            workspace.SelectedMeasurement?.Unit == "raw-height" && !workspace.HasTrendPoints
+            && emptyStatistics.TotalCount == 4 && emptyStatistics.ExcludedCount == 4 && emptyStatistics.ValueCount == 0
+            && emptyStatistics.ErrorCount == 2 && emptyStatistics.FailCount == 0
+            && emptyStatistics.Mean is null && emptyStatistics.Minimum is null && emptyStatistics.Maximum is null
+            && emptyStatistics.SampleStandardDeviation is null,
+            $"n={emptyStatistics.ValueCount};excluded={emptyStatistics.ExcludedCount};errors={emptyStatistics.ErrorCount}"));
+        workspace.RefreshHistory([nonFinite]);
+        var emptySummary = OpenVisionLanguageService.CurrentLanguage == OpenVisionLanguage.Korean
+            ? "대상 0 · 측정 0 · 제외 0" : "Total 0 · Measured 0 · Excluded 0";
+        checks.Add(("T-V08 a previously unavailable all-nonfinite metric does not create a selector item",
+            workspace.SelectedMeasurement is null && workspace.Measurements.Count == 0
+            && workspace.MeasurementStatistics.Count == 0 && workspace.HistorySummary == emptySummary,
+            "preserves the existing selector availability criterion"));
+
+        var noAcceptance = Sample("unconfigured-acceptance", "A", 0, 5, ResultStatus.NotRun, ResultStatus.NotRun,
+            ToolRecipeStep.UnconfiguredAcceptanceMessage, useStep: true);
+        var metricNotRun = Sample("metric-not-run", "A", 40, 6, ResultStatus.NotRun);
+        workspace.RefreshHistory([notRun, noAcceptance, metricNotRun]);
+        var unjudgedStatistics = workspace.MeasurementStatistics.Single();
+        checks.Add(("T-V08 an actual unjudged measurement is distinct from a run with no measurement",
+            workspace.TrendPoints.Single() is { DisplayVerdict: "—", Metric: { Value: 0, Status: ResultStatus.NotRun, ExecutionStatus: ResultStatus.NotRun } }
+            && unjudgedStatistics.TotalCount == 3 && unjudgedStatistics.ValueCount == 1 && unjudgedStatistics.ExcludedCount == 2
+            && unjudgedStatistics.Mean == 0 && unjudgedStatistics.Minimum == 0 && unjudgedStatistics.Maximum == 0
+            && unjudgedStatistics.SampleStandardDeviation is null,
+            "explicit acceptance-not-configured evidence preserves the measured zero without creating a verdict"));
+
+        var sameRecipeOtherSettings = Sample("private-settings-run", "A", 15, 6, settings: new string('F', 64), recipeName: "coupon.OV3D-TEACH.JSON");
+        workspace.RefreshHistory([measured, sameRecipeOtherSettings]);
+        checks.Add(("T-V08 equal displayed recipe names disambiguate settings with local numbers",
+            workspace.MeasurementStatistics.Select(row => row.GroupLabel).SequenceEqual(["coupon · #1", "coupon · #2"])
+            && !workspace.TrendPoints[1].CanJoinTo(workspace.TrendPoints[0])
+            && sameRecipeOtherSettings.Snapshot is { RecipeName: "coupon.OV3D-TEACH.JSON", RunId: "private-settings-run" } alternate
+            && alternate.RecipeSha256 == new string('F', 64) && alternate.RecipeVersion == template.Recipe.Version
+            && alternate.SourceName == Path.GetFileName(template.Source.Path),
+            string.Join(" / ", workspace.MeasurementStatistics.Select(row => row.GroupLabel))));
+        foreach (var name in new[] { "coupon", "쿠폰" })
+        {
+            var firstSettings = Sample("private-a", "A", 7, 0, recipeName: name + ".ov3d-recipe.json");
+            var secondSettings = Sample("private-b", "A", 8, 0, settings: new string('F', 64), recipeName: name + ".ov3d-teach.json");
+            var savedName = name + " · #1";
+            var thirdSettings = Sample("private-c", "A", 9, 0, settings: new string('C', 64), recipeName: savedName + ".json");
+            workspace.RefreshHistory([thirdSettings, secondSettings, firstSettings]);
+            var expectedLabels = new[] { name + " · #2", name + " · #3", savedName };
+            var firstLabels = workspace.MeasurementStatistics.Select(row => row.GroupLabel).ToArray();
+            workspace.RefreshHistory([secondSettings, firstSettings, thirdSettings]);
+            var reorderedLabels = workspace.MeasurementStatistics.Select(row => row.GroupLabel);
+            checks.Add(($"T-V08 reserved recipe names survive tied records and skip occupied group numbers ({name})",
+                firstLabels.SequenceEqual(expectedLabels) && reorderedLabels.SequenceEqual(expectedLabels)
+                && workspace.TrendPoints.Select(point => point.Metric.Value).SequenceEqual([7d, 8d, 9d])
+                && thirdSettings.Snapshot is { RecipeIdentity: var displayedName, RecipeName: var rawName, RunId: "private-c" }
+                && displayedName == savedName && rawName == savedName + ".json",
+                string.Join(" / ", reorderedLabels)));
+        }
+        var nameSnapshot = measured.Snapshot!;
+        var longName = new string('가', 180) + ".rev2";
+        checks.Add(("T-V08 only known recipe suffixes are hidden and empty names use an em dash",
+            nameSnapshot.RecipeIdentity == "coupon" && nameSnapshot.RecipeName == "coupon.ov3d-recipe.json"
+            && (nameSnapshot with { RecipeName = "lot.2026.JSON" }).RecipeIdentity == "lot.2026"
+            && (nameSnapshot with { RecipeName = "coupon.xyz" }).RecipeIdentity == "coupon.xyz"
+            && (nameSnapshot with { RecipeName = longName + ".OV3D-RECIPE.JSON" }).RecipeIdentity == longName
+            && (nameSnapshot with { RecipeName = ".ov3d-teach.json" }).RecipeIdentity == "—"
+            && (nameSnapshot with { RecipeName = string.Empty }).RecipeIdentity == "—",
+            "stored recipe and source names, recipe SHA, schema version and RunId remain available to the model"));
+
+        RunRecordRecentItem Sample(string runId, string? frame, double value, int minute,
+            ResultStatus? metricStatus = ResultStatus.Pass, ResultStatus executionStatus = ResultStatus.Pass,
+            string executionMessage = "Recorded", string unit = "raw-height", string? settings = null,
+            string? recipeName = null, bool useStep = false)
+        {
+            var metric = new InspectionRunMetric("Mean", MetricKind.Number, value, unit, metricStatus);
+            var record = template with
+            {
+                RunId = runId, RecordedAtUtc = template.RecordedAtUtc.AddMinutes(minute),
+                Source = template.Source with { FrameId = frame },
+                Recipe = template.Recipe with { Path = recipeName ?? template.Recipe.Path, Sha256 = settings ?? template.Recipe.Sha256 },
+                Metrics = [metric], Status = executionStatus, Message = executionMessage,
+                Steps = useStep ? [new(0, template.ToolName, "thickness", template.ToolName, [template.Source.EntityId], "output",
+                    executionStatus, executionMessage, 1, [metric], [])] : null
+            };
+            return new RunRecordRecentItem(runId + ".json", runId, "", executionStatus.ToString(), 1, true)
+            { Snapshot = ResultsRunSnapshot.FromRecord(record) };
+        }
+    }
+
+    private static void VerifyInspectionSummaryLabels(ShellMainWindowViewModel shell, Window window, ResultsWorkspaceView view,
+        string root, string? fixtureRoot, InspectionRunRecord template, List<(string Name, bool Passed, string Detail)> checks)
+    {
+        var queue = shell.Workbench.InspectionQueue;
+        string?[] frames = ["A", "B", null, null];
+        for (var index = 0; index < frames.Length; index++)
+        {
+            var id = $"v07b-record-{index + 1:000}";
+            var source = Path.Combine(root, id + ".C3D");
+            OpenVisionLab.ThreeD.Data.C3DHeightFieldSnapshot.CreateForVerification(template.Source.EntityId, 2, 2, [10, 20, 30, 40]).SaveC3D(source);
+            queue.AddSources([source]);
+            var metric = new InspectionRunMetric("Mean", MetricKind.Length, (index + 1) * 10, "raw-height", ResultStatus.Pass);
+            var record = template with
+            {
+                RunId = id, Status = ResultStatus.Pass, Message = "Stored", Metrics = [metric],
+                Source = template.Source with { Path = source, FrameId = frames[index], ByteLength = new FileInfo(source).Length,
+                    Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(source))) },
+                Steps = [new(0, "thickness-1", "thickness", "Thickness", [template.Source.EntityId], "output-1", ResultStatus.Pass, "Stored", 1, [metric], [])]
+            };
+            queue.Samples[index].SetRecord(record, Path.Combine(root, id + ".json"));
+        }
+        shell.SelectWorkspaceCommand.Execute(ShellWorkspaceMode.Inspect);
+        var tabs = (TabControl)view.FindName("InspectionResultsTabs");
+        tabs.SelectedIndex = 1;
+        window.ResizeMode = ResizeMode.NoResize;
+        foreach (var language in new[] { OpenVisionLanguage.Korean, OpenVisionLanguage.English })
+        foreach (var size in new[] { new Size(1920, 1040), new Size(1280, 760) })
+        {
+            OpenVisionLanguageService.SetLanguage(language, save: false);
+            window.Width = size.Width;
+            window.Height = size.Height;
+            view.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            var grid = FindVisual<DataGrid>(tabs, item => item.IsVisible && item.ItemsSource is IReadOnlyList<InspectionQueueMeasurementSummary>)!;
+            grid.SelectedIndex = 3;
+            grid.UpdateLayout();
+            var expander = FindVisual<Expander>(grid, item => item.IsVisible)!;
+            if (!expander.IsExpanded)
+            {
+                expander.IsExpanded = true;
+                // Let the native Expander transition finish before capturing the first detail line.
+                var frame = new DispatcherFrame();
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+                timer.Tick += (_, _) => frame.Continue = false;
+                timer.Start();
+                try { Dispatcher.PushFrame(frame); }
+                finally { timer.Stop(); }
+            }
+            view.UpdateLayout();
+            VerifyInspectionColumnAlignment(grid, language, size, checks, summary: true);
+            var labels = grid.Items.Cast<InspectionQueueMeasurementSummary>().Select(row =>
+                FindVisual<TextBlock>(grid.Columns[0].GetCellContent(row), label => label.IsVisible && label.Text == row.DisplayCondition)?.Text).ToArray();
+            var saved = grid.Items.Cast<InspectionQueueMeasurementSummary>().Last();
+            var detail = FindVisual<TextBlock>(expander, label => label.IsVisible && label.Text == saved.DisplayCondition);
+            var technicalText = FindVisual<TextBlock>(expander, label => label.IsVisible
+                && (label.Text.Contains(template.Recipe.Sha256, StringComparison.Ordinal)
+                    || label.Text == "v07b-record-004" || label.Text == "thickness-1"));
+            checks.Add(($"T-V07b Inspect frame labels and expanded saved identity at {size.Width} {language}",
+                view.RenderSize == size && labels.Length == 4 && labels.All(label => !string.IsNullOrWhiteSpace(label)) && labels.Distinct().Count() == 4
+                && detail is not null && technicalText is null
+                && saved.SettingsIdentity == template.Recipe.Sha256 && saved.Points.Single().RunId == "v07b-record-004"
+                && saved.Points.Single().RecordedAtText == queue.Samples[3].RecordedAtText
+                && labels.All(label => !label!.Contains("v07b-record", StringComparison.Ordinal)
+                    && !label.Contains(template.Recipe.Sha256[..10], StringComparison.Ordinal)) && !queue.IsRunning,
+                $"size={view.RenderSize};labels={string.Join(" / ", labels)};detail={detail?.Text}"));
+            if (!string.IsNullOrWhiteSpace(fixtureRoot))
+            {
+                ShellWindowNativeInterop.AppendWindowMonitorEvidence(window, Path.Combine(fixtureRoot, "inspect-summary-window.txt"));
+                SaveFixture(view, Path.Combine(fixtureRoot, $"inspect-summary-{language}-{size.Width}.png"));
+            }
+        }
+
+        var sample = queue.Samples[3];
+        var recorded = sample.Record!;
+        var steps = new[] { 8.125, 8.5, 7.625, 8.0 }.Select((value, index) =>
+        {
+            var status = index is 1 or 2 ? ResultStatus.Fail : ResultStatus.Pass;
+            return recorded.Steps!.Single() with
+            {
+                RecipeIndex = index, Id = $"thickness-{index + 1}", ToolName = $"Thickness {index + 1}", Status = status,
+                Message = status == ResultStatus.Pass ? "All measured H-axis separations from the fitted reference surface are within limits."
+                    : "One or more measured H-axis separations from the fitted reference surface exceed the limits.",
+                Metrics = [new("Mean", MetricKind.Length, value, "mm", status), new("LowerLimit", MetricKind.Length, 7.75, "mm", null),
+                    new("UpperLimit", MetricKind.Length, 8.25, "mm", null)]
+            };
+        }).ToArray();
+        sample.SetRecord(recorded with { Status = ResultStatus.Fail, Steps = steps }, sample.RunRecordPath!);
+        queue.SelectedSample = sample;
+        tabs.SelectedIndex = 0;
+        foreach (var language in new[] { OpenVisionLanguage.Korean, OpenVisionLanguage.English })
+        foreach (var size in new[] { new Size(1920, 1040), new Size(1280, 760) })
+        {
+            OpenVisionLanguageService.SetLanguage(language, save: false);
+            window.Width = size.Width;
+            window.Height = size.Height;
+            view.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            var grid = FindVisual<DataGrid>(tabs, item => item.IsVisible && item.ItemsSource is IReadOnlyList<InspectionQueueOutputResultItem>)!;
+            grid.SelectedIndex = 3;
+            grid.UpdateLayout();
+            VerifyInspectionColumnAlignment(grid, language, size, checks, summary: false);
+            var within = language == OpenVisionLanguage.Korean ? "높이차 규격 이내" : "Height within limits";
+            var outside = language == OpenVisionLanguage.Korean ? "높이차 규격 이탈" : "Height outside limits";
+            var outputs = grid.Items.Cast<InspectionQueueOutputResultItem>().ToArray();
+            var causes = outputs.Select(row => FindVisual<TextBlock>(grid.Columns[7].GetCellContent(row))?.Text).ToArray();
+            checks.Add(($"Inspect short thickness causes retain detailed messages at {size.Width} {language}",
+                causes.SequenceEqual([within, outside, outside, within]) && outputs.Select(row => row.Step.Message).SequenceEqual(steps.Select(step => step.Message))
+                && outputs.All(row => row.DisplayMessage == row.Step.DisplayMessage && row.DisplayMessage != row.CauseLabel
+                    && (language != OpenVisionLanguage.English || row.DisplayMessage == row.Step.Message)),
+                string.Join(" / ", causes)));
+            checks.Add(($"Inspect file results preserve values and selection at {size.Width} {language}", view.RenderSize == size
+                && ReferenceEquals(grid.SelectedItem, queue.SelectedOutputResult) && queue.VisibleOutputResults[0].Measurement?.Value == 8.125
+                && queue.VisibleOutputResults.All(row => row.DisplayLimits == "7.75–8.25 mm") && !queue.IsRunning,
+                $"rows={grid.Items.Count};limits={queue.SelectedOutputResult?.DisplayLimits};size={view.RenderSize}"));
+            if (!string.IsNullOrWhiteSpace(fixtureRoot))
+            {
+                ShellWindowNativeInterop.AppendWindowMonitorEvidence(window, Path.Combine(fixtureRoot, "inspect-files-window.txt"));
+                SaveFixture(view, Path.Combine(fixtureRoot, $"inspect-files-{language}-{size.Width}.png"));
+            }
+        }
+        var legacy = steps[1] with { Message = "One or more measured H-axis separations from the reference surface exceed the limits." };
+        var legacyOutput = InspectionQueueStepResultItem.FromRecord(legacy).Outputs.Single();
+        var otherOutputs = new[] { steps[1] with { Message = "Custom failure" }, steps[1] with { ToolId = "warpage" },
+            steps[1] with { Status = ResultStatus.Warning }, steps[1] with { Status = ResultStatus.Error } }
+            .Select(step => InspectionQueueStepResultItem.FromRecord(step).Outputs.Single());
+        checks.Add(("Inspect preserves custom, unrelated, warning, error and subsequent output causes",
+            legacyOutput.CauseLabel == "Height outside limits" && legacyOutput.DisplayMessage == legacy.Message
+            && (legacyOutput with { IsFirstOutput = false }).CauseLabel.Length == 0 && otherOutputs.All(row => row.CauseLabel == row.DisplayMessage),
+            "Only the first output of a recognized Thickness verdict receives a short cause."));
+    }
+
+    private static void VerifyInspectionColumnAlignment(DataGrid grid, OpenVisionLanguage language, Size size,
+        List<(string Name, bool Passed, string Detail)> checks, bool summary)
+    {
+        // The content boxes can span the whole column. Measure the actual text insertion edges.
+        (double Left, double Right) TextEdges(TextBlock text)
+        {
+            if (!text.IsVisible || text.Text.Length == 0) return (double.NaN, double.NaN);
+            var first = text.ContentStart.GetInsertionPosition(LogicalDirection.Forward).GetCharacterRect(LogicalDirection.Forward);
+            var last = text.ContentEnd.GetInsertionPosition(LogicalDirection.Backward).GetCharacterRect(LogicalDirection.Backward);
+            var origin = text.TranslatePoint(new Point(), grid).X;
+            return (origin + first.Left, origin + last.Right);
+        }
+        var positions = new List<string>();
+        var aligned = grid.Columns.Count == (summary ? 9 : 8) && grid.Items.Count == 4;
+        for (var index = 0; index < grid.Columns.Count; index++)
+        {
+            var column = grid.Columns[index];
+            var header = FindVisual<DataGridColumnHeader>(grid, item => item.Column == column)!;
+            var title = FindVisual<TextBlock>(header, item => item.IsVisible && item.Text == column.Header.ToString())!;
+            var (left, right) = TextEdges(title);
+            var numeric = summary ? index is >= 2 and <= 7 : index is 0 or 3 or 4;
+            var centered = numeric || (!summary && index is 5 or 6);
+            var anchor = centered ? (left + right) / 2 : left;
+            var cells = new List<string>();
+            var headerLeft = header.TranslatePoint(new Point(), grid).X;
+            var headerRight = headerLeft + header.ActualWidth;
+            aligned &= left >= headerLeft - 1 && right <= headerRight + 1 && right > left && title.TextWrapping == TextWrapping.Wrap;
+            foreach (var row in grid.Items)
+            {
+                var content = column.GetCellContent(row);
+                double x;
+                if (index == 8)
+                {
+                    var plot = FindVisual<InspectionSummaryPlot>(content, item => item.IsVisible)!;
+                    var dash = FindVisual<TextBlock>(content, item => item.IsVisible && item.Text == "—")!;
+                    x = plot.TranslatePoint(new Point(), grid).X;
+                    var range = TextEdges(dash);
+                    aligned &= plot.ActualWidth == 180 && plot.ActualHeight == 24 && range.Left >= x + plot.ActualWidth
+                        && range.Right > range.Left && headerRight - range.Right >= 4;
+                    cells.Add($"inset={headerRight - range.Right:F2}");
+                }
+                else
+                {
+                    var value = FindVisual<TextBlock>(content, item => item.IsVisible && (!summary || index != 0 || item.Text == ((InspectionQueueMeasurementSummary)row).ToolName))!;
+                    var edges = TextEdges(value);
+                    x = centered ? (edges.Left + edges.Right) / 2 : edges.Left;
+                    aligned &= edges.Right > edges.Left && edges.Left >= headerLeft - 1 && edges.Right <= headerRight + 1
+                        && value.TextWrapping == TextWrapping.Wrap && (!numeric || value.Typography.NumeralAlignment == FontNumeralAlignment.Tabular);
+                }
+                aligned &= Math.Abs(x - anchor) <= 1;
+                cells.Add($"{x:F2}({x - anchor:+0.00;-0.00;0})");
+            }
+            positions.Add($"{title.Text}:{headerLeft:F2}..{headerRight:F2};header={anchor:F2};rows={string.Join(',', cells)}");
+        }
+        checks.Add(($"Inspect {(summary ? "summary" : "files")} header and four rows align within one DIP at {size.Width} {language}", aligned, string.Join(" | ", positions)));
     }
 
     private static void SaveFixture(FrameworkElement view, string path)

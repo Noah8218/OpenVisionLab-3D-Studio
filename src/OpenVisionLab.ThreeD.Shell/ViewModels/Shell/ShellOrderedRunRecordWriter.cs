@@ -79,8 +79,12 @@ internal static class ShellOrderedRunRecordWriter
     {
         var execution = sample.Execution ?? throw new InvalidDataException("No completed execution evidence is available for this sample.");
         var document = execution.ReboundDocument;
-        if (string.IsNullOrWhiteSpace(execution.SourceContentSha256))
-            throw new InvalidDataException("The validation input identity was not captured; no Run Record was saved.");
+        if (!sample.HasConfirmedSourceIdentity
+            || !string.Equals(sample.SourceContentSha256, execution.SourceContentSha256, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(sample.SourceContentSha256, document.Source.ContentSha256, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(Path.GetFullPath(sample.SourcePath), Path.GetFullPath(document.Source.Path), StringComparison.OrdinalIgnoreCase)
+            || document.Source.ByteLength != execution.SourceQuality!.Source.ByteLength)
+            throw new InvalidDataException("The validation input does not match the verified execution and recipe snapshot.");
         var sourceLength = document.Source.ByteLength ?? throw new InvalidDataException("The validation input length was not captured.");
         var root = ResolveRoot(outputRoot);
         Directory.CreateDirectory(root);
@@ -104,7 +108,10 @@ internal static class ShellOrderedRunRecordWriter
                     Message = $"{sample.Message} | Expected: {sample.EffectiveExpectation} | Usage: {sample.EffectiveUsage}"
                 }
             };
-            Save(artifact, execution, snapshotPath);
+            var sampleSnapshot = ValidationSampleRunSnapshotStore.Capture(
+                artifact.Record, sample.Order, sample.Role, sample.EffectiveExpectation, sample.EffectiveUsage,
+                sample.ExpectedSourceSha256, sample.Lineage, sample.Status);
+            SaveCore(artifact, execution, snapshotPath, sampleSnapshot);
             return artifact;
         }
         finally
@@ -113,10 +120,15 @@ internal static class ShellOrderedRunRecordWriter
         }
     }
 
-    private static string ResolveRoot(string? outputRoot) => Path.GetFullPath(outputRoot ?? Path.Combine(
+    internal static string ResolveRoot(string? outputRoot) => Path.GetFullPath(outputRoot ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenVisionLab", "ThreeDStudio", "Runs"));
 
-    public static void Save(ShellOrderedRunRecordArtifact artifact, ToolRecipeOrderedGraphExecutionResult execution, string? recipeSnapshotPath = null)
+    public static void Save(ShellOrderedRunRecordArtifact artifact, ToolRecipeOrderedGraphExecutionResult execution, string? recipeSnapshotPath = null) =>
+        SaveCore(artifact, execution, recipeSnapshotPath, validationSample: null);
+
+    private static void SaveCore(
+        ShellOrderedRunRecordArtifact artifact, ToolRecipeOrderedGraphExecutionResult execution,
+        string? recipeSnapshotPath, ValidationSampleRunSnapshot? validationSample)
     {
         ArgumentNullException.ThrowIfNull(artifact);
         ArgumentNullException.ThrowIfNull(execution);
@@ -126,10 +138,11 @@ internal static class ShellOrderedRunRecordWriter
         Directory.CreateDirectory(stagingDirectory);
         var stagedJsonPath = Path.Combine(stagingDirectory, "run-record.json");
         var stagedReportPath = Path.Combine(stagingDirectory, "ordered-run.txt");
+        var stagedRecipePath = Path.Combine(stagingDirectory, "recipe.ov3d-recipe.json");
         try
         {
             if (recipeSnapshotPath is not null)
-                File.Copy(recipeSnapshotPath, Path.Combine(stagingDirectory, "recipe.ov3d-recipe.json"));
+                File.Copy(recipeSnapshotPath, stagedRecipePath);
             File.WriteAllText(
                 stagedReportPath,
                 CreateReport(artifact.Record, execution),
@@ -141,6 +154,10 @@ internal static class ShellOrderedRunRecordWriter
                 || !File.Exists(stagedReportPath))
             {
                 throw new InvalidDataException("Ordered Run Record staging validation failed.");
+            }
+            if (validationSample is not null)
+            {
+                ValidationSampleRunSnapshotStore.WriteStaged(stagingDirectory, validationSample, persistedRecord, stagedRecipePath);
             }
 
             Directory.Move(stagingDirectory, runDirectory);

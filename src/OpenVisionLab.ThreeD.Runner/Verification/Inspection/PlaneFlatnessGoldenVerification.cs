@@ -26,6 +26,11 @@ internal static class PlaneFlatnessGoldenVerification
             Check("known-flatness-pass", () => VerifyKnownFlatness(passingEvaluation, ResultStatus.Pass)),
             Check("known-flatness-fail", () => VerifyKnownFlatness(failingEvaluation, ResultStatus.Fail)),
             Check("reference-plane-range-is-not-minimum-zone", VerifyReferencePlaneRange),
+            Check("asymmetric-self-fit-and-horizontal-reference", VerifyAsymmetricReference),
+            Check("insufficient-measurement-error", () => VerifyError(Evaluate(referenceSamples, measurementSamples[..2], 1.01), "Measurement surface must contain at least three")),
+            Check("diagonal-collinear-reference-error", () => VerifyError(Evaluate(
+                [CreateSample(0, 1, 0), CreateSample(1, 2, 2), CreateSample(3, 4, 6)],
+                measurementSamples, 1.01), "span two horizontal axes")),
             Check("moved-measurement-roi-keeps-reference-range", VerifyMovedMeasurementRoi),
             Check("empty-reference-error", () => VerifyError(Evaluate([], measurementSamples, 1.01), "at least three")),
             Check("insufficient-reference-error", () => VerifyError(Evaluate(referenceSamples[..2], measurementSamples, 1.01), "at least three")),
@@ -108,6 +113,26 @@ internal static class PlaneFlatnessGoldenVerification
         return (
             passed,
             $"status={evaluation.Result.Status},referenceRange={Format(evaluation.Flatness)},absolutePeak={Format(absolutePeak)},measurementFixture=single-plane-offset,minimumZone=not-computed");
+    }
+
+    private static (bool Passed, string Evidence) VerifyAsymmetricReference()
+    {
+        // Relative to y = x + z/2 + 1, residuals [1,-2,1,0,0] are orthogonal to 1, x and z.
+        // The unit normal has vertical component 2/3, so the signed range is 2.
+        HeightFieldPlaneSample[] points =
+        [
+            CreateSample(0, 2, 0), CreateSample(1, 0, 0), CreateSample(2, 4, 0),
+            CreateSample(0, 3, 4), CreateSample(2, 5.5, 5)
+        ];
+        var self = Evaluate(points, points, 3);
+        var horizontal = Evaluate(CreateHorizontalReferenceSamples(), points, 3);
+        var passed = self.Result.Status == ResultStatus.Pass && horizontal.Result.Status == ResultStatus.Fail
+            && self.ReferencePlane is { } fit && Approximately(fit.SlopeX, 1) && Approximately(fit.SlopeZ, 0.5)
+            && Approximately(fit.Intercept, 1) && Approximately(self.MinimumSignedDistance, -4d / 3)
+            && Approximately(self.MaximumSignedDistance, 2d / 3) && Approximately(self.Flatness, 2)
+            && Approximately(horizontal.MinimumSignedDistance, 0) && Approximately(horizontal.MaximumSignedDistance, 5.5)
+            && Approximately(horizontal.Flatness, 5.5);
+        return (passed, $"selfFitRange={Format(self.Flatness)},horizontalDatumRange={Format(horizontal.Flatness)},minimumZone=not-computed");
     }
 
     private static (bool Passed, string Evidence) VerifyMovedMeasurementRoi()

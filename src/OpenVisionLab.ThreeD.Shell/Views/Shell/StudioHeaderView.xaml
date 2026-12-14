@@ -164,13 +164,25 @@
                     <MenuItem Style="{StaticResource R19TopMenuItemStyle}" Header="{app:ThreeDText Key=ThreeD.R19.TeachMenu, Korean='_티칭', English='_Teaching'}">
                         <MenuItem Header="{Binding Localization.Teach}" Command="{Binding SelectWorkspaceCommand}" CommandParameter="{x:Static app:ShellWorkspaceMode.Teach}" />
                         <MenuItem Header="{app:ThreeDText Key=ThreeD.R19.LoadInput, Korean='3D 입력 불러오기', English='Load 3D input'}" Command="{Binding Workbench.LoadC3DSourceCommand}" InputGestureText="Ctrl+Shift+O" />
-                        <MenuItem Header="{app:ThreeDText Key=ThreeD.R19.RunTool, Korean='선택 도구 실행', English='Run selected tool'}" Command="{Binding Workbench.RunSelectedStepCommand}" InputGestureText="F5" />
+                        <MenuItem Header="{app:ThreeDText Key=ThreeD.R19.RunTool, Korean='선택 Tool 실행', English='Run selected tool'}" Command="{Binding Workbench.RunSelectedStepCommand}" InputGestureText="F5" />
                         <MenuItem Header="{Binding Localization.Cancel}" Command="{Binding Workbench.CancelSelectedPreviewCommand}" />
-                        <MenuItem Header="{app:ThreeDText Key=ThreeD.R19.RestoreLastTool, Korean='마지막 삭제 도구 복구', English='Restore last removed tool'}" Command="{Binding Workbench.RestoreLastRemovedStepCommand}" AutomationProperties.AutomationId="RestoreLastRemovedTool" />
+                        <MenuItem Header="{app:ThreeDText Key=ThreeD.R19.RestoreLastTool, Korean='마지막 삭제 Tool 복구', English='Restore last removed tool'}" Command="{Binding Workbench.RestoreLastRemovedStepCommand}" AutomationProperties.AutomationId="RestoreLastRemovedTool" />
                     </MenuItem>
                     <MenuItem Style="{StaticResource R19TopMenuItemStyle}" Header="{app:ThreeDText Key=ThreeD.Studio.ValidateMenu, Korean='_검증', English='_Validate'}">
                         <MenuItem Header="{app:ThreeDText Key=ThreeD.Navigation.Validate, Korean='검증', English='Validate'}" Command="{Binding SelectWorkspaceCommand}" CommandParameter="{x:Static app:ShellWorkspaceMode.Validate}" />
                         <MenuItem Header="{Binding Workbench.Localization.ValidationSetRunAll}" Command="{Binding Workbench.RunValidationSetCommand}" InputGestureText="Ctrl+Shift+F5" />
+                        <MenuItem Header="{app:ThreeDText Key=ThreeD.Measurement.Title, Korean='측정 이력', English='Measurement history'}"
+                                  Click="OpenMeasurementReview_Click" AutomationProperties.AutomationId="MeasurementReviewMenu" />
+                        <MenuItem Header="{app:ThreeDText Key=ThreeD.ProfileReview.Title, Korean='단면 검사', English='Profile inspection'}"
+                                  Click="OpenProfileReview_Click" AutomationProperties.AutomationId="ProfileReviewMenu" />
+                        <MenuItem Header="{app:ThreeDText Key=ThreeD.Package.Title, Korean='패키지 검사', English='Package inspection'}"
+                                  Click="OpenPackageReview_Click" AutomationProperties.AutomationId="PackageReviewMenu" />
+                        <MenuItem Header="{app:ThreeDText Key=ThreeD.Tracking.Title, Korean='위치 추종', English='ROI tracking'}"
+                                  Click="OpenTrackingReview_Click" AutomationProperties.AutomationId="TrackingReviewMenu" />
+                        <MenuItem Header="{app:ThreeDText Key=ThreeD.PadReview.Title, Korean='패드 검증', English='Pad validation'}"
+                                  Click="OpenPadReview_Click" AutomationProperties.AutomationId="PadReviewMenu" />
+                        <MenuItem Header="{app:ThreeDText Key=ThreeD.FilterComparison.Title, Korean='필터 비교', English='Filter comparison'}"
+                                  Click="OpenFilterComparison_Click" AutomationProperties.AutomationId="FilterComparisonMenu" />
                     </MenuItem>
                     <MenuItem Style="{StaticResource R19TopMenuItemStyle}" Header="{app:ThreeDText Key=ThreeD.R19.InspectMenu, Korean='_검사', English='_Inspection'}">
                         <MenuItem Header="{app:ThreeDText Key=ThreeD.Navigation.Validate, Korean='검증', English='Validate'}" Command="{Binding SelectWorkspaceCommand}" CommandParameter="{x:Static app:ShellWorkspaceMode.Validate}" AutomationProperties.AutomationId="OpenValidationWorkspaceButton" />
@@ -193,7 +205,7 @@
                                   InputGestureText="Ctrl+Shift+F12"
                                   AutomationProperties.AutomationId="SaveFullWindowPng" />
                     </MenuItem>
-                    <MenuItem Style="{StaticResource R19TopMenuItemStyle}" Header="{app:ThreeDText Key=ThreeD.R19.ToolsMenu, Korean='_도구', English='_Tools'}">
+                    <MenuItem Style="{StaticResource R19TopMenuItemStyle}" Header="{app:ThreeDText Key=ThreeD.R19.ToolsMenu, Korean='_Tool', English='_Tools'}">
                         <MenuItem StaysOpenOnClick="True">
                             <MenuItem.Header>
                                 <StackPanel Orientation="Horizontal">
@@ -233,7 +245,7 @@
                         <MenuItem Header="{Binding Localization.Calibrate}" Command="{Binding SelectWorkspaceCommand}" CommandParameter="{x:Static app:ShellWorkspaceMode.Calibrate}" />
                     </MenuItem>
                     <MenuItem Style="{StaticResource R19TopMenuItemStyle}" Margin="0" Header="{app:ThreeDText Key=ThreeD.R19.HelpMenu, Korean='_도움말', English='_Help'}">
-                        <MenuItem Header="{app:ThreeDText Key=ThreeD.R19.UiGuide, Korean='뷰어 사용법', English='Viewer help'}" Command="{Binding Workbench.ToggleViewerHelpCommand}">
+                        <MenuItem Header="{app:ThreeDText Key=ThreeD.R19.UiGuide, Korean='Viewer 사용법', English='Viewer help'}" Command="{Binding Workbench.ToggleViewerHelpCommand}">
                             <MenuItem.Style><Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}"><Style.Triggers>
                                 <MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsAuthoringWorkspaceSelected}" Value="False" /><Condition Binding="{Binding IsInspectWorkspaceSelected}" Value="False" /><Condition Binding="{Binding IsValidateWorkspaceSelected}" Value="False" /></MultiDataTrigger.Conditions><Setter Property="IsEnabled" Value="False" /></MultiDataTrigger>
                             </Style.Triggers></Style></MenuItem.Style>

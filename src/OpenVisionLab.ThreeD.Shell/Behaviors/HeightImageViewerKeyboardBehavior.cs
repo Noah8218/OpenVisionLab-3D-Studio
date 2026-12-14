@@ -29,6 +29,11 @@ public static class HeightImageViewerKeyboardBehavior
 
     public static readonly DependencyProperty CancelProfileCommandProperty = RegisterCommandProperty("CancelProfileCommand");
 
+    public static readonly DependencyProperty PinCellCommandProperty = RegisterCommandProperty("PinCellCommand");
+    public static readonly DependencyProperty UnpinCommandProperty = RegisterCommandProperty("UnpinCommand");
+    private static readonly DependencyProperty PinTargetProperty = DependencyProperty.RegisterAttached(
+        "PinTarget", typeof(Func<(int, int)>), typeof(HeightImageViewerKeyboardBehavior));
+
     public static readonly DependencyProperty DeleteRoiCommandProperty =
         RegisterCommandProperty("DeleteRoiCommand");
 
@@ -68,6 +73,12 @@ public static class HeightImageViewerKeyboardBehavior
     public static void SetCancelProfileCommand(DependencyObject element, ICommand? value) => element.SetValue(CancelProfileCommandProperty, value);
 
     public static ICommand? GetCancelProfileCommand(DependencyObject element) => (ICommand?)element.GetValue(CancelProfileCommandProperty);
+
+    public static void SetPinCellCommand(DependencyObject element, ICommand? value) => element.SetValue(PinCellCommandProperty, value);
+    public static ICommand? GetPinCellCommand(DependencyObject element) => (ICommand?)element.GetValue(PinCellCommandProperty);
+    public static void SetUnpinCommand(DependencyObject element, ICommand? value) => element.SetValue(UnpinCommandProperty, value);
+    public static ICommand? GetUnpinCommand(DependencyObject element) => (ICommand?)element.GetValue(UnpinCommandProperty);
+    internal static void SetPinTarget(DependencyObject element, Func<(int, int)>? value) => element.SetValue(PinTargetProperty, value);
 
     public static void SetDeleteRoiCommand(DependencyObject element, ICommand? value) =>
         element.SetValue(DeleteRoiCommandProperty, value);
@@ -123,6 +134,24 @@ public static class HeightImageViewerKeyboardBehavior
         {
             profileCommand.Execute(ViewerHeightProfileAction.Cancel);
             return true;
+        }
+
+        if (element.GetValue(PinTargetProperty) is Func<(int, int)> locate)
+        {
+            if (key == Key.P && modifiers == ModifierKeys.Control)
+            {
+                var location = locate();
+                var pin = GetPinCellCommand(element);
+                if (pin?.CanExecute(location) != true) return false;
+                pin.Execute(location);
+                return true;
+            }
+            if (key == Key.Escape && modifiers == ModifierKeys.None && GetCancelRoiCommand(element)?.CanExecute(null) != true
+                && GetUnpinCommand(element) is { } unpin && unpin.CanExecute(null))
+            {
+                unpin.Execute(null);
+                return true;
+            }
         }
 
         var command = ResolveCommand(element, key, modifiers);

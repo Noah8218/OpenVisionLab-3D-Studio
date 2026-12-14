@@ -15,8 +15,599 @@ public static class InspectionRunRecordReports
     // These formats deliberately preserve legacy columns, escaping, encoding and unavailable evidence text.
     // Extend this owner in place; another split requires a concrete contract or dependency problem.
 
+    // Only fixed display terms and numeric evidence enter this shareable report. Paths in a
+    // record are never followed. A caller can explicitly supply the matching recipe for ROIs.
+    public static void WriteInspectionEvidence(
+        string path,
+        InspectionRunRecord record,
+        ToolRecipeDocument? recipe = null,
+        string? recipeSha256 = null,
+        C3DGridDomainArtifact? gridDomain = null,
+        InspectionMaskEvidence? maskEvidence = null,
+        InspectionSectionEvidence? sectionEvidence = null)
+    {
+        if (!string.Equals(Path.GetExtension(path), ".html", StringComparison.OrdinalIgnoreCase)
+            || File.Exists(path) || Directory.Exists(path))
+        {
+            throw new IOException("A new HTML file is required.");
+        }
+
+        var steps = ValidateInspectionEvidence(record, recipe, recipeSha256);
+        var byOutput = steps.Where(step => !string.IsNullOrWhiteSpace(step.OutputEntityId)).ToDictionary(step => step.OutputEntityId);
+        var selections = (recipe?.Selections ?? []).ToDictionary(selection => selection.Id);
+        var mask = gridDomain is null ? null : ValidateEvidenceDomain(record, gridDomain, byOutput, recipe is null ? null : selections);
+        maskEvidence?.Validate(record, gridDomain);
+        sectionEvidence?.Validate(record, recipe);
+        var maskSummary = maskEvidence is not null ? $"<a href=\"#step-{maskEvidence.RecipeIndex + 1}\">마스크 제외 위치</a>"
+            : mask is null ? "제외 마스크" : $"<a href=\"#step-{mask.RecipeIndex + 1}\">마스크 포함 영역</a> · 제외 위치";
+        maskSummary += sectionEvidence is not null
+            ? (maskEvidence is null ? " 미기록" : "") + $" · <a href=\"#step-{sectionEvidence.Sections[0].RecipeIndex + 1}\">측정 단면</a>"
+            : maskEvidence is null && mask is not null ? " 및 단면 이미지 미기록" : " · 단면 이미지 미기록";
+        var sections = steps.Where(step => step.ToolId == "cross-section-dimensions" && step.InputEntityIds.Count > 0)
+            .ToLookup(step => step.InputEntityIds[0]);
+        var index = new StringBuilder();
+        var details = new StringBuilder();
+        foreach (var step in steps)
+        {
+            var number = step.RecipeIndex + 1;
+            var label = step.ToolId switch
+            {
+                "warpage" => "휨",
+                "thickness" => "두께",
+                "plane-flatness" => "평탄도",
+                "datum-plane-raw-height-deviation" => "기준면 편차",
+                "nine-point-surface-compensation" => "9점 보정",
+                "cross-section-dimensions" => "단면",
+                "completeness-grid" => "셀별 검사",
+                "grid-polygon-domain" when step == mask => "마스크 포함 영역",
+                "domain-mask" when mask is not null && IsDomainConsumer(step, mask) => "마스크 적용",
+                _ => "단계"
+            };
+            var heading = $"{number}. {label} · {Verdict(step.Status)}";
+            if (step.Status is ResultStatus.Fail or ResultStatus.Error)
+            {
+                index.Append($"<li><a href=\"#step-{number}\">{heading}</a></li>");
+            }
+
+            details.Append($"<section id=\"step-{number}\"><h2>{heading}</h2>");
+            var input = step.InputEntityIds.FirstOrDefault();
+            var inputLink = input == record.Source.EntityId ? "<a href=\"#source\">원본</a>"
+                : input is not null && byOutput.TryGetValue(input, out var producer) && producer.RecipeIndex < step.RecipeIndex
+                    ? $"<a href=\"#step-{producer.RecipeIndex + 1}\">처리 결과 · {producer.RecipeIndex + 1}단계</a>"
+                    : "입력 연결 없음";
+            details.Append($"<p>{inputLink}");
+            if (step.ToolId != "cross-section-dimensions" && input is not null)
+            {
+                foreach (var section in sections[input])
+                {
+                    details.Append($" · <a href=\"#step-{section.RecipeIndex + 1}\">같은 입력의 단면 · {section.RecipeIndex + 1}단계</a>");
+                }
+            }
+
+            details.Append("</p>");
+            if (gridDomain is not null && step == mask)
+            {
+                AppendEvidenceDomain(details, gridDomain);
+            }
+            else if (mask is not null && IsDomainConsumer(step, mask))
+            {
+                details.Append($"<p><a href=\"#step-{mask.RecipeIndex + 1}\">마스크 포함 영역</a> · {mask.RecipeIndex + 1}단계</p>");
+                var reduced = step.Metrics.FirstOrDefault(metric => metric.Name == "Reduced to missing cell count");
+                if (maskEvidence?.RecipeIndex == step.RecipeIndex)
+                {
+                    maskEvidence.AppendMap(details);
+                }
+                else if (reduced is { Kind: MetricKind.Count, Unit: "count" } && double.IsInteger(reduced.Value)
+                    && reduced.Value >= 0 && reduced.Value <= (long)gridDomain!.GridWidth * gridDomain.GridHeight - gridDomain.Cells.Count)
+                {
+                    details.Append($"<p>마스크 제외 셀 수 · {Format(reduced.Value)}</p>");
+                }
+            }
+            var measuredSection = sectionEvidence?.Sections.SingleOrDefault(section => section.RecipeIndex == step.RecipeIndex);
+            details.Append(measuredSection?.ToSvg());
+            AppendEvidenceMetrics(details, step, measuredSection is not null, recipe?.Steps[step.RecipeIndex]);
+            AppendEvidenceLocation(details, index, step, selections, byOutput, record.Source, measuredSection is not null);
+            details.Append("<a href=\"#summary\">목록</a></section>");
+        }
+
+        var source = record.SourceQualityEvidence?.Report is { } report
+            ? $"{report.Grid.Width} × {report.Grid.Height} · 사용 샘플 {report.Coverage.ValidSampleCount} · 값 없음 {report.Coverage.MissingSampleCount}"
+            : "입력 품질 기록 없음";
+        var origin = ToolRecipeValidationSampleDefinition.IsValidSourceSha256(record.Source.Sha256)
+            ? "원본 해시 기록 있음" : "원본 해시 기록 없음";
+        var html = $$"""
+            <!doctype html>
+            <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>검사 판정 근거</title>
+            <style>
+            body{max-width:56rem;margin:auto;padding:1rem;color:#183040;font:1rem/1.6 system-ui,sans-serif}
+            h1,h2{line-height:1.3}h2{font-size:1.2rem}a{color:#005b91;text-underline-offset:.2em}
+            ul{display:flex;gap:1rem;flex-wrap:wrap;padding:0;list-style:none}
+            section{margin:1rem 0;padding:1rem;border:1px solid #c4d2da;border-radius:.5rem;break-inside:avoid}
+            :target{outline:3px solid #2482a2}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+            th,td{padding:.35rem;text-align:left;border-bottom:1px solid #d3dfe5;overflow-wrap:anywhere}
+            th{background:#edf4f7}.fault{color:#a52c14;font-weight:bold}svg{display:block;width:14rem;max-width:100%;max-height:11rem}
+            .measured :is(th,td):not(:first-child){text-align:right}.measured small{display:block;font-weight:400;color:#425865}
+            @media(max-width:36rem){body{padding:.6rem;font-size:.9rem}section{padding:.6rem}
+            .measured{table-layout:fixed}.measured :is(th,td){padding:.38rem .2rem;word-break:keep-all}
+            .measured th:nth-child(2){width:29%}.measured th:last-child{width:21%} }
+            </style></head><body>
+            <header id="summary"><h1>검사 판정 근거 · {{Verdict(record.Status)}}</h1>
+            <p>{{record.RecordedAtUtc.UtcDateTime:yyyy-MM-dd HH:mm:ss}} UTC · {{(recipe is null ? "레시피 미첨부" : "검사 레시피 일치")}}</p>
+            <ul>{{index}}</ul></header>
+            <p id="source">원본 · {{source}} · {{origin}}<br>좌표 기준 · X 열, Y 행 (0부터 시작)<br>{{maskSummary}}</p>
+            {{details}}</body></html>
+            """;
+        EnsureDirectory(path);
+        WriteAtomically(path, writer => writer.Write(html), overwrite: false);
+    }
+
+    internal static IReadOnlyList<InspectionRunStepResult> ValidateInspectionEvidence(
+        InspectionRunRecord record, ToolRecipeDocument? recipe, string? recipeSha256)
+    {
+        InspectionRunRecordJson.Validate(record);
+        if (record.WorkflowKind == RunRecordWorkflowKind.Validation || record.RecordedAtUtc == default
+            || record.SourceQualityEvidence is { } quality && (!Enum.IsDefined(quality.State) || !quality.TryValidate(record.Source, out _)))
+        {
+            throw new InvalidDataException("Invalid inspection evidence.");
+        }
+
+        IReadOnlyList<InspectionRunStepResult> steps = record.Steps is { Count: > 0 } ordered
+            ? ordered
+            : [new(0, "", "", record.ToolName, [record.Source.EntityId], "", record.Status, record.Message,
+                record.ElapsedMilliseconds, record.Metrics, record.Overlays)];
+        if (steps.Any(step => step.RecipeIndex is < 0 or int.MaxValue || !Enum.IsDefined(step.Status)
+                || step.InputEntityIds.Any(string.IsNullOrWhiteSpace)
+                || step.Metrics.Any(metric => metric.Status is { } status && !Enum.IsDefined(status)
+                    || step.Status == ResultStatus.Pass && metric.Status is ResultStatus.Fail or ResultStatus.Error))
+            || steps.Select(step => step.RecipeIndex).Distinct().Count() != steps.Count
+            || steps.Any(step => step.OutputEntityId == record.Source.EntityId)
+            || record.Status == ResultStatus.Pass && steps.Any(step => step.Status is ResultStatus.Error or ResultStatus.Fail))
+        {
+            throw new InvalidDataException("Invalid step or metric.");
+        }
+
+        if (recipe is not null)
+        {
+            if (record.Recipe.RecipeType != "tool-recipe" || record.Recipe.Version != recipe.SchemaVersion
+                || !ToolRecipeValidationSampleDefinition.IsValidSourceSha256(recipeSha256)
+                || !string.Equals(recipeSha256, record.Recipe.Sha256, StringComparison.OrdinalIgnoreCase)
+                || record.Source.EntityId != recipe.Source.Id || record.Source.FrameId != recipe.Source.FrameId
+                || record.Source.Unit != recipe.Source.Unit || record.Steps is not { Count: > 0 }
+                || steps.Any(step => step.RecipeIndex >= recipe.Steps.Count
+                    || recipe.Steps[step.RecipeIndex].Id != step.Id
+                    || recipe.Steps[step.RecipeIndex].ToolId != step.ToolId
+                    || recipe.Steps[step.RecipeIndex].OutputEntityId != step.OutputEntityId
+                    || !recipe.Steps[step.RecipeIndex].InputEntityIds.SequenceEqual(step.InputEntityIds)))
+            {
+                throw new InvalidDataException("The recipe differs from the recorded inspection.");
+            }
+
+            if (steps.Any(step => step.AppliedMeasurementRoi is not null))
+            {
+                var selections = (recipe.Selections ?? []).ToDictionary(s => s.Id);
+                foreach (var step in steps)
+                {
+                    if (step.AppliedMeasurementRoi is not { } applied) continue;
+                    var definition = recipe.Steps[step.RecipeIndex];
+                    var orderedSelections = definition.InputEntityIds.Skip(1).Select(id =>
+                        selections.TryGetValue(id, out var selection) ? selection
+                            : throw new InvalidDataException("Missing measurement selection.")).ToArray();
+                    if (recipe.Source.Format != "C3D" || recipe.Source.GridWidth != applied.GridWidth
+                        || recipe.Source.GridHeight != applied.GridHeight || orderedSelections[^1].GridRectangle != applied.Rectangle
+                        || orderedSelections.Any(s => s.Kind != ToolRecipeSelectionKinds.GridRectangle || s.GridRectangle is null
+                            || s.RootSourceId != applied.SourceEntityId || s.FrameId != applied.FrameId
+                            || s.SourceBinding.Format != "C3D" || s.SourceBinding.GridWidth != applied.GridWidth
+                            || s.SourceBinding.GridHeight != applied.GridHeight
+                            || !string.Equals(s.SourceBinding.ContentSha256, recipe.Source.ContentSha256, StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidDataException("Recorded measurement region differs from the recipe.");
+                }
+            }
+        }
+
+        return steps;
+    }
+
+    internal static InspectionRunStepResult ValidateEvidenceDomain(
+        InspectionRunRecord record,
+        C3DGridDomainArtifact domain,
+        IReadOnlyDictionary<string, InspectionRunStepResult> byOutput,
+        IReadOnlyDictionary<string, ToolRecipeSelection>? selections)
+    {
+        // The Core validator hashes a dense grid. Bound both that allocation and the
+        // number of cells before accepting an explicitly supplied external artifact.
+        if (domain.GridWidth <= 0 || domain.GridHeight <= 0 || (long)domain.GridWidth * domain.GridHeight > 16_777_216
+            || domain.Cells is not { Count: > 0 and <= 1_048_576 } || domain.Cells.Any(cell => cell is null)
+            || !C3DGridDomainArtifactValidator.Inspect(domain).IsValid)
+        {
+            throw new InvalidDataException("Invalid or oversized grid domain.");
+        }
+
+        if (record.WorkflowKind != RunRecordWorkflowKind.Inspection
+            || !domain.RootSourceSha256.Equals(record.Source.Sha256, StringComparison.OrdinalIgnoreCase)
+            || domain.Unit != record.Source.Unit || domain.FrameId != record.Source.FrameId
+            || !byOutput.TryGetValue(domain.ArtifactId, out var producer)
+            || producer.ToolId != "grid-polygon-domain" || producer.Status != ResultStatus.Pass
+            || !domain.ContentSha256.Equals(producer.OutputContentSha256, StringComparison.OrdinalIgnoreCase)
+            || producer.InputEntityIds is not [var input, var selectionId]
+            || input != domain.SourceEntityId || selectionId != domain.SelectionId
+            || selections is not null && (!selections.TryGetValue(selectionId, out var selection)
+                || selection.GridPolygon is null || selection.SourceBinding is null
+                || C3DGridDomainArtifact.CalculateSelectionContentSha256(selection) != domain.SelectionContentSha256)
+            || !byOutput.Values.Any(step => IsDomainConsumer(step, producer))
+            || byOutput.Values.Where(step => step == producer || IsDomainConsumer(step, producer))
+                .Any(step => !step.Metrics.Any(metric => metric is { Name: "Domain cell count", Kind: MetricKind.Count, Unit: "cells" }
+                    && metric.Value == domain.Cells.Count)))
+        {
+            throw new InvalidDataException("The saved domain does not match this inspection.");
+        }
+
+        var inputHash = input == record.Source.EntityId ? record.Source.Sha256
+            : byOutput.TryGetValue(input, out var prior) && prior.RecipeIndex < producer.RecipeIndex
+                ? prior.OutputContentSha256 : null;
+        if (!domain.SourceContentSha256.Equals(inputHash, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("The saved domain belongs to a different input.");
+        }
+
+        return producer;
+    }
+
+    internal static bool IsDomainConsumer(InspectionRunStepResult step, InspectionRunStepResult producer) =>
+        step.ToolId == "domain-mask" && step.Status == ResultStatus.Pass && step.RecipeIndex > producer.RecipeIndex
+        && step.InputEntityIds is [var input, var domain] && input == producer.InputEntityIds[0] && domain == producer.OutputEntityId
+        && ToolRecipeValidationSampleDefinition.IsValidSourceSha256(step.OutputContentSha256);
+
+    private static void AppendEvidenceDomain(StringBuilder html, C3DGridDomainArtifact domain)
+    {
+        html.Append($"<p>{domain.Cells.Count}셀 · 전체 {domain.GridWidth}열 × {domain.GridHeight}행</p>");
+        html.Append($"<svg role=\"img\" aria-label=\"마스크 포함 영역\" viewBox=\"0 0 {domain.GridWidth} {domain.GridHeight}\">"
+            + "<rect width=\"100%\" height=\"100%\" fill=\"#e0edf2\"/><path fill=\"#15698c\" d=\"");
+        // Render only recorded cells. Coalesce adjacent cells in each sorted row.
+        for (var i = 0; i < domain.Cells.Count; i++)
+        {
+            var first = domain.Cells[i];
+            while (i + 1 < domain.Cells.Count && domain.Cells[i + 1].Row == first.Row
+                && domain.Cells[i + 1].Column == domain.Cells[i].Column + 1)
+            {
+                i++;
+            }
+
+            html.Append($"M{first.Column} {first.Row}H{domain.Cells[i].Column + 1}v1H{first.Column}Z");
+        }
+
+        html.Append("\"/></svg>");
+    }
+
+    private static string Verdict(ResultStatus? status) => status switch
+    {
+        ResultStatus.Pass => "OK",
+        ResultStatus.Fail => "NG",
+        ResultStatus.Error => "오류",
+        ResultStatus.Warning => "경고",
+        ResultStatus.NotRun => "미검사",
+        _ => "—"
+    };
+
+    internal static string EvidenceUnit(string unit) => unit switch
+    {
+        "mm" or "µm" or "μm" or "um" or "m" or "nm" or "raw-height" or "synthetic-unit" or "grid-index" or "px" or "cell" or "ratio" or "count" => unit,
+        _ => ""
+    };
+
+    private static void AppendEvidenceMetrics(
+        StringBuilder html, InspectionRunStepResult step, bool measuredSection, ToolRecipeStep? recipeStep)
+    {
+        var metrics = step.Metrics.ToDictionary(metric => metric.Name, StringComparer.Ordinal);
+        var rows = new StringBuilder();
+        var explained = false;
+        foreach (var metric in step.Metrics)
+        {
+            var label = metric.Name switch
+            {
+                "PeakToValley" or "PeakToValleyRawHeight" => "PV",
+                "Rms" or "RmsRawHeightResidual" => "RMS",
+                "Minimum" => "최소",
+                "Maximum" => "최대",
+                "Mean" => "평균",
+                "Flatness" => "평탄도",
+                "Reference fit H RMS" => "기준면 RMS",
+                "Reference peak-to-valley" => "기준점 PV",
+                "Reference RMS" => "기준점 RMS",
+                "Target height" => "목표 높이",
+                "ValidSampleCount" => "사용 샘플 수",
+                "MissingSampleCount" => "값 없음 (샘플 수)",
+                "ValidCoverageRatio" => "값이 있는 샘플 비율",
+                "BelowLowerLimitCount" => "하한 미달 수",
+                "AboveUpperLimitCount" => "상한 초과 수",
+                "Section width" => "단면 폭",
+                "Raw-height range" => "높이 범위",
+                "Raw minimum" => "최소 높이",
+                "Raw maximum" => "최대 높이",
+                "H range" when measuredSection => "높이 범위",
+                "H minimum" when measuredSection => "최소 높이",
+                "H maximum" when measuredSection => "최대 높이",
+                "Valid section samples" => "단면 샘플 수",
+                _ => null
+            };
+            if (label is null)
+            {
+                continue;
+            }
+
+            var unit = EvidenceUnit(metric.Unit);
+            var (limit, cause) = unit.Length == 0 ? ("—", "") : ToolResultFailureCause.RecordedLimit(step.Status, metric, metrics);
+            var exact = Format(metric.Value);
+            var display = measuredSection ? metric.Value.ToString("G9", CultureInfo.InvariantCulture) : exact;
+            if (measuredSection && unit.Length > 0 && metric.Name is "Section width" or "H range"
+                && recipeStep is { AcceptanceLimitsConfigured: not false })
+            {
+                var width = metric.Name == "Section width";
+                var expected = SectionParameter(width ? "ExpectedWidth" : "ExpectedHeightRange");
+                var tolerance = SectionParameter(width ? "WidthTolerance" : "HeightTolerance");
+                limit = $"기준 {Format(expected)} ± {Format(tolerance)} {unit}";
+                if (metric.Status == ResultStatus.Fail) cause = "공차 초과";
+                // Formatting must not move a recorded measurement across its displayed tolerance.
+                var rounded = double.Parse(display, CultureInfo.InvariantCulture);
+                if ((Math.Abs(rounded - expected) <= tolerance) != (metric.Status == ResultStatus.Pass))
+                    display = exact;
+
+                double SectionParameter(string name)
+                {
+                    if (recipeStep.Parameters.Where(parameter => parameter.Name == name).ToArray() is not [var parameter]
+                        || !double.TryParse(parameter.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+                        || !double.IsFinite(value) || value < 0)
+                    {
+                        throw new InvalidDataException("Invalid section tolerance or target.");
+                    }
+                    return value;
+                }
+            }
+            else if (metric.Status == ResultStatus.Fail)
+            {
+                display = exact;
+            }
+            if (step.AppliedMeasurementRoi is not null && unit == "raw-height" && double.IsFinite(metric.Value))
+            {
+                var compact = metric.Value.ToString("G6", CultureInfo.InvariantCulture);
+                var shown = double.Parse(compact, CultureInfo.InvariantCulture);
+                // Preserve which side of every recorded limit the displayed number is on.
+                if (double.IsFinite(shown) && !metrics.Values.Any(m => m.Unit == unit
+                    && m.Name is "LowerLimit" or "UpperLimit" or "MaximumPeakToValley" or "MaximumRms" or "MaximumReferenceFitRms"
+                    && shown.CompareTo(m.Value) != metric.Value.CompareTo(m.Value)))
+                    display = compact;
+            }
+            var title = display == exact ? "" : $" title=\"{exact}\"";
+            var value = !double.IsFinite(metric.Value) ? "측정 불가" : unit is "count" or "ratio"
+                || step.AppliedMeasurementRoi is not null && unit == "raw-height"
+                ? display : $"{display} {(unit.Length == 0 ? "단위 미확인" : unit)}";
+            var failing = cause.Length != 0 || metric.Status is ResultStatus.Fail or ResultStatus.Error;
+            explained |= cause.Length != 0;
+            var result = cause.Length == 0 ? Verdict(metric.Status) : cause;
+            rows.Append($"<tr><td>{label}</td><td{title}>{value}</td><td>{limit}</td><td{(failing ? " class=\"fault\"" : "")}>{result}</td></tr>");
+        }
+
+        if (rows.Length != 0)
+        {
+            var measured = step.AppliedMeasurementRoi;
+            var table = measured is null ? "<table>" : "<table class=\"measured\">";
+            var valueHeader = measured?.Unit == "raw-height" ? "값<small>원본 단위</small>" : "값";
+            html.Append($"{table}<thead><tr><th>항목</th><th>{valueHeader}</th><th>조건</th><th>판정 근거</th></tr></thead><tbody>{rows}</tbody></table>");
+        }
+
+        if (step.ToolId == "nine-point-surface-compensation")
+        {
+            var points = new StringBuilder();
+            for (var i = 1; i <= 9; i++)
+            {
+                var prefix = $"Reference {i} ";
+                if (metrics.TryGetValue(prefix + "height", out var before) && metrics.TryGetValue(prefix + "compensated", out var after)
+                    && metrics.TryGetValue(prefix + "column", out var x) && metrics.TryGetValue(prefix + "row", out var y)
+                    && double.IsInteger(x.Value) && double.IsInteger(y.Value) && x.Value >= 0 && y.Value >= 0
+                    && double.IsFinite(before.Value) && double.IsFinite(after.Value) && before.Unit == after.Unit
+                    && EvidenceUnit(before.Unit) is { Length: > 0 } unit)
+                {
+                    points.Append($"<tr><td>X {Format(x.Value)}, Y {Format(y.Value)}</td><td>{Format(before.Value)} {unit}</td><td>{Format(after.Value)} {unit}</td></tr>");
+                }
+            }
+            if (points.Length != 0)
+            {
+                html.Append($"<table><thead><tr><th>기준점</th><th>보정 전</th><th>보정 후</th></tr></thead><tbody>{points}</tbody></table>");
+            }
+        }
+
+        if (step.Status is ResultStatus.Fail or ResultStatus.Error && !explained && step.CompletenessGrid is null)
+        {
+            var reason = step.Message switch
+            {
+                "Measurement ROI contains a non-finite sample." => "측정 ROI에 높이값이 없는 셀 포함",
+                "Reference ROI must contain at least three finite samples." => "기준 ROI의 유효 샘플 3개 미만",
+                "Measurement surface must contain at least three finite samples." => "측정면의 유효 샘플 3개 미만",
+                "Cross-section contains an out-of-range or non-finite sample." => "단면이 범위를 벗어났거나 높이값이 없는 셀 포함",
+                _ => "세부 원인 미확인"
+            };
+            html.Append($"<p class=\"fault\">{reason}</p>");
+        }
+    }
+
+    private static void AppendEvidenceLocation(
+        StringBuilder html,
+        StringBuilder index,
+        InspectionRunStepResult step,
+        IReadOnlyDictionary<string, ToolRecipeSelection> selections,
+        IReadOnlyDictionary<string, InspectionRunStepResult> byOutput,
+        InspectionRunSource source,
+        bool measuredSection)
+    {
+        if (step.CompletenessGrid is { } grid)
+        {
+            var hash = grid.InputEntityId == source.EntityId ? source.Sha256
+                : byOutput.TryGetValue(grid.InputEntityId, out var prior) && prior.RecipeIndex < step.RecipeIndex ? prior.OutputContentSha256 : null;
+            if (!ToolRecipeValidationSampleDefinition.IsValidSourceSha256(hash)
+                || !string.Equals(grid.InputContentSha256, hash, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("Cell input does not match the inspection.");
+            }
+            AppendCellEvidence(html, index, step, grid, source);
+            return;
+        }
+
+        if (step.ToolId == "cross-section-dimensions")
+        {
+            const string prefix = "Source row ";
+            var planes = step.Overlays.Where(overlay => overlay.Id == "overlay.c3d-cross-section-plane"
+                && overlay.Kind == OverlayKind.Plane && overlay.SourceEntityId == step.InputEntityIds.FirstOrDefault()).ToArray();
+            if (planes is [{ } plane] && plane.Label.StartsWith(prefix, StringComparison.Ordinal)
+                && int.TryParse(plane.Label.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var row))
+            {
+                html.Append($"<p>단면 · Y {row}</p>");
+            }
+        }
+
+        // Prefer the execution snapshot. Legacy records still need an exact selection/source match.
+        if (step.AppliedMeasurementRoi is { } applied)
+        {
+            AppendRectangle(applied.Rectangle, applied.GridWidth, applied.GridHeight);
+        }
+        else
+        {
+            for (var i = 0; i < step.InputEntityIds.Count; i++)
+            {
+                if (!ToolRecipeSelectionContract.TryGetRequirement(step.ToolId, i, out var route)
+                    || route.Role != ToolRecipeSelectionRoles.MeasurementRegion
+                    || !selections.TryGetValue(step.InputEntityIds[i], out var selection)
+                    || selection.GridRectangle is not { } roi || selection.Kind != ToolRecipeSelectionKinds.GridRectangle)
+                {
+                    continue;
+                }
+
+                var binding = selection.SourceBinding;
+                var input = step.InputEntityIds[0];
+                var expected = input == source.EntityId ? source.Sha256
+                    : byOutput.TryGetValue(input, out var producer) && producer.RecipeIndex < step.RecipeIndex ? producer.OutputContentSha256 : null;
+                if (!ToolRecipeValidationSampleDefinition.IsValidSourceSha256(expected)
+                    || !string.Equals(expected, binding.ContentSha256, StringComparison.OrdinalIgnoreCase)
+                    || selection.RootSourceId != source.EntityId || selection.FrameId != source.FrameId
+                    || binding.RootSourceContentSha256 is { } root && !root.Equals(source.Sha256, StringComparison.OrdinalIgnoreCase)
+                    || input != (binding.OwnerEntityId ?? source.EntityId)
+                    || roi.Column < 0 || roi.Row < 0 || roi.ColumnCount <= 0 || roi.RowCount <= 0
+                    || (long)roi.Column + roi.ColumnCount > binding.GridWidth || (long)roi.Row + roi.RowCount > binding.GridHeight)
+                {
+                    continue;
+                }
+
+                AppendRectangle(roi, binding.GridWidth, binding.GridHeight);
+            }
+        }
+
+        void AppendRectangle(ToolRecipeGridRectangle roi, int width, int height)
+        {
+            html.Append($"<p>측정 ROI · {Region(roi)}</p>");
+            html.Append($"<svg role=\"img\" aria-label=\"측정 ROI\" viewBox=\"0 0 {width} {height}\">"
+                + $"<rect width=\"100%\" height=\"100%\" fill=\"#e0edf2\"/>"
+                + $"<rect x=\"{roi.Column}\" y=\"{roi.Row}\" width=\"{roi.ColumnCount}\" height=\"{roi.RowCount}\" fill=\"#15698c\"/></svg>");
+        }
+
+        // PV uses two extrema. Neither one is an RMS failure location.
+        if (step.ToolId is "datum-plane-raw-height-deviation" or "warpage" && step.Status == ResultStatus.Fail)
+        {
+            var metrics = step.Metrics.ToDictionary(metric => metric.Name);
+            var name = step.ToolId == "warpage" ? "PeakToValley" : "PeakToValleyRawHeight";
+            if (metrics.TryGetValue(name, out var pv)
+                && EvidenceUnit(pv.Unit).Length != 0 && ToolResultFailureCause.RecordedLimit(step.Status, pv, metrics).Cause.Length != 0
+                && Position("MinimumResidual") is { } low && Position("MaximumResidual") is { } high)
+            {
+                html.Append($"<p>PV · 최소 {low} · 최대 {high}</p>");
+                return;
+            }
+
+            string? Position(string prefix)
+            {
+                if (!metrics.TryGetValue(prefix + "Row", out var row) || !metrics.TryGetValue(prefix + "Column", out var column)
+                    || row.Kind != MetricKind.Count || column.Kind != MetricKind.Count
+                    || row.Status is ResultStatus.Error or ResultStatus.NotRun || column.Status is ResultStatus.Error or ResultStatus.NotRun
+                    || !double.IsInteger(row.Value) || !double.IsInteger(column.Value)
+                    || row.Value is < 0 or > int.MaxValue || column.Value is < 0 or > int.MaxValue)
+                {
+                    return null;
+                }
+
+                return $"X {Format(column.Value)}, Y {Format(row.Value)}";
+            }
+        }
+
+        if (!measuredSection && step.Status is ResultStatus.Fail or ResultStatus.Error)
+        {
+            html.Append("<p>불량 지점 미기록</p>");
+        }
+    }
+
+    private static string Region(ToolRecipeGridRectangle region) =>
+        $"X {region.Column}, Y {region.Row} · {region.ColumnCount} × {region.RowCount}";
+
+    private static void AppendCellEvidence(
+        StringBuilder html,
+        StringBuilder index,
+        InspectionRunStepResult step,
+        C3DCompletenessGridMetricOutput grid,
+        InspectionRunSource source)
+    {
+        if (step.ToolId != "completeness-grid" || grid.OutputEntityId != step.OutputEntityId
+            || grid.RootSourceEntityId != source.EntityId || grid.InputEntityId != step.InputEntityIds.FirstOrDefault()
+            || !ToolRecipeValidationSampleDefinition.IsValidSourceSha256(grid.ContentSha256)
+            || !grid.ContentSha256.Equals(step.OutputContentSha256, StringComparison.OrdinalIgnoreCase)
+            || grid.Cells.Any(cell => cell is null || cell.Region is not { Row: >= 0, Column: >= 0, RowCount: > 0, ColumnCount: > 0 }
+                || !double.IsFinite(cell.FiniteCoverageRatio) || cell.FiniteCoverageRatio is < 0 or > 1
+                || cell.TotalCellCount <= 0 || cell.FiniteCellCount < 0 || cell.MissingCellCount < 0
+                || (long)cell.FiniteCellCount + cell.MissingCellCount != cell.TotalCellCount))
+        {
+            throw new InvalidDataException("Cell evidence does not match this inspection.");
+        }
+
+        var failed = grid.Cells.Where(cell => cell.Decision is ResultStatus.Fail or ResultStatus.Error).ToArray();
+        if (failed.Length == 0)
+        {
+            if (step.Status is ResultStatus.Fail or ResultStatus.Error)
+            {
+                html.Append("<p>셀별 원인·위치 미기록</p>");
+            }
+            return;
+        }
+
+        if (grid.PresencePolicy is { } policy)
+        {
+            html.Append($"<p>값이 있는 샘플 비율 하한 {Format(policy.MinimumFiniteCoverageRatio)} · 기준면 대비 평균 높이 "
+                + $"{Format(policy.MinimumReferenceRelativeMeanRawHeight)} ~ {Format(policy.MaximumReferenceRelativeMeanRawHeight)} {EvidenceUnit(grid.Unit)}</p>");
+        }
+
+        html.Append("<table><thead><tr><th>위치</th><th>값이 있는 샘플 비율</th><th>기준면 대비 평균 높이</th><th>값 없음 (셀 수)</th><th>원인</th></tr></thead><tbody>");
+        for (var i = 0; i < failed.Length; i++)
+        {
+            var cell = failed[i];
+            var anchor = $"step-{step.RecipeIndex + 1}-cell-{i + 1}";
+            index.Append($"<li><a href=\"#{anchor}\">X {cell.Region.Column}, Y {cell.Region.Row}</a></li>");
+            var height = cell.ReferenceRelativeMeanRawHeight is { } mean && double.IsFinite(mean)
+                ? $"{Format(mean)} {EvidenceUnit(grid.Unit)}" : "측정 불가";
+            var reason = cell.DecisionReason switch
+            {
+                "Fail: coverage below minimum; finite mean missing." => "값이 있는 샘플 비율 미달 · 평균값 없음",
+                "Fail: coverage below minimum; relative mean below minimum." => "값이 있는 샘플 비율 미달 · 평균 하한 미달",
+                "Fail: coverage below minimum; relative mean above maximum." => "값이 있는 샘플 비율 미달 · 평균 상한 초과",
+                "Fail: coverage below minimum; relative mean accepted." => "값이 있는 샘플 비율 미달",
+                "Fail: coverage accepted; finite mean missing." => "평균값 없음",
+                "Fail: coverage accepted; relative mean below minimum." => "평균 하한 미달",
+                "Fail: coverage accepted; relative mean above maximum." => "평균 상한 초과",
+                _ => "미확인"
+            };
+            html.Append($"<tr id=\"{anchor}\"><td>{Verdict(cell.Decision)} · {Region(cell.Region)}</td><td>{Format(cell.FiniteCoverageRatio)}</td>"
+                + $"<td>{height}</td><td>{cell.MissingCellCount}</td><td class=\"fault\">{reason}</td></tr>");
+        }
+        html.Append("</tbody></table>");
+    }
+
     public static void WriteHtml(string path, InspectionRunRecord record)
     {
+        var signedDeltaSection = FormatSignedDeltaHtml(record);
         EnsureDirectory(path);
         var hasSteps = record.Steps is { Count: > 0 };
         var rows = hasSteps
@@ -74,7 +665,7 @@ public static class InspectionRunRecordReports
           {{stepEvidenceSection}}
           {{timingSection}}
           {{sourceQualitySection}}
-          {{completenessSection}}
+          {{completenessSection}}{{signedDeltaSection}}
           {{thresholdCorrectionSection}}
           {{surfaceMatchSection}}
           <table><thead>{{tableHeader}}</thead><tbody>
@@ -84,6 +675,68 @@ public static class InspectionRunRecordReports
         </html>
         """;
         WriteTextAtomically(path, html);
+    }
+
+    private static string FormatSignedDeltaHtml(InspectionRunRecord record)
+    {
+        var sections = new List<string>();
+        var source = record.Source;
+        var sourceQuality = record.SourceQualityEvidence?.Report;
+        foreach (var step in record.Steps ?? [])
+        {
+            if (step.SignedDeltaBackgroundSubtraction is not { } output
+                || step.Status is ResultStatus.Error or ResultStatus.NotRun)
+            {
+                continue;
+            }
+
+            // The signed-delta adapter takes the recipe's original C3D as its current input.
+            var valid = string.Equals(step.ToolId, C3DSignedHeightDeltaRecipePolicy.ToolId, StringComparison.Ordinal)
+                && string.Equals(step.Id, output.StepId, StringComparison.Ordinal)
+                && string.Equals(step.OutputEntityId, output.OutputEntityId, StringComparison.Ordinal)
+                && string.Equals(step.OutputContentSha256, output.ContentSha256, StringComparison.OrdinalIgnoreCase)
+                && step.InputEntityIds is { Count: 1 }
+                && string.Equals(step.InputEntityIds[0], output.CurrentSourceEntityId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(source.EntityId, output.CurrentSourceEntityId, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(output.CurrentSourceEntityId, output.BackgroundEntityId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(source.Sha256, output.CurrentSourceContentSha256, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(source.Sha256, output.CurrentRootSourceSha256, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(source.Sha256, output.OutputRootSourceSha256, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(output.BackgroundContentSha256, output.BackgroundRootSourceSha256, StringComparison.OrdinalIgnoreCase)
+                && source.ByteLength == output.CurrentByteLength
+                && !string.IsNullOrWhiteSpace(output.Unit)
+                && !string.IsNullOrWhiteSpace(output.FrameId)
+                && string.Equals(source.Unit, output.Unit, StringComparison.Ordinal)
+                && (source.FrameId is null || string.Equals(source.FrameId, output.FrameId, StringComparison.Ordinal))
+                && (sourceQuality is null
+                    || (sourceQuality.Grid.Width == output.Width
+                        && sourceQuality.Grid.Height == output.Height
+                        && string.Equals(sourceQuality.Coordinates.FrameId, output.FrameId, StringComparison.Ordinal)))
+                && (step.SignedDeltaSidecar is null
+                    || step.SignedDeltaSidecar.TryValidateContract(step.Id, step.ToolId, step.OutputEntityId, output, out _))
+                && output.TryValidate(out _);
+            if (!valid)
+            {
+                throw new InvalidDataException(
+                    $"Signed delta evidence for step '{step.Id}' does not match the recorded run.");
+            }
+
+            sections.Add(FormattableString.Invariant($"""
+                <section>
+                  <h2>Signed delta background comparison</h2>
+                  <dl>
+                    <dt>Step ID</dt><dd>{Encode(step.Id)}</dd>
+                    <dt>Delta</dt><dd>Current height − saved background height</dd>
+                    <dt>Saved background</dt><dd>{Encode(output.BackgroundEntityId)} · {output.BackgroundByteLength} bytes<br>SHA-256 {Encode(output.BackgroundContentSha256)}</dd>
+                    <dt>Matched grid</dt><dd>{output.Width} × {output.Height} · origin (column {output.GridOriginColumn}, row {output.GridOriginRow})</dd>
+                    <dt>Frame / unit</dt><dd>{Encode(output.FrameId)} / {Encode(output.Unit)}</dd>
+                    <dt>Physical alignment</dt><dd>Unverified</dd>
+                  </dl>
+                </section>
+                """));
+        }
+
+        return sections.Count == 0 ? string.Empty : Environment.NewLine + string.Join(Environment.NewLine, sections);
     }
 
     private static string FormatCompletenessHtml(
@@ -802,9 +1455,10 @@ public static class InspectionRunRecordReports
                 }
             });
 
-    private static void WriteAtomically(
+    internal static void WriteAtomically(
         string path,
-        Action<StreamWriter> write)
+        Action<StreamWriter> write,
+        bool overwrite = true)
     {
         var fullPath = Path.GetFullPath(path);
         var temporaryPath = $"{fullPath}.tmp.{Guid.NewGuid():N}";
@@ -828,7 +1482,7 @@ public static class InspectionRunRecordReports
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(temporaryPath, fullPath, overwrite: true);
+            File.Move(temporaryPath, fullPath, overwrite);
         }
         finally
         {

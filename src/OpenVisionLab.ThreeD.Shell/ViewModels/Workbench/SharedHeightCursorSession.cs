@@ -15,8 +15,18 @@ public sealed class SharedHeightCursorSession : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public SharedHeightCursorSnapshot? Cursor => cursor;
+    public PinnedHeightProfile? PinnedProfile { get; private set; }
+    public SharedHeightCursorSnapshot? PinnedPoint => PinnedProfile?.Point;
     public bool HasCursor => cursor is not null;
     public long Revision => revision;
+
+    internal void SetPinnedProfile(PinnedHeightProfile? profile)
+    {
+        if (ReferenceEquals(PinnedProfile, profile)) return;
+        PinnedProfile = profile;
+        OnPropertyChanged(nameof(PinnedProfile));
+        OnPropertyChanged(nameof(PinnedPoint));
+    }
 
     public void Update(
         SharedHeightCursorOrigin origin,

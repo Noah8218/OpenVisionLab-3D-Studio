@@ -189,6 +189,28 @@ internal static class C3DTexturePresentationVerification
                         .All(control => control.ContentTemplate is not null));
                     var choose = Descendants<Button>(popup.Child).Single(control => System.Windows.Automation.AutomationProperties.GetAutomationId(control) == "ViewerLoadTexture");
                     Check($"{language}/{width} image actions expose a keyboard focus visual", choose.FocusVisualStyle is not null && choose.IsEnabled);
+                    var styles = Descendants<RadioButton>(popup.Child)
+                        .Where(button => System.Windows.Automation.AutomationProperties.GetAutomationId(button).StartsWith("ViewerGeometry", StringComparison.Ordinal))
+                        .ToDictionary(button => System.Windows.Automation.AutomationProperties.GetAutomationId(button));
+                    var palette = (ListBox)bar.FindName("PaletteSelector");
+                    var camera = viewer.CaptureCameraState();
+                    foreach (var (id, geometry, color) in new[]
+                    {
+                        ("ViewerGeometryEdges", "Surface + Edges", "Grayscale"),
+                        ("ViewerGeometryPoints", "Points", "Height"),
+                        ("ViewerGeometrySurface", "Surface", "Height")
+                    })
+                    {
+                        var choice = styles[id];
+                        choice.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+                        palette.SetCurrentValue(Selector.SelectedItemProperty, color);
+                        Settle(window);
+                        Check($"{language}/{width} {geometry} and {color} retain the camera",
+                            choice.IsEnabled && choice.IsVisible && choice.IsChecked == true &&
+                            styles.Values.Count(item => item.IsChecked == true) == 1 &&
+                            viewer.HostState.Presentation.SelectedGeometryStyle == geometry &&
+                            viewer.HostState.Presentation.SelectedColorMap == color && viewer.CaptureCameraState() == camera);
+                    }
                     Capture(window, Path.Combine(root, $"popup-{language}-{width}.png"));
                     popup.IsOpen = false;
                 }

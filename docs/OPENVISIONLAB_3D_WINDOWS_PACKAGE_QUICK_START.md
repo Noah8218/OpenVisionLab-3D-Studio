@@ -14,7 +14,7 @@ the .NET SDK, Visual Studio, or FFmpeg to run the application.
 ## Run the application
 
 1. Extract the complete package to a local folder.
-2. Run `OpenVisionLab.ThreeD.Shell.exe`.
+2. Run `OpenVisionLab 3D Studio.exe`.
 3. Open **Recipe Center** and choose **Open existing recipe**.
 4. Select the included tutorial recipe:
 

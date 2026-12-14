@@ -449,7 +449,7 @@ internal static class ToolRecipeTeachingVerification
                 var koreanInputSummary = emptyInputStep.InputSummary;
                 Check(
                     "empty input summary localizes and refreshes without changing input identity or execution",
-                    englishInputSummary == "Specify an input entity ID."
+                    englishInputSummary == "Connect an input by entity ID"
                     && koreanInputSummary == inputSummaryWorkbench.Localization.FlowPortNoInputDetail
                     && englishInputSummary != koreanInputSummary
                     && emptyInputStep.InputEntityIds.Count == 0
@@ -882,7 +882,7 @@ internal static class ToolRecipeTeachingVerification
                 Check(
                     "alignment summary refreshes localized labels without changing state",
                     alignmentSummaryNotifications == 2
-                    && alignment.AlignmentStatusSummary == "A3 \uB192\uC774 \uB9F5 \uC7AC\uACA9\uC790\uD654 | Published",
+                    && alignment.AlignmentStatusSummary == "A3 Height Map Regrid | Published",
                     $"notifications={alignmentSummaryNotifications}; summary={alignment.AlignmentStatusSummary}");
                 Check(
                     "selected step adapter status refreshes its localized label without changing state",
@@ -950,8 +950,8 @@ internal static class ToolRecipeTeachingVerification
                     && englishEmptyWorkspaceState == "No selection"
                     && koreanEmptyWorkspaceTitle == workbench.Localization.NoTaughtStepSelected
                     && koreanEmptyWorkspaceState == workbench.Localization.NoSelectedToolState
-                    && englishEmptyWorkspaceExample == "Select an inspection step to see a concrete authoring example."
-                    && englishEmptyWorkspaceOverlay == "Select an inspection step to see the expected review overlay."
+                    && englishEmptyWorkspaceExample == "Select a step for an input example"
+                    && englishEmptyWorkspaceOverlay == "Select a step for its expected overlay"
                     && koreanEmptyWorkspaceExample == workbench.Localization.SelectedToolEmptyExample
                     && koreanEmptyWorkspaceOverlay == workbench.Localization.SelectedToolEmptyExpectedOverlay
                     && englishEmptyWorkspaceTitle != koreanEmptyWorkspaceTitle
@@ -1034,22 +1034,31 @@ internal static class ToolRecipeTeachingVerification
                     tool => tool.Id,
                     tool => tool.DisplayDescription,
                     StringComparer.Ordinal);
+                // Only the approved short descriptions omit the input/result labels.
+                var shortDescriptions = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["filter"] = "높이 노이즈 제거 · 빈 셀 유지",
+                    ["height-threshold-background-removal"] = "높이 기준으로 배경 제거 · 경계값 포함 · 원본 유지",
+                    ["signed-delta-background-subtraction"] = "현재 높이 − 배경 높이 · 차이 0 유지 · 빈 셀 제외",
+                    ["remove-outlier-pixels"] = "주변과 높이 차가 큰 값 제외 · 원본 유지",
+                    ["connected-region"] = "필터 결과에서 연결 영역과 경계 추출",
+                    ["grid-polygon-domain"] = "Polygon ROI 내부 셀 선택",
+                    ["xyz-affine-apply"] = "XYZ 변환 적용 · 원본 행·열 유지 · Regrid 별도",
+                    ["re-grid-height-map"] = "변환 결과를 기준 Grid에 투영 · 범위 밖과 빈 셀 제외"
+                };
                 var koreanDescriptionFailures = koreanDescriptions
-                    .Where(item => !item.Value.Contains("입력:", StringComparison.Ordinal)
-                        || !item.Value.Contains("결과:", StringComparison.Ordinal)
+                    .Where(item => (shortDescriptions.TryGetValue(item.Key, out var expected)
+                            ? item.Value != expected
+                            : !item.Value.Contains("입력:", StringComparison.Ordinal)
+                                || !item.Value.Contains("결과:", StringComparison.Ordinal))
                         || item.Value.Length > 420
                         || internalProse.Any(term => item.Value.Contains(term, StringComparison.OrdinalIgnoreCase)))
                     .Select(item => $"{item.Key}={item.Value}")
+                    .Concat(shortDescriptions.Keys.Except(koreanDescriptions.Keys).Select(id => $"{id}=missing"))
                     .ToArray();
                 Check(
-                    "Korean catalog descriptions expose inputs and results without mandatory procedural narration",
-                    koreanDescriptions.Count == workbench.Tools.Count
-                    && koreanDescriptions.Values.All(description =>
-                        description.Contains("입력:", StringComparison.Ordinal)
-                        && description.Contains("결과:", StringComparison.Ordinal)
-                        && description.Length <= 420)
-                    && koreanDescriptions.Values.All(description =>
-                        internalProse.All(term => !description.Contains(term, StringComparison.OrdinalIgnoreCase))),
+                    "Korean catalog uses approved short descriptions and retains input/result labels for all other tools",
+                    koreanDescriptions.Count == workbench.Tools.Count && koreanDescriptionFailures.Length == 0,
                     $"count={koreanDescriptions.Count};maxLength={koreanDescriptions.Values.Max(description => description.Length)};failures={string.Join(" || ", koreanDescriptionFailures)}");
 
                 var thicknessCatalogTool = workbench.Tools.Single(tool => tool.Id == "thickness");
@@ -1104,7 +1113,7 @@ internal static class ToolRecipeTeachingVerification
                 {
                     (ToolId: "thickness", EnglishToken: "Reference", KoreanToken: "기준면"),
                     (ToolId: "height-difference-edge", EnglishToken: "EdgePointSet", KoreanToken: "에지 점 집합"),
-                    (ToolId: "three-d-line-fit", EnglishToken: "inlier", KoreanToken: "유효점")
+                    (ToolId: "three-d-line-fit", EnglishToken: "inlier", KoreanToken: "인라이어")
                 };
                 var copyWorkspace = new SelectedToolWorkspaceViewModel(
                     new InspectionWorkspaceSelectionSession());
@@ -1129,11 +1138,11 @@ internal static class ToolRecipeTeachingVerification
                     Check(
                         $"{guidanceCase.ToolId} guidance is concrete and localized",
                         englishGuidance.Contains(guidanceCase.EnglishToken, StringComparison.OrdinalIgnoreCase)
-                        && englishGuidance.Contains("run the selected tool", StringComparison.OrdinalIgnoreCase)
+                        && englishGuidance.Contains("Run selected tool", StringComparison.OrdinalIgnoreCase)
                         && !englishGuidance.Contains("Preview", StringComparison.Ordinal)
                         && !englishGuidance.Contains("Publish", StringComparison.Ordinal)
                         && koreanGuidance.Contains(guidanceCase.KoreanToken, StringComparison.OrdinalIgnoreCase)
-                        && koreanGuidance.Contains("선택 도구를 실행", StringComparison.Ordinal)
+                        && koreanGuidance.Contains("선택 Tool 실행", StringComparison.Ordinal)
                         && !koreanGuidance.Contains("Preview", StringComparison.Ordinal)
                         && !koreanGuidance.Contains("Publish", StringComparison.Ordinal)
                         && !englishGuidance.Contains("confirm inputs and recipe-owned regions", StringComparison.OrdinalIgnoreCase)
@@ -1681,7 +1690,7 @@ internal static class ToolRecipeTeachingVerification
                 Check(
                     "selected-tool workspace localizes known non-rectangle selection kinds while preserving identity and lifecycle",
                     englishCircle.Detail == $"Grid circle selection | {regionCircleSelection.Id}"
-                    && koreanCircle.Detail == $"격자 원 선택 | {regionCircleSelection.Id}"
+                    && koreanCircle.Detail == $"Circle ROI | {regionCircleSelection.Id}"
                     && englishCircle.Detail != koreanCircle.Detail
                     && englishCircle.SelectionId == koreanCircle.SelectionId
                     && englishCircle.Lifecycle == koreanCircle.Lifecycle
@@ -1989,7 +1998,7 @@ internal static class ToolRecipeTeachingVerification
                 Check(
                     "selected-step teaching-selection fallback localizes without creating a selection",
                     englishSelectionSummary == "No region is connected to this tool."
-                    && koreanSelectionSummary == "\uC774 \uB3C4\uAD6C\uC5D0 \uC5F0\uACB0\uB41C \uC601\uC5ED\uC774 \uC5C6\uC2B5\uB2C8\uB2E4."
+                    && koreanSelectionSummary == "\uC774 Tool\uC5D0 \uC5F0\uACB0\uB41C \uC601\uC5ED\uC774 \uC5C6\uC2B5\uB2C8\uB2E4."
                     && workbench.SelectedStepTeachingSelection is null,
                     $"en={englishSelectionSummary}; ko={koreanSelectionSummary}");
             }
@@ -2057,8 +2066,8 @@ internal static class ToolRecipeTeachingVerification
                 OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.English, save: false);
                 Check("reversed thickness limits retain committed parameters and expose bilingual correction without execution",
                     !acceptedInvalidLimits && limitsError == "Thickness limits must be finite and ordered."
-                    && koreanLimitsError == "두께는 유한한 수로 입력하고 최소 두께를 최대 두께 이하로 설정하세요."
-                    && workbench.SelectedToolWorkspace.ParameterStatus == "Enter finite thickness values and set the minimum at or below the maximum."
+                    && koreanLimitsError == "두께 한계는 유한한 값 · 최소 ≤ 최대"
+                    && workbench.SelectedToolWorkspace.ParameterStatus == "Finite thickness limits required · Minimum ≤ maximum"
                     && workbench.HasPendingStepParameterChanges && workbench.DisplayedOutputs.Count == outputCountBeforeInvalidDraft
                     && thickness.Parameters.Select(parameter => (parameter.Name, parameter.Value)).SequenceEqual(committedLimits),
                     $"accepted={acceptedInvalidLimits};raw={limitsError};Korean={koreanLimitsError};English={workbench.SelectedToolWorkspace.ParameterStatus}");

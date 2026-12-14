@@ -14,6 +14,11 @@ public static class ToolRecipeValidationSetDefinitionStore
         Converters = { new JsonStringEnumConverter() },
         WriteIndented = true
     };
+    private static readonly JsonSerializerOptions SnapshotOptions = new(JsonOptions)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false
+    };
 
     public static string GetPathForRecipe(string recipePath)
     {
@@ -26,7 +31,22 @@ public static class ToolRecipeValidationSetDefinitionStore
 
     public static void SaveForRecipe(
         string recipePath,
-        ToolRecipeValidationSetDefinition definition)
+        ToolRecipeValidationSetDefinition definition) =>
+        Save(recipePath, definition, requireUnchanged: false, expectedManifestSha256: null, CancellationToken.None);
+
+    public static void SaveForRecipeIfUnchanged(
+        string recipePath,
+        ToolRecipeValidationSetDefinition definition,
+        string? expectedManifestSha256,
+        CancellationToken cancellationToken = default) =>
+        Save(recipePath, definition, requireUnchanged: true, expectedManifestSha256, cancellationToken);
+
+    private static void Save(
+        string recipePath,
+        ToolRecipeValidationSetDefinition definition,
+        bool requireUnchanged,
+        string? expectedManifestSha256,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(definition);
         RequireSamples(definition);
@@ -53,18 +73,29 @@ public static class ToolRecipeValidationSetDefinitionStore
                     Role = sample.DevelopmentRole,
                     Expectation = sample.EffectiveExpectation,
                     Usage = sample.EffectiveUsage,
+                    Lineage = sample.Lineage?.Normalize(),
                     SourcePath = Path.GetRelativePath(
                         recipeDirectory,
                         Path.GetFullPath(sample.SourcePath))
                 })
                 .ToArray()
         };
-        WriteAtomic(GetPathForRecipe(fullRecipePath), portable);
+        WriteAtomic(GetPathForRecipe(fullRecipePath), portable, requireUnchanged, expectedManifestSha256, cancellationToken);
     }
 
     public static ToolRecipeValidationSetDefinition? LoadForRecipe(
-        string recipePath)
+        string recipePath) => Load(recipePath, captureHash: false, out _);
+
+    public static ToolRecipeValidationSetDefinition? LoadForRecipe(
+        string recipePath,
+        out string? manifestSha256) => Load(recipePath, captureHash: true, out manifestSha256);
+
+    private static ToolRecipeValidationSetDefinition? Load(
+        string recipePath,
+        bool captureHash,
+        out string? manifestSha256)
     {
+        manifestSha256 = null;
         var fullRecipePath = Path.GetFullPath(recipePath);
         var manifestPath = GetPathForRecipe(fullRecipePath);
         if (!File.Exists(manifestPath))
@@ -76,9 +107,14 @@ public static class ToolRecipeValidationSetDefinitionStore
         var definition =
             JsonSerializer.Deserialize<ToolRecipeValidationSetDefinition>(
                 stream,
-                JsonOptions)
+                captureHash ? SnapshotOptions : JsonOptions)
             ?? throw new InvalidDataException(
                 "Validation Set role manifest JSON is empty.");
+        if (captureHash)
+        {
+            stream.Position = 0;
+            manifestSha256 = Convert.ToHexString(SHA256.HashData(stream));
+        }
         Validate(definition);
         var recipeDirectory = GetRecipeDirectory(fullRecipePath);
         return definition with
@@ -91,6 +127,7 @@ public static class ToolRecipeValidationSetDefinitionStore
                     Role = sample.DevelopmentRole,
                     Expectation = sample.EffectiveExpectation,
                     Usage = sample.EffectiveUsage,
+                    Lineage = sample.Lineage?.Normalize(),
                     SourcePath = Path.IsPathFullyQualified(sample.SourcePath)
                         ? Path.GetFullPath(sample.SourcePath)
                         : Path.GetFullPath(
@@ -121,6 +158,12 @@ public static class ToolRecipeValidationSetDefinitionStore
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var sample in definition.Samples.OrderBy(sample => sample.Order))
         {
+            _ = sample.Lineage?.Normalize();
+            if (sample.ExpectedSourceSha256 is not null
+                && !ToolRecipeValidationSampleDefinition.IsValidSourceSha256(sample.ExpectedSourceSha256))
+            {
+                throw new InvalidDataException($"Validation Set sample {sample.Order} expectedSourceSha256 must contain exactly 64 hexadecimal characters.");
+            }
             if (sample.Order != expectedOrder++
                 || string.IsNullOrWhiteSpace(sample.SourcePath)
                 || !Enum.IsDefined(sample.Role)
@@ -145,7 +188,10 @@ public static class ToolRecipeValidationSetDefinitionStore
 
     private static void WriteAtomic(
         string path,
-        ToolRecipeValidationSetDefinition definition)
+        ToolRecipeValidationSetDefinition definition,
+        bool requireUnchanged,
+        string? expectedManifestSha256,
+        CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporaryPath = $"{path}.tmp.{Guid.NewGuid():N}";
@@ -165,7 +211,29 @@ public static class ToolRecipeValidationSetDefinitionStore
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(temporaryPath, path, overwrite: true);
+            if (!requireUnchanged)
+            {
+                File.Move(temporaryPath, path, overwrite: true);
+                return;
+            }
+
+            using var gate = new FileStream($"{path}.inspection-transfer.lock", FileMode.CreateNew,
+                FileAccess.Write, FileShare.None, bufferSize: 4096, FileOptions.DeleteOnClose);
+            var current = File.Exists(path) ? ReadSha256(path) : null;
+            if (!string.Equals(expectedManifestSha256, current, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new IOException("The Validation Set changed after it was opened. Reopen it and retry.");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (expectedManifestSha256 is null)
+            {
+                File.Move(temporaryPath, path, overwrite: false);
+            }
+            else
+            {
+                File.Replace(temporaryPath, path, destinationBackupFileName: null);
+            }
         }
         finally
         {
@@ -174,5 +242,11 @@ public static class ToolRecipeValidationSetDefinitionStore
                 File.Delete(temporaryPath);
             }
         }
+    }
+
+    private static string ReadSha256(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream));
     }
 }

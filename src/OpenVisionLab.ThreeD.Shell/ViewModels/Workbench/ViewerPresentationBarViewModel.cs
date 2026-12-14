@@ -24,6 +24,9 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
         nameof(IsMoveMode),
         nameof(IsProfileMode),
         nameof(IsRoiMode),
+        nameof(ShowC3DViewControls),
+        nameof(IsSurfaceWithEdgesStyle),
+        nameof(CanSelectSurfaceWithEdgesStyle),
         nameof(IsSurfaceStyle),
         nameof(IsPointsStyle),
         nameof(CanSelectSurfaceStyle),
@@ -80,6 +83,7 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
     private readonly RelayCommand moveCommand;
     private readonly RelayCommand measureCommand;
     private readonly RelayCommand fitAllCommand;
+    private readonly RelayCommand cameraViewCommand;
     private readonly RelayCommand openDisplaySettingsCommand;
     private readonly RelayCommand openHeightDisplaySettingsCommand;
     private readonly RelayCommand applyDisplaySettingsCommand;
@@ -108,8 +112,8 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
                 if (sourceSha256 == Presentation.C3DHeightDistributionSourceSha256 && CanLoadTexture)
                     Execute(host => host.TryLoadC3DTexture(path));
                 else textureSelectionError = ThreeDLocalization.Shared.Resolve("ThreeD.Texture.SourceChanged",
-                    "영상을 선택하는 동안 입력이 바뀌었습니다. 현재 높이맵에서 다시 선택하세요.",
-                    "The input changed while choosing an image. Choose again for the current height map.");
+                    "입력 변경 · 현재 높이맵에서 영상 재선택",
+                    "Input changed. Reselect the image for this height map.");
             }
             IsDisplaySettingsOpen = true;
             RaiseBindingProperties();
@@ -123,6 +127,17 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
         moveCommand = new RelayCommand(_ => Execute(host => host.TrySetSelectionMode("Move")), _ => CanNavigate());
         measureCommand = new RelayCommand(_ => Execute(host => host.TryRequestHeightProfile(ViewerHeightProfileAction.Begin)), _ => CanExecuteHostCommand() && this.viewerHost?.HostState is { C3DSampleVisible: true, IsTeachingCaptureActive: false });
         fitAllCommand = new RelayCommand(_ => Execute(host => { host.FitAll(); return true; }), _ => CanNavigate());
+        cameraViewCommand = new RelayCommand(view => Execute(host =>
+        {
+            switch (view)
+            {
+                case "ISO": host.UseIsoView(); break;
+                case "Top": host.UseTopView(); break;
+                case "Perspective": host.UsePerspectiveView(); break;
+                default: return false;
+            }
+            return true;
+        }), view => ShowC3DViewControls && CanNavigate() && view is "ISO" or "Top" or "Perspective");
         openDisplaySettingsCommand = new RelayCommand(_ => OpenDisplaySettings(false), _ => CanExecuteHostCommand());
         openHeightDisplaySettingsCommand = new RelayCommand(_ => OpenDisplaySettings(true), _ => CanExecuteHostCommand() && this.heightImage?.HasImage == true);
         applyDisplaySettingsCommand = new RelayCommand(_ => ApplyDisplaySettings(), _ => CanExecuteHostCommand());
@@ -157,6 +172,8 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
     public ICommand MoveCommand => moveCommand;
     public ICommand MeasureCommand => measureCommand;
     public ICommand FitAllCommand => fitAllCommand;
+    public ICommand CameraViewCommand => cameraViewCommand;
+    public bool ShowC3DViewControls => !isHeightDisplaySettings && viewerHost?.HostState.C3DSampleVisible == true;
     public bool IsRotateMode => viewerHost?.HostState.SelectionMode == "Point";
     public bool IsMoveMode => viewerHost?.HostState.SelectionMode == "Move";
     public bool IsProfileMode => viewerHost?.HostState.SelectionMode == "Profile";
@@ -248,6 +265,15 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
         get => Presentation.SelectedGeometryStyle == "Surface";
         set { if (value) Execute(host => host.TrySetSelectedGeometryStyle("Surface")); }
     }
+
+    public bool IsSurfaceWithEdgesStyle
+    {
+        get => Presentation.SelectedGeometryStyle == "Surface + Edges";
+        set { if (value && CanSelectSurfaceWithEdgesStyle) Execute(host => host.TrySetSelectedGeometryStyle("Surface + Edges")); }
+    }
+
+    public bool CanSelectSurfaceWithEdgesStyle => ShowC3DViewControls && Presentation.CanSelectGeometryStyle
+        && Presentation.AvailableGeometryStyles.Contains("Surface + Edges");
 
     public bool IsPointsStyle
     {
@@ -371,7 +397,7 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
     public bool IsDistributionRange { get => DraftHeightRangeMode == "robust"; set { if (value) DraftHeightRangeMode = "robust"; } }
     public bool IsRegionRange { get => DraftHeightRangeMode == "roi"; set { if (value) DraftHeightRangeMode = "roi"; } }
     public bool CanUseRegionRange => isHeightDisplaySettings ? heightImage?.HasHeightDisplayRegion == true : viewerHost?.HostState.Presentation.HasHeightDisplayRegion == true;
-    public string RegionRangeUnavailableReason => CanUseRegionRange ? string.Empty : ThreeDLocalization.Shared.Resolve("ThreeD.Legend.NoRegion", "유효한 선택 영역이 없습니다.", "No valid selected region.");
+    public string RegionRangeUnavailableReason => CanUseRegionRange ? string.Empty : ThreeDLocalization.Shared.Resolve("ThreeD.Legend.NoRegion", "높이 범위를 구할 수 있는 선택 영역 없음", "No valid selected region.");
     private HeightDisplayOptions CurrentHeightOptions => isHeightDisplaySettings ? heightImage?.HeightDisplayOptions ?? new() : viewerHost?.HostState.Presentation.HeightDisplayOptions ?? new();
     private string HeightWorkspace => isHeightDisplaySettings ? heightImage?.HeightDisplayWorkspace ?? "teach" : viewerHost?.HostState.Presentation.HeightDisplayWorkspace ?? "teach";
     public bool IsHeightRangeLinked { get => CurrentHeightOptions.IsLinked; set => ApplyHeightOptions(CurrentHeightOptions with { IsLinked = value }); }
@@ -393,7 +419,7 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
     public string MeasurementColorGuidance => CanUseMeasurementColor
         ? (isHeightDisplaySettings ? heightImage?.MeasurementColorSummary : viewerHost?.HostState.Presentation.MeasurementColorSummary) + ThreeDLocalization.Shared.Resolve(
             "ThreeD.Legend.MeasuredColor", " · 측정 영역의 실행 당시 허용 범위 · 판정 표시 아님", " · executed limits on the measured region · not a verdict")
-        : ThreeDLocalization.Shared.Resolve("ThreeD.Legend.MeasurementRequired", "허용 범위 색: 선택 두께 도구를 이 맵에서 실행하고 허용 범위를 설정하세요.", "Tolerance colours: execute the selected thickness tool on this map with configured limits.");
+        : ThreeDLocalization.Shared.Resolve("ThreeD.Legend.MeasurementRequired", "허용 범위 색 표시 조건 · 현재 맵의 두께 결과와 허용 범위", "Tolerance colors require a thickness result and limits for this map.");
     public IReadOnlyList<int> HeightBandCounts { get; } = [5, 8, 10, 16, 20];
     public int HeightBandCount { get => CurrentHeightOptions.BandCount; set { if (HeightBandCounts.Contains(value)) ApplyHeightOptions(CurrentHeightOptions with { BandCount = value }); } }
     public string HeightBandInterval
@@ -570,6 +596,7 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
         moveCommand.RaiseCanExecuteChanged();
         measureCommand.RaiseCanExecuteChanged();
         fitAllCommand.RaiseCanExecuteChanged();
+        cameraViewCommand.RaiseCanExecuteChanged();
         loadTextureCommand.RaiseCanExecuteChanged();
         clearTextureCommand.RaiseCanExecuteChanged();
         profileActionCommand.RaiseCanExecuteChanged();
@@ -745,6 +772,7 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
         moveCommand.RaiseCanExecuteChanged();
         measureCommand.RaiseCanExecuteChanged();
         fitAllCommand.RaiseCanExecuteChanged();
+        cameraViewCommand.RaiseCanExecuteChanged();
         openHeightDisplaySettingsCommand.RaiseCanExecuteChanged();
         foreach (var propertyName in BindingPropertyNames)
         {

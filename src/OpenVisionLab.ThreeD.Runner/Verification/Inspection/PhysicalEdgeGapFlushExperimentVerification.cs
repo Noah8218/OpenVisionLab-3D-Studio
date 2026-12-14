@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Tools;
@@ -37,7 +38,9 @@ internal static class PhysicalEdgeGapFlushExperimentVerification
             Check("product-rule-lineage-mismatch", VerifyProductRuleLineageMismatch),
             Check("product-rule-deterministic-hash", VerifyProductRuleDeterministicHash),
             Check("product-rule-across-rows", VerifyProductRuleAcrossRows),
-            Check("product-profile-roundtrip-and-reject", VerifyProductProfileRoundTrip)
+            Check("product-profile-roundtrip-and-reject", VerifyProductProfileRoundTrip),
+            Check("validation-scanline-diagnostics", () => VerifyScanlineDiagnostics(reportPath)),
+            Check("threshold-correction-scanline-diagnostics", () => VerifyThresholdReportDiagnostics(reportPath))
         };
         var passed = cases.Count(item => item.Passed);
         var status = passed == cases.Length ? "Pass" : "Fail";
@@ -372,16 +375,6 @@ internal static class PhysicalEdgeGapFlushExperimentVerification
         var root = CreateThreeBandFixture(10, 2, 14).Root;
         root.SaveC3D(sourcePath);
 
-        ToolRecipeSelection Selection(string id, int column, int columns) => new(
-            id, id, ToolRecipeSelectionKinds.GridRectangle, root.EntityId, root.FrameId,
-            new ToolRecipeSelectionSourceBinding("C3D", root.ContentSha256, Width, Height),
-            new ToolRecipeGridRectangle(0, column, Height, columns), null, null);
-        ToolRecipeStep Edge(string id, string selection, string polarity) => new(
-            $"step.edge.{id}", "height-difference-edge", "Height Difference Edge", 1, ["derived.filtered", selection], $"edge.{id}",
-            [new("ComparisonAxis", "AcrossColumns"), new("Polarity", polarity), new("MinimumDelta", "3"), new("CandidatePolicy", "StrongestPerScanline"), new("PointPolicy", "PairMidpoint"), new("MissingValuePolicy", "SkipPair"), new("BoundaryPolicy", "WithinSelection")]);
-        ToolRecipeStep Line(string id) => new(
-            $"step.line.{id}", "three-d-line-fit", "3D Line Fit", 1, [$"edge.{id}"], $"line.{id}",
-            [new("FitMethod", "DeterministicConsensusOrthogonalTls"), new("MaximumOrthogonalResidual", "0.001"), new("MinimumInlierCount", "4"), new("MinimumInlierRatio", "0.75"), new("MinimumInlierScanlineSpan", "4"), new("HypothesisPolicy", "Sha256PairSchedule"), new("MaximumHypotheses", "256"), new("RefinementPolicy", "OrthogonalTlsUntilStable10"), new("DirectionPolicy", "PositiveScanlineAxis"), new("EndpointPolicy", "InlierProjectionExtents")]);
         var profile = C3DPhysicalEdgeGapFlushProfile.Default with { ExpectedGap = 3d, ExpectedFlush = 4d, GapTolerance = 0d, FlushTolerance = 0d };
         var document = new ToolRecipeDocument(
             ToolRecipeDocument.CurrentSchemaVersion, "Physical candidate admission replay",
@@ -390,14 +383,14 @@ internal static class PhysicalEdgeGapFlushExperimentVerification
             [
                 new ToolRecipeStep("step.filter", "filter", "Filter", 1, [root.EntityId], "derived.filtered",
                     [new("Method", "Median"), new("KernelSize", "3"), new("MissingValuePolicy", "PreserveMask"), new("BoundaryPolicy", "AvailableNeighbors")]),
-                Edge("first", "selection.first", "Falling"),
-                Edge("second", "selection.second", "Rising"),
-                Line("first"),
-                Line("second"),
+                RecipeEdge("first", "selection.first", "Falling", "derived.filtered"),
+                RecipeEdge("second", "selection.second", "Rising", "derived.filtered"),
+                RecipeLine("first"),
+                RecipeLine("second"),
                 new ToolRecipeStep("step.physical", "physical-edge-gap-flush", PhysicalEdgeGapFlushRule.ToolName, 4,
                     ["line.first", "line.second", "edge.first", "edge.second"], "result.physical", profile.ToRecipeParameters())
             ],
-            [Selection("selection.first", 2, 3), Selection("selection.second", 5, 4)]);
+            [RecipeSelection(root, "selection.first", new(0, 2, Height, 3)), RecipeSelection(root, "selection.second", new(0, 5, Height, 4))]);
 
         var before = ToolRecipeOrderedGraphExecution.Execute(document, sourcePath);
         ToolRecipeDocumentStore.Save(recipePath, document);
@@ -439,6 +432,253 @@ internal static class PhysicalEdgeGapFlushExperimentVerification
             && restoredProfile && loadPreservedFiles && reportsPreserveAdmission;
         return (passed, $"before={before.Status}/{before.Steps.Count};after={after.Status}/{after.Steps.Count};restoredProfile={restoredProfile};loadPreservedFiles={loadPreservedFiles};reportsPreserveAdmission={reportsPreserveAdmission};hash={lastAfter?.OutputContentSha256};result={lastAfter?.Evidence};message={after.Message}");
     }
+
+    private static (bool Passed, string Evidence) VerifyScanlineDiagnostics(string reportPath)
+    {
+        var directory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reportPath))!, "scanline-diagnostics");
+        Directory.CreateDirectory(directory);
+        var sourcePath = Path.Combine(directory, "source.c3d");
+        var recipePath = Path.Combine(directory, "scanlines.ov3d-teach.json");
+        var source = CreateScanlineSource();
+        source.SaveC3D(sourcePath);
+        const string preparedHeightId = "derived.height";
+        int[] expectedPairedScanlines = [0, 1, 5];
+        const int expectedFirstInliers = 6;
+        const int expectedSecondInliers = 5;
+        var profile = C3DPhysicalEdgeGapFlushProfile.Default with
+        {
+            SectionId = "section.scanlines",
+            MinimumValidPairCount = expectedPairedScanlines.Length,
+            MinimumCoverageRatio = (double)expectedPairedScanlines.Length / Math.Max(expectedFirstInliers, expectedSecondInliers)
+        };
+        var physical = new ToolRecipeStep("step.physical", "physical-edge-gap-flush", PhysicalEdgeGapFlushRule.ToolName, 4,
+            ["line.first", "line.second", "edge.first", "edge.second"], "result.physical", profile.ToRecipeParameters());
+        var document = new ToolRecipeDocument(
+            ToolRecipeDocument.CurrentSchemaVersion, "Physical edge scanline diagnostics",
+            new ToolRecipeSource(source.EntityId, "Synthetic", "C3D", source.Unit, source.FrameId, sourcePath, source.ByteLength,
+                source.ContentSha256, Width, Height),
+            [],
+            [
+                new ToolRecipeStep("step.height", "height-threshold-background-removal", "Height Threshold Background Removal", 1,
+                    [source.EntityId], preparedHeightId,
+                    [new("Threshold", "-100"), new("Mode", nameof(C3DHeightThresholdBackgroundRemovalMode.KeepAtOrAboveThreshold)),
+                        new("ComparisonPolicy", C3DHeightThresholdBackgroundRemovalEvidence.ComparisonPolicyName),
+                        new("MissingValuePolicy", C3DHeightThresholdBackgroundRemovalEvidence.MissingValuePolicyName),
+                        new("BackgroundPolicy", C3DHeightThresholdBackgroundRemovalEvidence.BackgroundPolicyName)]),
+                RecipeEdge("first", "selection.first", "Falling", preparedHeightId),
+                RecipeEdge("second", "selection.second", "Rising", preparedHeightId),
+                RecipeLine("first"),
+                RecipeLine("second"),
+                physical
+            ],
+            [RecipeSelection(source, "selection.first", new(0, 0, Height, 6)),
+                RecipeSelection(source, "selection.second", new(0, 6, Height - 1, 4))]);
+        ToolRecipeDocumentStore.Save(recipePath, document);
+        ToolRecipeValidationSetDefinitionStore.SaveForRecipe(recipePath,
+            new(ToolRecipeValidationSetDefinition.CurrentSchemaVersion, document.Name, source.ContentSha256,
+                [new ToolRecipeValidationSampleDefinition(1, sourcePath, ToolRecipeValidationSampleRole.Good)]));
+        var reopened = ToolRecipeDocumentStore.Load(recipePath);
+        var validation = ToolRecipeValidationSetExecution.Execute(reopened, [sourcePath]);
+        var sample = validation.Samples.First();
+        var step = sample.Steps.SingleOrDefault(item => item.StepId == physical.Id);
+        var diagnostics = step?.PhysicalEdgeDiagnostics;
+        var execution = sample.Execution;
+        var runtime = execution?.Steps.SingleOrDefault(item => item.StepId == physical.Id)?.RuntimeOutput as C3DPhysicalEdgeGapFlushResult;
+        if (diagnostics is null || runtime is null)
+        {
+            return (false, $"validation={validation.Status};sample={sample.Message};recipe={recipePath}");
+        }
+
+        var rows = diagnostics.Rows.ToDictionary(row => row.ScanlineIndex);
+        var row0 = rows[0].First;
+        var row1 = rows[1].First;
+        var row2 = rows[2].First;
+        var candidates = row0 is { SearchComplete: true, EligibleCandidateCount: 1, SecondCandidate: null, ScoreDifference: null }
+            && row0.TopCandidate == new PhysicalEdgeGapFlushCandidate(3, 0, 3, 10, 0, 4, 2, -8, 8)
+            && row1 is { EligibleCandidateCount: 2, ScoreDifference: 4 }
+            && row1.TopCandidate == new PhysicalEdgeGapFlushCandidate(3, 1, 3, 10, 1, 4, 2, -8, 8)
+            && row1.SecondCandidate == new PhysicalEdgeGapFlushCandidate(1, 1, 1, 14, 1, 2, 10, -4, 4)
+            && row2 is { EligibleCandidateCount: 2, ScoreDifference: 0 }
+            && row2.TopCandidate == new PhysicalEdgeGapFlushCandidate(1, 2, 1, 18, 2, 2, 10, -8, 8)
+            && row2.SecondCandidate == new PhysicalEdgeGapFlushCandidate(3, 2, 3, 10, 2, 4, 2, -8, 8);
+        var exclusionReasons = rows[2].First is { IsInlier: false, Reason: "LineOutlier", OrthogonalResidual: > 0, SupportHeight: null }
+            && rows[3].First is { SearchComplete: true, EligibleCandidateCount: 0, TopCandidate: null, InputPointIndex: null, Reason: "NoEligibleCandidate" }
+            && rows[3].Second is { IsInlier: true, Reason: "NoMatchingPartner", SupportHeight: 14 }
+            && rows[4].Second is { IsInlier: false, Reason: "LineOutlier", OrthogonalResidual: > 0, SupportHeight: null }
+            && rows[6].Second is { EligibleCandidateCount: 0, Reason: "NoEligibleCandidate" }
+            && rows[7].Second is { SearchComplete: null, EligibleCandidateCount: null, Reason: "OutsideSelection" };
+        var paired = rows.Values.Where(row => row.Paired).Select(row => row.ScanlineIndex).ToArray();
+        var firstEdge = (C3DHeightDifferenceEdgePointSet)execution!.Steps.Single(item => item.OutputEntityId == "edge.first").RuntimeOutput!;
+        var secondEdge = (C3DHeightDifferenceEdgePointSet)execution.Steps.Single(item => item.OutputEntityId == "edge.second").RuntimeOutput!;
+        var selected = diagnostics.Rows.All(row =>
+            SelectedPointMatches(row.First, row.ScanlineIndex, firstEdge) && SelectedPointMatches(row.Second, row.ScanlineIndex, secondEdge));
+        var legacy = firstEdge.CandidateEvidence.SecondCandidateCount == 0 && secondEdge.CandidateEvidence.SecondCandidateCount == 0
+            && runtime.MeasurementState == C3DPhysicalEdgeGapFlushMeasurementState.Limited
+            && runtime.ToleranceState == C3DPhysicalEdgeGapFlushToleranceState.NotEvaluated
+            && runtime.SignedGap == 3 && runtime.SignedFlush == 4;
+        var identity = diagnostics is { SchemaVersion: "1.0", DiagnosticOnly: true, ComparisonAxis: "AcrossColumns", SectionId: "section.scanlines",
+                FirstEdgeEntityId: "edge.first", SecondEdgeEntityId: "edge.second", FirstLineEntityId: "line.first", SecondLineEntityId: "line.second",
+                FirstSurfaceSide: "First", SecondSurfaceSide: "Second", MeasurementState: "Limited", ToleranceState: "NotEvaluated" }
+            && diagnostics.SourceSha256 == source.ContentSha256 && diagnostics.OutputEntityId == runtime.OutputEntityId
+            && diagnostics.OutputContentSha256 == runtime.ContentSha256
+            && diagnostics.FirstEdgeContentSha256 == firstEdge.ContentSha256 && diagnostics.SecondEdgeContentSha256 == secondEdge.ContentSha256
+            && diagnostics.FirstLineContentSha256 == runtime.FirstLineContentSha256 && diagnostics.SecondLineContentSha256 == runtime.SecondLineContentSha256;
+        var support = diagnostics.Rows.Select(row => row.ScanlineIndex).SequenceEqual(Enumerable.Range(0, Height))
+            && paired.SequenceEqual(expectedPairedScanlines) && diagnostics.ValidPairCount == expectedPairedScanlines.Length
+            && diagnostics.Rows.Count(row => row.First.IsInlier == true) == expectedFirstInliers
+            && diagnostics.Rows.Count(row => row.Second.IsInlier == true) == expectedSecondInliers
+            && diagnostics.CoverageRatio == profile.MinimumCoverageRatio
+            && diagnostics.FailureReason.Contains("Candidate ambiguity", StringComparison.Ordinal);
+
+        var belowProfile = profile with { MinimumCoverageRatio = Math.BitIncrement(profile.MinimumCoverageRatio) };
+        var below = WithPhysicalStep(reopened, physical with { Parameters = belowProfile.ToRecipeParameters() });
+        var belowSupport = ReadPhysicalDiagnostics(below, sourcePath)?.FailureReason.StartsWith("coverage ", StringComparison.Ordinal) == true;
+        var reverseProfile = profile with { FirstSurfaceSide = profile.SecondSurfaceSide, SecondSurfaceSide = profile.FirstSurfaceSide };
+        var reversed = WithPhysicalStep(reopened, physical with
+        {
+            InputEntityIds = ["line.second", "line.first", "edge.second", "edge.first"],
+            Parameters = reverseProfile.ToRecipeParameters()
+        });
+        var reversedDiagnostics = ReadPhysicalDiagnostics(reversed, sourcePath);
+        var reversedRoles = reversedDiagnostics is { FirstEdgeEntityId: "edge.second", SecondEdgeEntityId: "edge.first", ValidPairCount: 3 }
+            && reversedDiagnostics.Rows[1].Second.SecondCandidate == row1.SecondCandidate;
+        var disabled = ReadPhysicalDiagnostics(WithPhysicalStep(reopened, physical with { OutputEnabled = false }), sourcePath);
+        var unavailable = disabled is { OutputContentSha256: null, ValidPairCount: null, Rows.Count: 0 }
+            && disabled.FailureReason.Contains("disabled", StringComparison.Ordinal);
+
+        var cliPath = Path.Combine(directory, "labeled.json");
+        var cliExit = ToolRecipeLabeledValidationRunnerExecution.Run(recipePath, cliPath);
+        var roundTrip = cliExit == 0 && ReadReportDiagnostics(cliPath, "execution", diagnostics);
+        return (candidates && exclusionReasons && selected && legacy && identity && support && belowSupport && reversedRoles && unavailable && roundTrip,
+            $"candidates={candidates};exclusionReasons={exclusionReasons};selected={selected};legacy={legacy};identity={identity};support={support};coverage={diagnostics.CoverageRatio:R};paired={string.Join(',', paired)};belowSupport={belowSupport};reversedRoles={reversedRoles};unavailable={unavailable};roundTrip={roundTrip};recipe={recipePath}");
+    }
+
+    private static (bool Passed, string Evidence) VerifyThresholdReportDiagnostics(string reportPath)
+    {
+        var directory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reportPath))!, "threshold-diagnostics");
+        Directory.CreateDirectory(directory);
+
+        // The selections have disjoint scanlines, exercising no paired support and keeping the fixture within the threshold group's existing limit.
+        C3DHeightFieldSnapshot Source(double warpage) => CreateThreeBandFixture(10, 2, 14,
+            (row, column, height) => row == 0 && column == 2 ? height + warpage : height, ".threshold", Height + 2).Root;
+        ToolRecipeValidationSampleDefinition Sample(int order, double warpage, ToolRecipeValidationSampleRole role)
+        {
+            var path = Path.Combine(directory, $"sample-{order}.c3d");
+            Source(warpage).SaveC3D(path);
+            return new(order, path, role);
+        }
+
+        var source = Source(0);
+        var samples = new[]
+        {
+            Sample(1, 0, ToolRecipeValidationSampleRole.Good),
+            Sample(2, 1, ToolRecipeValidationSampleRole.Good),
+            Sample(3, 20, ToolRecipeValidationSampleRole.Bad),
+            Sample(4, 30, ToolRecipeValidationSampleRole.Bad),
+            Sample(5, 2, ToolRecipeValidationSampleRole.HeldOut) with { Expectation = ToolRecipeValidationExpectation.Ok }
+        };
+        var recipePath = Path.Combine(directory, "threshold.ov3d-teach.json");
+        var document = new ToolRecipeDocument(
+            ToolRecipeDocument.CurrentSchemaVersion, "Physical edge threshold diagnostics",
+            new ToolRecipeSource(source.EntityId, "Synthetic", "C3D", source.Unit, source.FrameId, samples[0].SourcePath,
+                source.ByteLength, source.ContentSha256, source.Width, source.Height),
+            [],
+            [
+                new ToolRecipeStep("step.filter", "filter", "Filter", 1, [source.EntityId], "derived.filtered",
+                    [new("Method", "Median"), new("KernelSize", "3"), new("MissingValuePolicy", "PreserveMask"), new("BoundaryPolicy", "AvailableNeighbors")]),
+                RecipeEdge("first", "selection.first", "Falling", "derived.filtered"),
+                RecipeEdge("second", "selection.second", "Rising", "derived.filtered"),
+                RecipeLine("first"),
+                RecipeLine("second"),
+                new ToolRecipeStep("step.physical", "physical-edge-gap-flush", PhysicalEdgeGapFlushRule.ToolName, 4,
+                    ["line.first", "line.second", "edge.first", "edge.second"], "result.physical", C3DPhysicalEdgeGapFlushProfile.Default.ToRecipeParameters()),
+                new ToolRecipeStep("step.warpage", "warpage", "Warpage", 2, [source.EntityId, "selection.first"], "result.warpage",
+                    [new("MaximumPeakToValley", "100"), new("MaximumRms", "100"), new("MinimumValidSampleCount", "3")])
+            ],
+            [RecipeSelection(source, "selection.first", new(0, 2, 5, 3)), RecipeSelection(source, "selection.second", new(5, 5, 5, 4))]);
+        ToolRecipeDocumentStore.Save(recipePath, document);
+        ToolRecipeValidationSetDefinitionStore.SaveForRecipe(recipePath,
+            new(ToolRecipeValidationSetDefinition.CurrentSchemaVersion, document.Name, source.ContentSha256, samples));
+        var validation = ToolRecipeValidationSetExecution.Execute(document,
+            samples.Where(sample => sample.Role != ToolRecipeValidationSampleRole.HeldOut).Select(ToolRecipeValidationSampleInput.FromDefinition).ToArray());
+        var candidates = ToolRecipeThresholdCandidateAnalyzer.Analyze(document, validation);
+        var candidate = candidates.Candidates.FirstOrDefault(item =>
+            ToolRecipeThresholdCandidateParameterMapper.TryCreateProposal(document, item, out _, out _));
+        if (candidate is null)
+        {
+            return (false, $"validation={validation.Status};samples={string.Join(';', validation.Samples.Select(sample => sample.Message))};candidates={candidates.Message};recipe={recipePath}");
+        }
+
+        File.WriteAllText(Path.Combine(directory, "threshold-candidate.txt"), candidate.CandidateId);
+        var path = Path.Combine(directory, "threshold.json");
+        var exit = ToolRecipeThresholdCorrectionRunnerExecution.Run(recipePath, candidate.CandidateId, path);
+        var development = validation.Samples[0].Steps.Single(step => step.StepId == "step.physical").PhysicalEdgeDiagnostics;
+        var heldOut = ReadPhysicalDiagnostics(document, samples[^1].SourcePath);
+        var passed = exit == 0 && development is { ValidPairCount: 0 } && development.Rows.All(row => !row.Paired)
+            && heldOut is { ValidPairCount: 0 } && ReadReportDiagnostics(path, "developmentExecution", development)
+            && ReadReportDiagnostics(path, "heldOutExecution", heldOut);
+        return (passed, $"exit={exit};candidate={candidate.CandidateId};paired={development?.ValidPairCount};recipe={recipePath}");
+    }
+
+    private static ToolRecipeDocument WithPhysicalStep(ToolRecipeDocument document, ToolRecipeStep physical) =>
+        document with { Steps = document.Steps.Select(step => step.Id == physical.Id ? physical : step).ToArray() };
+
+    private static PhysicalEdgeGapFlushDiagnostics? ReadPhysicalDiagnostics(ToolRecipeDocument document, string sourcePath) =>
+        ToolRecipeValidationSetExecution.Execute(document, [sourcePath]).Samples.FirstOrDefault()?.Steps
+            .SingleOrDefault(step => step.StepId == "step.physical")?.PhysicalEdgeDiagnostics;
+
+    private static bool ReadReportDiagnostics(string path, string executionProperty, PhysicalEdgeGapFlushDiagnostics expected)
+    {
+        using var json = JsonDocument.Parse(File.ReadAllBytes(path));
+        var steps = json.RootElement.GetProperty(executionProperty).GetProperty("samples")[0].GetProperty("steps");
+        var diagnostics = steps.EnumerateArray().Single(step => step.GetProperty("stepId").GetString() == "step.physical")
+            .GetProperty("physicalEdgeDiagnostics");
+        var actual = diagnostics.Deserialize<PhysicalEdgeGapFlushDiagnostics>(
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        return actual is not null && actual.Rows.SequenceEqual(expected.Rows) && actual with { Rows = expected.Rows } == expected
+            && diagnostics.GetProperty("schemaVersion").GetString() == expected.SchemaVersion && diagnostics.GetProperty("diagnosticOnly").GetBoolean()
+            && steps.EnumerateArray().Count(step => step.TryGetProperty("physicalEdgeDiagnostics", out _)) == 1;
+    }
+
+    private static bool SelectedPointMatches(PhysicalEdgeGapFlushScanlineSide side, int scanline, C3DHeightDifferenceEdgePointSet edge)
+    {
+        if (side.InputPointIndex is not { } index)
+        {
+            return edge.Points.All(point => point.ScanlineIndex != scanline);
+        }
+
+        var point = edge.Points[index];
+        var start = edge.ComparisonAxis == C3DHeightDifferenceComparisonAxis.AcrossColumns
+            ? point.FirstColumn - edge.Selection.Column : point.FirstRow - edge.Selection.Row;
+        return point.ScanlineIndex == scanline && side.TopCandidate == new PhysicalEdgeGapFlushCandidate(
+            start,
+            point.FirstRow, point.FirstColumn, point.FirstHeight, point.SecondRow, point.SecondColumn, point.SecondHeight, point.SignedDelta, point.Magnitude);
+    }
+
+    private static C3DHeightFieldSnapshot CreateScanlineSource() =>
+        CreateThreeBandFixture(10, 2, 14, (row, column, height) => (row, column) switch
+        {
+            (1, < 2) => 14,
+            (2, < 2) => 18,
+            (3, < 4) or (4, 7) or (6, > 6) => 2,
+            _ => height
+        }, ".scanlines").Root;
+
+    private static ToolRecipeSelection RecipeSelection(C3DHeightFieldSnapshot source, string id, ToolRecipeGridRectangle rectangle) => new(
+        id, id, ToolRecipeSelectionKinds.GridRectangle, source.EntityId, source.FrameId,
+        new ToolRecipeSelectionSourceBinding("C3D", source.ContentSha256, source.Width, source.Height), rectangle, null, null);
+
+    private static ToolRecipeStep RecipeEdge(string id, string selection, string polarity, string heightId) => new(
+        $"step.edge.{id}", "height-difference-edge", "Height Difference Edge", 1, [heightId, selection], $"edge.{id}",
+        [new("ComparisonAxis", "AcrossColumns"), new("Polarity", polarity), new("MinimumDelta", "3"),
+            new("CandidatePolicy", "StrongestPerScanline"), new("PointPolicy", "PairMidpoint"), new("MissingValuePolicy", "SkipPair"), new("BoundaryPolicy", "WithinSelection")]);
+
+    private static ToolRecipeStep RecipeLine(string id) => new(
+        $"step.line.{id}", "three-d-line-fit", "3D Line Fit", 1, [$"edge.{id}"], $"line.{id}",
+        [new("FitMethod", "DeterministicConsensusOrthogonalTls"), new("MaximumOrthogonalResidual", "0.001"), new("MinimumInlierCount", "4"),
+            new("MinimumInlierRatio", "0.75"), new("MinimumInlierScanlineSpan", "4"), new("HypothesisPolicy", "Sha256PairSchedule"),
+            new("MaximumHypotheses", "256"), new("RefinementPolicy", "OrthogonalTlsUntilStable10"),
+            new("DirectionPolicy", "PositiveScanlineAxis"), new("EndpointPolicy", "InlierProjectionExtents")]);
 
     private static (bool Passed, string Evidence) VerifyProductRuleContactPolicy()
     {
@@ -558,10 +798,11 @@ internal static class PhysicalEdgeGapFlushExperimentVerification
         double gapHeight,
         double rightHeight,
         Func<int, int, double, double>? transform = null,
-        string sourceSuffix = "")
+        string sourceSuffix = "",
+        int height = Height)
     {
-        var values = new double[Width * Height];
-        for (var row = 0; row < Height; row++)
+        var values = new double[Width * height];
+        for (var row = 0; row < height; row++)
         {
             for (var column = 0; column < Width; column++)
             {
@@ -571,7 +812,7 @@ internal static class PhysicalEdgeGapFlushExperimentVerification
         }
 
         var rootId = $"source.synthetic.physical-edge-gap-flush{sourceSuffix}";
-        var root = C3DHeightFieldSnapshot.CreateForVerification(rootId, Width, Height, values);
+        var root = C3DHeightFieldSnapshot.CreateForVerification(rootId, Width, height, values);
         return new SurfaceFixture(root, root.CreateDerived($"derived.synthetic.physical-edge-gap-flush{sourceSuffix}", root.Values.Span.ToArray(), "physical-edge-gap-flush-experiment"));
     }
 

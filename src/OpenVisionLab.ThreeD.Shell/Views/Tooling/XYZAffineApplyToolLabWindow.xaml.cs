@@ -63,7 +63,7 @@ public partial class XYZAffineApplyToolLabWindow : ToolLabWindowBase
         {
             displayedSource = null;
             var loaded = sourceViewer.ShowC3DWorkbenchResult(input.Path, Workbench.Localization.Resolve(
-                "ThreeD.ToolLab.AffineApply.SourceStatus", "원본 높이 데이터 · 열/원시 높이/행", "Raw height data · column/raw height/row"));
+                "ThreeD.ToolLab.AffineApply.SourceStatus", "원본 높이 데이터 · 열/원본 높이/행", "Raw height data · column/raw height/row"));
             if (!loaded || !sourceViewer.TryGetCurrentC3DSourceBinding(input.Path, out var binding)
                 || binding.ContentSha256.Length != 64
                 || !TryCaptureSourceInput(out var afterLoad) || afterLoad != input
@@ -118,7 +118,7 @@ public partial class XYZAffineApplyToolLabWindow : ToolLabWindowBase
         // explicit and avoids an unnecessary second full C3D load.
         outputViewer.ClearWorkbenchAffineApply();
         outputViewer.ClearC3DTeachingSource(Workbench.Localization.Resolve(
-            "ThreeD.ToolLab.AffineApply.NoOutput", "변환된 점군 결과 없음", "No transformed point cloud result"));
+            "ThreeD.ToolLab.AffineApply.NoOutput", "변환된 Point Cloud 없음", "No transformed point cloud result"));
     }
 
     private void OnWorkbenchPropertyChanged(object? sender, PropertyChangedEventArgs args)

@@ -85,12 +85,14 @@ internal static class ViewerViewModelPropertyChangePolicy
             or nameof(MainWindowViewModel.DisplaySettingsRevision)
             or nameof(MainWindowViewModel.C3DTexture)
             or nameof(MainWindowViewModel.C3DHeightColorRangeRevision)
+            or nameof(MainWindowViewModel.C3DHeightSlice)
             or nameof(MainWindowViewModel.C3DHeightEmphasis)
             or nameof(MainWindowViewModel.PointSize)
             or nameof(MainWindowViewModel.RecipePeakTolerance)
             or nameof(MainWindowViewModel.C3DModelTransform)
             or nameof(MainWindowViewModel.ProjectionMode)
-            or nameof(MainWindowViewModel.OrthographicHeight)
+            // Camera scale follows the same frame schedule as perspective distance.
+            // Wheel, fit and camera restore already request the final frame.
             or nameof(MainWindowViewModel.TeachingRoiHeightHandleVisible)
             or nameof(MainWindowViewModel.SelectedTeachingRoiDisplayHeightOffset)
             or nameof(MainWindowViewModel.SelectedSelectionMode)

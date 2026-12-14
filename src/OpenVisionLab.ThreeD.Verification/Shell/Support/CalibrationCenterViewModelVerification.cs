@@ -190,7 +190,7 @@ internal static class CalibrationCenterViewModelVerification
                 Check(
                     "calibration state Korean localization",
                     shell.WorkspaceSummary.StartsWith("\uD2F0\uCE6D", StringComparison.Ordinal)
-                    && viewModel.ActiveProfileStatus == "\uD65C\uC131 \uAD50\uC815 \uD504\uB85C\uD30C\uC77C \uC5C6\uC74C"
+                    && viewModel.ActiveProfileStatus == "활성 Calibration Profile 없음"
                     && viewModel.SelectedRepeatabilityMetric == "\uB450\uAED8",
                     $"{shell.WorkspaceSummary}|{viewModel.ActiveProfileStatus}|{viewModel.SelectedRepeatabilityMetric}");
                 OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.English, save: false);

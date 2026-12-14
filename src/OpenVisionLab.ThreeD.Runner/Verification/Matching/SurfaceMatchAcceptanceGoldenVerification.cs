@@ -279,6 +279,37 @@ internal static class SurfaceMatchAcceptanceGoldenVerification
                 $"expected={ExpectedOutOfDomainAssessmentSha256};actual={rejected.Assessment.ContentSha256}")
         };
 
+        // Review the single-pose policy only. Two real copies flank an empty search window.
+        var copies = fullScene.Points.Select(point => point with { X = point.X - 8.0 })
+            .Concat(fullScene.Points.Select(point => point with { X = point.X + 8.0 }))
+            .ToArray();
+        var pair = ReviewScene("repeated", copies);
+        var background = ReviewScene("absent",
+            [new(4, -8, 2), new(16, -8, 2), new(4, 4, 2), new(16, 4, 2)]);
+        var otherPart = ReviewScene("wrong-part",
+            [new(8, -4, 3), new(8, 0, 1), new(12, 0, 3), new(12, -4, 1), new(10, -2, 2)]);
+        Review("occluded", occludedScene, false, falsePositive);
+        Review("repeated", pair, false);
+        Review("absent", background, false);
+        Review("wrong-part", otherPart, false);
+        Review("known-pose", fullScene, true, positive);
+
+        void Review(string name, PreparedSceneArtifact scene, bool expectPass, SurfaceMatchEvaluationResult? first = null)
+        {
+            first ??= SurfaceMatchEvaluationExecutor.Execute(model, scene, bounded, policy);
+            var path = Path.Combine(directory, $"review-{name}.prepared-scene.json");
+            PreparedSceneArtifactStore.Save(path, scene);
+            var replay = SurfaceMatchEvaluationExecutor.Execute(model, PreparedSceneArtifactStore.Load(path), bounded, policy);
+            var stable = first.Execution.ContentSha256 == replay.Execution.ContentSha256
+                && first.Assessment.ContentSha256 == replay.Assessment.ContentSha256;
+            var accepted = first.Assessment.Decision == SurfaceMatchDecision.Pass;
+            cases.Add(Check(
+                $"review-{name}",
+                accepted == expectPass && stable && first.Execution.PoseResult.EvaluatedCandidateCount == 7,
+                $"expectedPass={expectPass};falseAdoption={accepted && !expectPass};miss={expectPass && !accepted};replay={stable};"
+                + $"scene={scene.ContentSha256};{AssessmentEvidence(first)}"));
+        }
+
         var passed = cases.Count(item => item.Passed);
         var lines = new List<string>
         {
@@ -300,6 +331,17 @@ internal static class SurfaceMatchAcceptanceGoldenVerification
             $"Surface match acceptance golden verification: {(passed == cases.Count ? "PASS" : "FAIL")} ({passed}/{cases.Count})");
         return passed == cases.Count ? 0 : 1;
     }
+
+    private static PreparedSceneArtifact ReviewScene(string name, SurfaceModelPoint3[] points) =>
+        PreparedScenePreparation.Prepare(new PreparedScenePreparationRequest(
+            $"prepared-scene.review.{name}",
+            name,
+            PreparedSceneArtifact.CurrentCoordinateConvention,
+            SurfaceMatchingFoundationVerification.CreateQuality(
+                $"scene.review.{name}", $"fixture://review/{name}", "scene-frame", points),
+            points,
+            new PreparedScenePreparationParameters(
+                PreparedScenePreparationParameters.DeterministicEvenPointSampling, points.Length)));
 
     private static RigidSurfacePoseSearchParameters BoundedParameters() =>
         new(

@@ -613,14 +613,16 @@ internal static class RunnerApplication
         try
         {
             var fullRecipePath = Path.GetFullPath(recipePath);
-            var document = ToolRecipeDocumentStore.Load(fullRecipePath);
+            var document = ToolRecipeDocumentStore.Load(fullRecipePath, out var loadedRecipeSha256);
             var recipeDirectory = GetRecipeDirectory(fullRecipePath);
             var sourcePath = string.IsNullOrWhiteSpace(requestedSourcePath)
                 ? Path.IsPathFullyQualified(document.Source.Path)
                     ? Path.GetFullPath(document.Source.Path)
                     : Path.GetFullPath(Path.Combine(recipeDirectory, document.Source.Path))
                 : Path.GetFullPath(requestedSourcePath);
-            var execution = ToolRecipeOrderedGraphExecution.Execute(document, sourcePath);
+            var execution = runArtifacts.SectionEvidencePath is null
+                ? ToolRecipeOrderedGraphExecution.Execute(document, sourcePath)
+                : ToolRecipeOrderedGraphExecution.ExecuteWithSectionEvidence(document, sourcePath);
 
             var fullReportPath = PrepareReportPath(reportPath);
             File.WriteAllLines(
@@ -640,7 +642,10 @@ internal static class RunnerApplication
                         + $"|inputs={string.Join(";", document.Steps[step.Order - 1].InputEntityIds)}|output={step.OutputEntityId}"
                         + $"|outputSha256={step.OutputContentSha256}|status={step.Result.Status}|elapsedMs={step.Result.Elapsed.TotalMilliseconds:R}"
                         + $"|levelFrameSha256={step.LevelFrameContentSha256}|levelFrameQualitySha256={step.LevelFrameQualityContentSha256}|frameChainSha256={step.FrameChainContentSha256}|metrics={step.Result.Metrics.Count}|overlays={step.Result.Overlays.Count}|message={CleanReportValue(step.Result.Message)}"
-                        + (OpenVisionLab.ThreeD.Reporting.RunRecords.ToolResultFailureCause.Describe(step.Result) is { Length: > 0 } cause ? $"|cause={CleanReportValue(cause)}" : string.Empty))
+                        + (OpenVisionLab.ThreeD.Reporting.RunRecords.ToolResultFailureCause.Describe(step.Result) is { Length: > 0 } cause ? $"|cause={CleanReportValue(cause)}" : string.Empty)),
+                    .. DescribeRegridInputs(execution),
+                    .. execution.Steps.SelectMany(MeasurementMethodReport.Describe),
+                    .. execution.Steps.SelectMany(DescribeReferenceCoverage)
                 ]);
             reportWritten = true;
 
@@ -653,7 +658,8 @@ internal static class RunnerApplication
                     sourcePath,
                     execution,
                     fullReportPath,
-                    null);
+                    null,
+                    loadedRecipeSha256);
             }
 
             if (expectedStatus is not null
@@ -755,6 +761,46 @@ internal static class RunnerApplication
 
     static string CleanReportValue(string value) =>
         value.Replace('|', '/').Replace('\r', ' ').Replace('\n', ' ');
+
+    private static IEnumerable<string> DescribeRegridInputs(ToolRecipeOrderedGraphExecutionResult execution)
+    {
+        foreach (var step in execution.Steps)
+        {
+            if (step.RuntimeOutput is not C3DTransformedHeightField grid) continue;
+            var source = execution.Steps.FirstOrDefault(s => s.Order < step.Order && s.OutputEntityId == execution.ReboundDocument.Steps[step.Order - 1].InputEntityIds[0]
+                && s.OutputContentSha256 == grid.SourceContentSha256)?.RuntimeOutput as C3DTransformedPointCloud;
+            var profile = grid.ReferenceGridProfile;
+            yield return FormattableString.Invariant($"Regrid|order={step.Order}|profile={profile.ContentSha256}|origin={profile.Origin.X:R},{profile.Origin.Y:R},{profile.Origin.Z:R}|pitch={profile.PitchU:R},{profile.PitchV:R}|unit={CleanReportValue(profile.ReferenceUnit)}")
+                + $"|assignment={C3DReferenceGridProfile.CellAssignment}|collisionPolicy={C3DReferenceGridProfile.CollisionPolicy}|holes={C3DReferenceGridProfile.HolePolicy}"
+                + $"|sourcePoints={source?.Points.Count.ToString(CultureInfo.InvariantCulture) ?? "unknown"}|populated={grid.PopulatedCellCount}|missing={grid.MissingCellCount}|collisions={grid.CollisionCount}";
+        }
+    }
+
+    private static IEnumerable<string> DescribeReferenceCoverage(ToolRecipeOrderedGraphStepResult step)
+    {
+        if (step.RuntimeOutput is not ToolRecipeHeightMeasurementOutput { ReferenceCoverage: { } coverage }) yield break;
+
+        var sampleProvenance = coverage.InputKind switch
+        {
+            ThicknessReferenceCoverageInputKind.C3D => "external-interpolation-unknown",
+            ThicknessReferenceCoverageInputKind.HeightField => "prepared-grid",
+            ThicknessReferenceCoverageInputKind.TransformedHeightField => "nearest-source-no-hole-fill",
+            _ => "unknown"
+        };
+        var missingProvenance = coverage.InputKind == ThicknessReferenceCoverageInputKind.C3D
+            ? "raw-input-missing"
+            : "processed-input-missing-may-include-exclusions";
+        foreach (var zone in coverage.Zones)
+        {
+            yield return $"ReferenceCoverage|order={step.Order}|stepId={CleanReportValue(step.StepId)}"
+                + $"|inputEntityId={CleanReportValue(coverage.InputEntityId)}|inputSha256={coverage.InputContentSha256}|inputKind={coverage.InputKind}"
+                + $"|sampleProvenance={sampleProvenance}|missingProvenance={missingProvenance}|referenceRoi={FormatRectangle(coverage.ReferenceRectangle)}"
+                + $"|zone={FormatRectangle(zone.Rectangle)}|total={zone.TotalCellCount}|finite={zone.FiniteCellCount}|missing={zone.MissingCellCount}";
+        }
+
+        static string FormatRectangle(ToolRecipeGridRectangle rectangle) =>
+            $"{rectangle.Row},{rectangle.Column},{rectangle.RowCount},{rectangle.ColumnCount}";
+    }
 
     static string FormatSourceQualityGridDiagnostics(
         SourceQualityReport report) =>
@@ -1420,6 +1466,7 @@ internal static class RunnerApplication
         $"NominalActualNominalSource|id={input.NominalSource.Id}|path={input.NominalSource.Path}|bytes={input.NominalSource.ByteLength}|sha256={input.NominalSource.Sha256}",
         $"NominalActualQuerySource|id={input.QuerySource.Id}|path={input.QuerySource.Path}|bytes={input.QuerySource.ByteLength}|sha256={input.QuerySource.Sha256}",
         $"NominalActualInput|sourceFingerprint={input.SourceFingerprint}|executionFingerprint={input.ExecutionFingerprint}",
+        "NominalActualCorrespondence|method=ClosestPoint|sign=LocalWinding|boundaryExclusion=False|maximumDistance=None|validCorrespondenceRatio=NotEvaluated|missingSurface=NotEvaluated|excessSurface=NotEvaluated",
         $"NominalActualResult|status={result.Status}|points={result.ComparedPointCount}|below={result.BelowLowerToleranceCount}|within={result.WithinToleranceCount}|above={result.AboveUpperToleranceCount}|out={result.OutOfToleranceCount}|directSign={result.DirectSignResolvedCount}|robustRecovered={result.RobustSignRecoveredCount}|fullQuery=True|message={InspectionContractText.Clean(result.Message)}",
         FormatNominalActualStatistics("NominalActualSignedStatistics", result.Signed, input.Unit),
         FormatNominalActualStatistics("NominalActualUnsignedStatistics", result.Unsigned, input.Unit),

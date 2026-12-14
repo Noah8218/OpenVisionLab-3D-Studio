@@ -1,6 +1,7 @@
 using System.IO;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
+using OpenVisionLab.ThreeD.Tools;
 
 namespace OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
 
@@ -17,6 +18,12 @@ public sealed record ValidationSetSampleRow(
 {
     public ToolRecipeValidationExpectation? Expectation { get; init; }
     public ToolRecipeValidationUsage? Usage { get; init; }
+    public string? ExpectedSourceSha256 { get; internal set; }
+    public ToolRecipeValidationSampleLineage? Lineage { get; init; }
+
+    internal ToolRecipeValidationSampleInput ToExecutionInput() => new(SourcePath, DevelopmentRole)
+    { Expectation = EffectiveExpectation, Usage = EffectiveUsage, ExpectedSourceSha256 = ExpectedSourceSha256, Lineage = Lineage };
+
     public ToolRecipeValidationExpectation EffectiveExpectation => ToolRecipeValidationSampleDefinition.ResolveExpectation(Role, Expectation);
     public ToolRecipeValidationUsage EffectiveUsage => ToolRecipeValidationSampleDefinition.ResolveUsage(Role, Usage);
     public ToolRecipeValidationSampleRole DevelopmentRole => ToolRecipeValidationSampleDefinition.ResolveDevelopmentRole(EffectiveExpectation, EffectiveUsage);
@@ -32,9 +39,7 @@ public sealed record ValidationSetSampleRow(
     public ValidationSampleRoleChange GoodRoleChange => new(this, ToolRecipeValidationSampleRole.Good);
     public ValidationSampleRoleChange BadRoleChange => new(this, ToolRecipeValidationSampleRole.Bad);
     public ValidationSampleRoleChange HeldOutRoleChange => new(this, ToolRecipeValidationSampleRole.HeldOut);
-    public string RoleText => Role == ToolRecipeValidationSampleRole.HeldOut
-        ? "Held-out"
-        : Role.ToString();
+    public string RoleText => $"{(IsUnset ? "—" : ExpectedVerdictText)} · {(IsHeldOut ? "Test" : "Tuning")}";
     public string ActualVerdictText => Status switch { "Pass" => "OK", "Fail" => "NG", _ => StatusText };
     public string ExpectedVerdictText => EffectiveExpectation switch
     {
@@ -67,8 +72,8 @@ public sealed record ValidationSetSampleRow(
             var l = ThreeDLocalization.Shared;
             if (Agreement == "FalseAccept" && (!Steps.SelectMany(step => step.Metrics).Any(metric => !string.IsNullOrWhiteSpace(metric.Status))
                 || Steps.SelectMany(step => step.Metrics).Any(metric => !string.IsNullOrWhiteSpace(metric.Status) && metric.Status != "Pass")))
-                return l.Resolve("ThreeD.Validation.MissingPassEvidence", "실행 결과는 OK이지만 OK로 판정된 출력의 기록이 충분하지 않습니다. 원인 도구를 특정할 수 없습니다.", "The run result is OK, but recorded passing judged outputs are insufficient. No cause tool is established.");
-            if (Agreement == "FalseAccept") return l.Resolve("ThreeD.Validation.MissedEvidence", "판정 출력은 OK였지만 정답은 NG입니다. 원인 도구를 특정할 수 없습니다.", "Recorded judged outputs passed, but the expected decision is NG. No cause tool is established.");
+                return l.Resolve("ThreeD.Validation.MissingPassEvidence", "실행 결과는 OK이지만 OK로 판정된 출력의 기록이 충분하지 않습니다. 원인 Tool을 특정할 수 없습니다.", "The run result is OK, but recorded passing judged outputs are insufficient. No cause tool is established.");
+            if (Agreement == "FalseAccept") return l.Resolve("ThreeD.Validation.MissedEvidence", "판정 출력은 OK였지만 정답은 NG입니다. 원인 Tool을 특정할 수 없습니다.", "Recorded judged outputs passed, but the expected decision is NG. No cause tool is established.");
             if (MismatchStep is not { } step) return l.Resolve("ThreeD.Validation.MissingEvidence", "기록된 문제 단계 없음", "No recorded issue step") + " · " + Message;
             var metric = ReviewOutputMetric;
             var lower = step.Metrics.FirstOrDefault(item => item.Name == "LowerLimit" && item.Unit == metric?.Unit);
@@ -81,9 +86,9 @@ public sealed record ValidationSetSampleRow(
     }
     public string MismatchGuidance => Agreement switch
     {
-        "FalseReject" => ThreeDLocalization.Shared.Resolve("ThreeD.Validation.RejectGuidance", "• 정답별 측정값 분포를 비교하세요.\n• 영역이 경계나 경사면을 포함하는지 확인하세요.", "• Compare measurements by expected decision.\n• Check whether the region includes an edge or slope."),
-        "FalseAccept" => ThreeDLocalization.Shared.Resolve("ThreeD.Validation.AcceptGuidance", "• 해당 영역의 최소·최대 측정값을 확인하세요.\n• 결함 위치가 영역 안에 있는지 확인하세요.", "• Check the minimum and maximum measurements in this region.\n• Check whether the defect is inside the region."),
-        _ => ThreeDLocalization.Shared.Resolve("ThreeD.Validation.ErrorGuidance", "• 입력과 영역 위치를 확인하세요.\n• 실행 오류는 OK로 처리하지 않습니다.", "• Check the input and region location.\n• Execution errors are not treated as OK.")
+        "FalseReject" => ThreeDLocalization.Shared.Resolve("ThreeD.Validation.RejectGuidance", "정답별 측정값 분포 · ROI 내 경계·경사면 확인", "Check distributions by label and edges or slopes inside the ROI."),
+        "FalseAccept" => ThreeDLocalization.Shared.Resolve("ThreeD.Validation.AcceptGuidance", "최솟값·최댓값 · ROI 내 결함 위치 확인", "Check the minimum, maximum and defect position inside the ROI."),
+        _ => ThreeDLocalization.Shared.Resolve("ThreeD.Validation.ErrorGuidance", "입력·ROI 위치 확인 · 실행 오류는 OK 판정 제외", "Check input and ROI position. Execution errors cannot count as OK.")
     };
     public string EvidenceSummary => string.Join(" · ", Steps.Where(step => step.Status is "Fail" or "Error").Select(step => $"{step.ToolName}: {step.Evidence}"));
 }

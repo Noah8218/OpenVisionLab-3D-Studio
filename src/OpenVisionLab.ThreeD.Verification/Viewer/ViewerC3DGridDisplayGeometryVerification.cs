@@ -2,7 +2,9 @@ using System.IO;
 using System.Numerics;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
+using OpenVisionLab.ThreeD.Viewer.Hosting;
 using OpenVisionLab.ThreeD.Viewer.Rendering;
+using OpenVisionLab.ThreeD.Viewer.ViewModels;
 
 namespace OpenVisionLab.ThreeD.Verification.Viewer;
 
@@ -109,6 +111,51 @@ internal static class ViewerC3DGridDisplayGeometryVerification
                 && Approximately(rotated.Y, 5.0f)
                 && Approximately(rotated.Z, 0.0f),
             $"position={rotated}");
+
+        var slice = (Minimum: -3.25, Maximum: 6.75);
+        Check("height slice is render only",
+            ViewerViewModelPropertyChangePolicy.Classify(nameof(MainWindowViewModel.C3DHeightSlice))
+                == ViewerViewModelPropertyChangeEffects.Render,
+            "No fit, inspection, ROI edit, camera or density reload");
+        Check("raw-height picks and hover include both endpoints and reject the adjacent outside values",
+            ViewerC3DGridDisplayGeometry.InHeightSlice(slice, slice.Minimum)
+            && ViewerC3DGridDisplayGeometry.InHeightSlice(slice, slice.Maximum)
+            && ViewerC3DGridDisplayGeometry.InHeightSlice(slice, 0)
+            && !ViewerC3DGridDisplayGeometry.InHeightSlice(slice, Math.BitDecrement(slice.Minimum))
+            && !ViewerC3DGridDisplayGeometry.InHeightSlice(slice, Math.BitIncrement(slice.Maximum))
+            && !ViewerC3DGridDisplayGeometry.InHeightSlice(slice, double.NaN)
+            && ViewerC3DGridDisplayGeometry.InHeightSlice(null, 100),
+            "Signed height, zero, invalid value, return to full view");
+
+        const double mean = 1.12345;
+        float[] heights = [-5, -3.25f, 6.75f, 9];
+        var grid = heights.Select((raw, index) => new HeightGridPoint(
+            ViewerC3DGridDisplayGeometry.CreatePosition(2, 2, 1, C3DHeightGrid.ViewerHeightScale,
+                mean, index / 2, index % 2, raw, ModelTransform.Identity),
+            0, 0, raw, index / 2, index % 2)).ToArray();
+        var original = grid.ToArray();
+        var proxy = C3DHeightGridRenderProxy.Create(grid, 1);
+        var cache = new C3DRenderPositionCache();
+        var pose = new ModelTransform(4.25, -9.75, 1.5, 47, -35, 120, 2.5);
+        var m = ViewerC3DGridDisplayGeometry.GetColumnMajorPose(pose);
+        var matrix = new Matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
+            m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
+        foreach (var emphasis in new[] { 1, 7, 100 })
+        {
+            var unsliced = cache.GetOrCreate(proxy, pose, emphasis);
+            var positions = cache.GetOrCreate(proxy, ModelTransform.Identity, emphasis);
+            var vertices = C3DGpuVertexBuilder.Build(grid, positions, (_, _) => (1, 1, 1));
+            var (lower, upper) = ViewerC3DGridDisplayGeometry.GetSliceBounds(slice, mean, C3DHeightGrid.ViewerHeightScale, emphasis);
+            Check($"slice bounds match GPU and immediate vertices at emphasis {emphasis}",
+                positions[0].Y < lower && positions[1].Y == lower && positions[2].Y == upper && positions[3].Y > upper
+                && positions.Select((p, i) => p.Y == vertices[6 * i + 1]
+                    && Vector3.Distance(Vector3.Transform(p, matrix), unsliced[i]) < 0.00001f).All(equal => equal),
+                $"lower={lower:R}, upper={upper:R}");
+            Check($"slice preserves crossing topology and removing it restores the posed geometry at emphasis {emphasis}",
+                proxy.HasSurface && proxy.GridEdgeIndices.Length > 0 && grid.SequenceEqual(original)
+                && unsliced.SequenceEqual(cache.GetOrCreate(proxy, pose, emphasis)),
+                $"triangles={proxy.TriangleIndices.Length / 3}, edges={proxy.GridEdgeIndices.Length / 2}");
+        }
 
         summary = $"Viewer C3D display geometry verification: {(passed == total ? "Pass" : "Fail")} ({passed}/{total} checks)";
         lines.Add(summary);

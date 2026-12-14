@@ -202,7 +202,9 @@ public static class C3DHeightDistributionVerification
             var previewBefore = viewModel.PreviewToolResult;
             var resultsBefore = viewModel.ResultEntities;
             viewModel.UseC3DSmokeScene();
-            viewModel.SetC3DHeightDistribution(distribution, dense.ContentSha256);
+            viewModel.SetC3DHeightDistribution(distribution, dense.ContentSha256, dense.ReadHeightMapValues(), 3, 2);
+            var range = viewModel.C3DHeightRangeCommand;
+            var autoColour = viewModel.GetC3DHeightDisplayColor(20);
             Check(
                 "C3D Height palette shows full-source raw-height state",
                 viewModel.C3DHeightDistributionVisible
@@ -243,6 +245,7 @@ public static class C3DHeightDistributionVerification
             Check("legend body drag retains width", Near(viewModel.C3DHeightColorMinimumRaw, 25) && Near(viewModel.C3DHeightColorMaximumRaw, 45), viewModel.C3DHeightColorRangeSummary);
             viewModel.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Cancel));
             Check("legend Escape restores complete range and auto mode", Near(viewModel.C3DHeightColorMinimumRaw, 10) && Near(viewModel.C3DHeightColorMaximumRaw, 50) && viewModel.C3DHeightColorRangeAuto, viewModel.C3DHeightColorRangeSummary);
+            Check("a cancelled drag leaves no manual range to restore", !range.CanExecute("Restore"), viewModel.C3DHeightColorRangeSummary);
             viewModel.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Begin));
             viewModel.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.InputUpper, Text: "NaN"));
             Check("legend invalid numeric input retains range", !string.IsNullOrEmpty(viewModel.C3DHeightLegendError) && Near(viewModel.C3DHeightColorMaximumRaw, 50), viewModel.C3DHeightLegendError);
@@ -273,6 +276,10 @@ public static class C3DHeightDistributionVerification
                 Near(viewModel.C3DHeightColorMinimumRaw, 22.0)
                 && Near(viewModel.C3DHeightColorMaximumRaw, 38.0),
                 viewModel.C3DHeightColorRangeSummary);
+            var manualColour = viewModel.GetC3DHeightDisplayColor(20);
+            Check("manual colour saturates below and above without hiding geometry",
+                manualColour != autoColour && viewModel.C3DHeightRangeStatus.EndsWith("↓ ↑", StringComparison.Ordinal)
+                && !viewModel.IsHeightSliceActive && range.CanExecute("Auto") && !range.CanExecute("Restore"), viewModel.C3DHeightRangeStatus);
             viewModel.ResetC3DHeightColorRangeCommand.Execute(null);
             Check(
                 "Auto restores the exact full-source display range",
@@ -280,6 +287,48 @@ public static class C3DHeightDistributionVerification
                 && Near(viewModel.C3DHeightColorMinimumRaw, 10.0)
                 && Near(viewModel.C3DHeightColorMaximumRaw, 50.0),
                 viewModel.C3DHeightColorRangeSummary);
+
+            Check("Auto restores full-source RGB and enables the last committed range",
+                viewModel.GetC3DHeightDisplayColor(20) == autoColour && viewModel.C3DHeightRangeStatus.Length == 0
+                && range.CanExecute("Restore"), viewModel.C3DHeightColorRangeSummary);
+            range.Execute("Restore");
+            Check("restoring manual colour restores both endpoints and RGB",
+                viewModel.C3DHeightColorMinimumRaw == 22 && viewModel.C3DHeightColorMaximumRaw == 38
+                && viewModel.GetC3DHeightDisplayColor(20) == manualColour, viewModel.C3DHeightColorRangeSummary);
+            range.Execute("Auto");
+            viewModel.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Slice));
+            viewModel.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Upper, 40));
+            range.Execute("Restore");
+            Check("a slice hides only above the upper limit and blocks colour switching",
+                viewModel.IsHeightSliceActive && viewModel.HeightSliceMaximum == 40 && viewModel.C3DHeightColorMaximumRaw == 50
+                && !range.CanExecute("Restore") && !range.CanExecute("Auto") && viewModel.C3DHeightRangeStatus.Contains('↑')
+                && !viewModel.C3DHeightRangeStatus.Contains('↓'), viewModel.C3DHeightRangeStatus);
+            viewModel.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Reset));
+            viewModel.SetHeightDisplayContext("teach", "output", "Output");
+            Check("the same bytes in another map have no prior input range", !range.CanExecute("Restore"), viewModel.HeightDisplayMapId);
+            viewModel.SetHeightDisplayContext("teach", "source", "Input");
+            viewModel.SetC3DHeightDistribution(skewGrid.HeightDistribution, skewGrid.ContentSha256, skewGrid.ReadHeightMapValues(), 2, 2);
+            Check("another input starts without the previous file's manual history", !range.CanExecute("Restore") && viewModel.C3DHeightColorRangeAuto, viewModel.C3DHeightColorRangeSummary);
+            viewModel.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Begin));
+            viewModel.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Lower, 17));
+            viewModel.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Commit));
+            range.Execute("Auto");
+            viewModel.SetC3DHeightDistribution(distribution, dense.ContentSha256, dense.ReadHeightMapValues(), 3, 2);
+            range.Execute("Restore");
+            Check("returning to the first input restores its own saved range",
+                viewModel.C3DHeightColorMinimumRaw == 22 && viewModel.C3DHeightColorMaximumRaw == 38, viewModel.C3DHeightColorRangeSummary);
+            viewModel.TryApplyHeightDisplayOptions(viewModel.HeightDisplayOptions with { KeepTeachingRange = true });
+            viewModel.SetC3DHeightDistribution(skewGrid.HeightDistribution, skewGrid.ContentSha256, skewGrid.ReadHeightMapValues(), 2, 2);
+            Check("the active lock applies across files", viewModel.C3DHeightColorMinimumRaw == 22 && viewModel.C3DHeightColorMaximumRaw == 38,
+                viewModel.C3DHeightColorRangeSummary);
+            viewModel.TryApplyHeightDisplayOptions(viewModel.HeightDisplayOptions with { KeepTeachingRange = false });
+            range.Execute("Restore");
+            Check("unlocking keeps the second input's committed range available",
+                viewModel.C3DHeightColorMinimumRaw == 17 && viewModel.C3DHeightColorMaximumRaw == 50
+                && viewModel.C3DHeightRangeStatus.Contains('↓') && !viewModel.C3DHeightRangeStatus.Contains('↑'), viewModel.C3DHeightColorRangeSummary);
+            viewModel.SetC3DHeightDistribution(distribution, dense.ContentSha256, dense.ReadHeightMapValues(), 3, 2);
+            viewModel.RestoreHeightDisplayModes(new Dictionary<string, string>());
+            Check("profile reset discards manual history", !range.CanExecute("Restore") && viewModel.C3DHeightColorRangeAuto, viewModel.C3DHeightColorRangeSummary);
 
             var linkedRangeRevision = viewModel.C3DHeightColorRangeRevision;
             var linkedRangeApplied = viewModel.TryApplyLinkedC3DHeightColorRange(

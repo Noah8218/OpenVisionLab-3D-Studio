@@ -223,8 +223,8 @@ internal sealed class ToolWorkbenchTeachingSelectionCaptureOwner : INotifyProper
         if (!TryReadGridRectangleText(out _))
         {
             return useKorean
-                ? "시작 열·행과 열·행 수에 정수를 입력하세요."
-                : "Enter whole numbers for the start column, start row, columns, and rows.";
+                ? "시작 열·행과 열·행 수는 정수만 허용"
+                : "Start column, start row and counts must be integers.";
         }
         ToolWorkbenchTeachingSelectionPolicy.ValidateGridRectangle(
             session.GridRectangleDraft,

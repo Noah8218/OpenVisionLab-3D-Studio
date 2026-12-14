@@ -98,14 +98,16 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="LineHeight" Value="17.4" />
             <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
-            <Setter Property="Margin" Value="0,0,0,4" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Foreground" Value="{DynamicResource ThreeD.SecondaryTextBrush}" />
         </Style>
         <Style x:Key="AppliedRoiTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Malgun Gothic" />
             <Setter Property="FontSize" Value="13" />
-            <Setter Property="MinHeight" Value="30" />
-            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="MinHeight" Value="21" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="0" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
@@ -141,6 +143,33 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <DataTemplate x:Key="AppliedRectangleTemplate">
+            <WrapPanel AutomationProperties.AutomationId="AppliedRoiGeometry" UseLayoutRounding="False">
+                <WrapPanel.Style>
+                    <Style TargetType="WrapPanel">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasRectangle}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                            <DataTrigger Binding="{Binding DataContext.IsTeachingSelectionCaptureActive, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </WrapPanel.Style>
+                <StackPanel Orientation="Horizontal" Margin="0,0,14,0">
+                    <TextBlock Style="{StaticResource AppliedRoiLabelStyle}" Text="X"/>
+                    <TextBox Style="{StaticResource AppliedRoiTextBoxStyle}" IsReadOnly="True" IsTabStop="False" Text="{Binding Rectangle.Column, Mode=OneWay}" AutomationProperties.AutomationId="AppliedRoiColumn" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.AppliedColumn, Korean='열 (셀)', English='Column (cells)'}" />
+                    <TextBlock Style="{StaticResource AppliedRoiLabelStyle}" Text="Y" Margin="9,0,4,0"/>
+                    <TextBox Style="{StaticResource AppliedRoiTextBoxStyle}" IsReadOnly="True" IsTabStop="False" Text="{Binding Rectangle.Row, Mode=OneWay}" AutomationProperties.AutomationId="AppliedRoiRow" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.AppliedRow, Korean='행 (셀)', English='Row (cells)'}" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <TextBox Style="{StaticResource AppliedRoiTextBoxStyle}" IsReadOnly="True" IsTabStop="False" Text="{Binding Rectangle.ColumnCount, Mode=OneWay}" AutomationProperties.AutomationId="AppliedRoiColumnCount" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.AppliedColumnCount, Korean='너비 (셀)', English='Width (cells)'}" />
+                    <TextBlock Style="{StaticResource AppliedRoiLabelStyle}" Text="×" Margin="3,0"/>
+                    <TextBox Style="{StaticResource AppliedRoiTextBoxStyle}" IsReadOnly="True" IsTabStop="False" Text="{Binding Rectangle.RowCount, Mode=OneWay}" AutomationProperties.AutomationId="AppliedRoiRowCount" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.AppliedRowCount, Korean='높이 (셀)', English='Height (cells)'}" />
+                    <TextBlock Style="{StaticResource AppliedRoiLabelStyle}" Margin="4,0,0,0" Text="{views:ThreeDText Key=ThreeD.Roi.Cells, Korean='셀', English='cells'}"/>
+                </StackPanel>
+            </WrapPanel>
+        </DataTemplate>
         <Style x:Key="WorkspaceSectionStyle" TargetType="{x:Type Expander}">
             <Setter Property="Margin" Value="0,0,0,7" />
             <Setter Property="IsExpanded" Value="False" />
@@ -435,7 +464,7 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
-            <TextBlock VerticalAlignment="Center" FontSize="12" FontWeight="Normal" Text="{views:ThreeDText Key=ThreeD.Workspace.ToolSettings, Korean='도구 설정', English='Tool settings'}" />
+            <TextBlock VerticalAlignment="Center" FontSize="12" FontWeight="Normal" Text="{views:ThreeDText Key=ThreeD.Workspace.ToolSettings, Korean='Tool 설정', English='Tool settings'}" />
         </Border>
         <Border x:Name="SelectedToolHeader"
                         Grid.Row="1" Margin="0"
@@ -463,7 +492,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="SelectedToolHeaderTitle" Visibility="Collapsed" Text="{Binding SelectedPipelineStep.ToolName}" />
-                            <TextBox x:Name="SelectedToolNameEditor" FontSize="14" FontWeight="SemiBold" Padding="3,2" MinHeight="26" Margin="-4,0,0,0" Background="Transparent" BorderThickness="1" IsReadOnly="{Binding IsRecipeMutationBlocked}" Text="{Binding SelectedPipelineStep.ToolName, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" AutomationProperties.AutomationId="SelectedToolNameEditor" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Settings.ToolName, Korean='도구 이름', English='Tool name'}">
+                            <TextBox x:Name="SelectedToolNameEditor" FontSize="14" FontWeight="SemiBold" Padding="3,2" MinHeight="26" Margin="-4,0,0,0" Background="Transparent" BorderThickness="1" IsReadOnly="{Binding IsRecipeMutationBlocked}" Text="{Binding SelectedPipelineStep.ToolName, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" AutomationProperties.AutomationId="SelectedToolNameEditor" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Settings.ToolName, Korean='Tool 이름', English='Tool name'}">
                                 <TextBox.Style><Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
                                     <Setter Property="BorderBrush" Value="Transparent" />
                                     <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource ThreeD.FocusBrush}" /></Trigger></Style.Triggers>
@@ -494,8 +523,26 @@
                             <ItemsControl.ItemTemplate><DataTemplate>
                                 <StackPanel Margin="0,0,0,6">
 
-                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock VerticalAlignment="Center" MaxWidth="76" Margin="0,0,8,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="{Binding RequiredContractDisplay}" TextWrapping="Wrap"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Style.Triggers><DataTrigger Binding="{Binding RequiredContract}" Value="Correspondence selection"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock><TextBlock VerticalAlignment="Center" MaxWidth="76" Margin="0,0,8,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" behaviors:WordBoundaryWrapBehavior.Text="{Binding RequiredContractDisplay}" TextWrapping="Wrap"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding RequiredContract}" Value="Correspondence selection"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock><ComboBox Grid.Column="1" Margin="0" MinHeight="28" Padding="7,3" ItemsSource="{Binding Choices}" TextSearch.TextPath="DisplayName" SelectedValuePath="EntityId" SelectedValue="{Binding EntityId, Mode=OneWay}" ToolTip="{Binding EntityId}"
-                                              IsEnabled="{Binding DataContext.CanEditFlowConnection, ElementName=SelectedToolRoot}" behaviors:ComboBoxSelectionCommandBehavior.Command="{Binding DataContext.ChooseWorkspaceInputCommand, ElementName=SelectedToolRoot}" AutomationProperties.AutomationId="SelectedToolInputRoute" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Input.SelectTypedInputAccessible, Korean='도구 입력 선택', English='Select tool input'}">
+                                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center" MaxWidth="76" Margin="0,0,8,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="{Binding RequiredContractDisplay}" TextWrapping="Wrap">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                                    <Style.Triggers>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding RequiredContract}" Value="HeightField" />
+                                                                <Condition Binding="{Binding Items.Count, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="1" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </MultiDataTrigger>
+                                                        <DataTrigger Binding="{Binding RequiredContract}" Value="Correspondence selection"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock VerticalAlignment="Center" MaxWidth="76" Margin="0,0,8,0" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" behaviors:WordBoundaryWrapBehavior.Text="{Binding RequiredContractDisplay}" TextWrapping="Wrap"><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding RequiredContract}" Value="Correspondence selection"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                        <ComboBox Grid.Column="1" Margin="0" MinHeight="28" Padding="7,3" ItemsSource="{Binding Choices}" TextSearch.TextPath="DisplayName" SelectedValuePath="EntityId" SelectedValue="{Binding EntityId, Mode=OneWay}" ToolTip="{Binding SelectedItem.DisplayName, RelativeSource={RelativeSource Self}}" AutomationProperties.HelpText="{Binding RequiredContractDisplay}"
+                                              IsEnabled="{Binding DataContext.CanEditFlowConnection, ElementName=SelectedToolRoot}" behaviors:ComboBoxSelectionCommandBehavior.Command="{Binding DataContext.ChooseWorkspaceInputCommand, ElementName=SelectedToolRoot}" AutomationProperties.AutomationId="SelectedToolInputRoute" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Input.SelectTypedInputAccessible, Korean='Tool 입력 선택', English='Select tool input'}">
                                         <ComboBox.ItemContainerStyle><Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}"><Setter Property="TextOptions.TextFormattingMode" Value="Ideal" /><Setter Property="IsEnabled" Value="{Binding IsAvailable}" /></Style></ComboBox.ItemContainerStyle>
                                         <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" /></DataTemplate></ComboBox.ItemTemplate>
                                     </ComboBox><Button Grid.Column="2" HorizontalAlignment="Left" Margin="6,4,0,0" Padding="5,2" Content="{views:ThreeDText Key=ThreeD.Command.View, Korean='보기', English='View'}" Command="{Binding DataContext.SelectWorkspaceInputCommand, ElementName=SelectedToolRoot}" CommandParameter="{Binding}" IsEnabled="{Binding Preview.HasImage}" /></Grid>
@@ -507,7 +554,7 @@
                     </StackPanel>
                 </Expander>            </StackPanel>
             <StackPanel Grid.Row="1">
-<WrapPanel Margin="12,0,12,3" AutomationProperties.AutomationId="SelectedToolEditorPages" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.ToolSettingPages, Korean='도구 설정 항목', English='Tool setting pages'}">
+<WrapPanel Margin="12,0,12,3" AutomationProperties.AutomationId="SelectedToolEditorPages" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.ToolSettingPages, Korean='Tool 설정 항목', English='Tool setting pages'}">
 <WrapPanel.Style><Style TargetType="WrapPanel"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers>
 <DataTrigger Binding="{Binding IsSelectedStepRegionSurfaceVisible}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
 <DataTrigger Binding="{Binding SelectedToolWorkspace.HasSelectedStep}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
@@ -639,7 +686,7 @@
                         <TextBlock Margin="0,5,0,0"
                                    FontSize="12"
                                    Foreground="{DynamicResource ThreeD.MutedTextBrush}"
-                                   Text="{views:ThreeDText Key=ThreeD.Workspace.FixFailureNextAction, Korean='ROI 또는 설정값을 검토하고 다시 실행한 뒤 샘플 세트를 다시 실행하세요.', English='Review the ROI or parameters, run Preview explicitly, then rerun the sample set.'}"
+                                   Text="{views:ThreeDText Key=ThreeD.Workspace.FixFailureNextAction, Korean='ROI·설정 확인 후 재실행 및 샘플 재검증', English='Check ROI and settings, rerun the tool, then validate the samples again.'}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
@@ -762,7 +809,7 @@
                                            Padding="5,2"
                                            HorizontalAlignment="Stretch"
                                            Command="{Binding PreviousSurfaceMatchCollectionItemCommand}"
-                                           ToolTip="{views:ThreeDText Key=ThreeD.Command.PreviousRetainedMatchTip, Korean='뷰어에서 이전 보존 Surface Match 결과를 선택합니다.', English='Select the previous retained Surface Match result in the Viewer.'}"
+                                           ToolTip="{views:ThreeDText Key=ThreeD.Command.PreviousRetainedMatchTip, Korean='이전 Surface Match 결과', English='Previous retained Surface Match'}"
                                            AutomationProperties.AutomationId="PreviousSurfaceMatchCollectionItem"
                                            AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.PreviousRetainedMatchAccessible, Korean='이전 보존 Surface Match 결과', English='Previous retained Surface Match result'}">
                                     <ui:SymbolIcon Symbol="ArrowLeft24" />
@@ -774,7 +821,7 @@
                                            Padding="5,2"
                                            HorizontalAlignment="Stretch"
                                            Command="{Binding NextSurfaceMatchCollectionItemCommand}"
-                                           ToolTip="{views:ThreeDText Key=ThreeD.Command.NextRetainedMatchTip, Korean='뷰어에서 다음 보존 Surface Match 결과를 선택합니다.', English='Select the next retained Surface Match result in the Viewer.'}"
+                                           ToolTip="{views:ThreeDText Key=ThreeD.Command.NextRetainedMatchTip, Korean='다음 Surface Match 결과', English='Next retained Surface Match'}"
                                            AutomationProperties.AutomationId="NextSurfaceMatchCollectionItem"
                                            AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.NextRetainedMatchAccessible, Korean='다음 보존 Surface Match 결과', English='Next retained Surface Match result'}">
                                     <ui:SymbolIcon Symbol="ArrowRight24" />
@@ -831,14 +878,14 @@
                                     Content="{views:ThreeDText Key=ThreeD.Command.ShowPublishedMatch, Korean='적용 결과', English='Applied'}"
                                     Command="{Binding ShowPublishedSurfaceMatchExperimentCommand}"
                                     AutomationProperties.AutomationId="SurfaceMatchExperimentShowPublishedButton"
-                                    ToolTip="{views:ThreeDText Key=ThreeD.Command.ShowPublishedMatchTip, Korean='변경되지 않은 적용 결과를 뷰어에 표시', English='Show the unchanged applied surface-match result in the Viewer'}"
+                                    ToolTip="{views:ThreeDText Key=ThreeD.Command.ShowPublishedMatchTip, Korean='변경되지 않은 적용 결과를 Viewer에 표시', English='Show the unchanged applied surface-match result in the Viewer'}"
                                     AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.ShowPublishedMatchAccessible, Korean='적용된 Surface Match 결과 보기', English='Show applied surface-match result'}" />
                             <Button Margin="0,0,5,0"
                                     Padding="7,3"
                                     Content="{views:ThreeDText Key=ThreeD.Command.ShowCandidateMatch, Korean='후보', English='Candidate'}"
                                     Command="{Binding ShowCandidateSurfaceMatchExperimentCommand}"
                                     AutomationProperties.AutomationId="SurfaceMatchExperimentShowCandidateButton"
-                                    ToolTip="{views:ThreeDText Key=ThreeD.Command.ShowCandidateMatchTip, Korean='임시 후보 미리보기를 뷰어에 표시', English='Show the temporary candidate Preview in the Viewer'}"
+                                    ToolTip="{views:ThreeDText Key=ThreeD.Command.ShowCandidateMatchTip, Korean='임시 후보 미리보기를 Viewer에 표시', English='Show the temporary candidate Preview in the Viewer'}"
                                     AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.ShowCandidateMatchAccessible, Korean='Surface Match 후보 미리보기', English='Show candidate surface-match Preview'}" />
                             <ui:Button Width="30"
                                        Height="26"
@@ -927,7 +974,7 @@
                     <StackPanel>
                         <TextBlock FontSize="12"
                                    FontWeight="Normal"
-                                   Text="{views:ThreeDText Key=ThreeD.Workspace.HeightThresholdEvidence, Korean='높이 임계값 배경 제거 정보', English='Height-threshold background-removal evidence'}" />
+                                   Text="{views:ThreeDText Key=ThreeD.Workspace.HeightThresholdEvidence, Korean='높이 Threshold 배경 제거 정보', English='Height-threshold background-removal evidence'}" />
                         <TextBlock Margin="0,3,0,0"
                                    FontSize="12"
                                    Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
@@ -1030,7 +1077,7 @@
                                 <TextBlock Margin="0,3,0,0"
                                            FontSize="12"
                                            Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
-                                           Text="{views:ThreeDText Key=ThreeD.Workspace.RoiMissingNext, Korean='다음 작업: ROI 그리기를 선택하세요.', English='Next: select Draw ROI.'}"
+                                           Text="{views:ThreeDText Key=ThreeD.Workspace.RoiMissingNext, Korean='ROI 미설정', English='ROI not set'}"
                                            TextWrapping="Wrap">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
@@ -1047,7 +1094,7 @@
                                 <TextBlock Margin="0,3,0,0"
                                            FontSize="12"
                                            Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
-                                           Text="{views:ThreeDText Key=ThreeD.Workspace.RoiDrawingNext, Korean='첫 모서리와 반대편 모서리를 선택하세요.', English='Select the first and opposite corners.'}"
+                                           Text="{views:ThreeDText Key=ThreeD.Workspace.RoiDrawingNext, Korean='대각선 두 모서리 선택', English='Select opposite corners'}"
                                            TextWrapping="Wrap">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
@@ -1136,7 +1183,7 @@
                                                Content="{Binding Localization.RepeatAsGrid}"
                                                Command="{Binding BeginThicknessRepeatGridCommand}"
                                                Visibility="{Binding ThicknessRepeatGrid.IsInactive, Converter={StaticResource BoolToVisibilityConverter}}"
-                                               AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.ThicknessRepeat.BeginAccessible, Korean='두께를 검토 격자로 반복', English='Repeat Thickness as a reviewed grid'}" />
+                                               AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.ThicknessRepeat.BeginAccessible, Korean='두께 ROI 반복', English='Repeat Thickness as a reviewed grid'}" />
                                 </Grid>
 
                                 <StackPanel Margin="0,8,0,0"
@@ -1269,7 +1316,7 @@
                         </Border>
 
                         <StackPanel Visibility="{Binding IsSelectedStepDualRoiTeaching, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <Border>
+                            <Border Padding="8,4">
                                 <Border.Style>
                                     <Style TargetType="Border" BasedOn="{StaticResource RegionCardStyle}">
                                          <Style.Triggers>
@@ -1292,24 +1339,38 @@
                                 </Border.Style>
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <StackPanel>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
                                         <Button Padding="0" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" Command="{Binding SelectWorkspaceRegionCommand}" CommandParameter="{Binding SelectedToolWorkspace.Regions[0]}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.SelectReference, Korean='기준 ROI 선택', English='Select Reference ROI'}">
                                             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                                 <TextBlock FontSize="13" FontWeight="Normal" Text="{Binding SelectedToolWorkspace.Regions[0].Label}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedToolWorkspace.Regions[0].Label}" />
                                                 <TextBlock x:Name="ReferenceRoiLifecycleState" Grid.Column="1" Margin="4,0,0,0" FontSize="12" DataContext="{Binding SelectedToolWorkspace.Regions[0]}" Style="{StaticResource RoiLifecycleStateTextStyle}" Text="{Binding State}" AutomationProperties.AutomationId="ReferenceRoiLifecycleState" />
                                             </Grid>
                                         </Button>
-                                        <TextBlock x:Name="ReferenceRoiSummaryText" Margin="0,3,0,0" FontSize="12" Text="{Binding SelectedToolWorkspace.Regions[0].Detail}" ToolTip="{Binding SelectedToolWorkspace.Regions[0].Detail}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
+                                        <TextBlock x:Name="ReferenceRoiSummaryText" Margin="0,3,0,0" FontSize="12" Text="{Binding SelectedToolWorkspace.Regions[0].Detail}" ToolTip="{Binding SelectedToolWorkspace.Regions[0].Detail}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding SelectedToolWorkspace.Regions[0].HasRectangle}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="5,0,0,0" VerticalAlignment="Center">
                                         <ui:Button Width="24" Height="24" MinHeight="24" Padding="2" Icon="{ui:SymbolIcon TargetArrow24}" Command="{Binding CapturePlaneFlatnessReferenceRoiCommand}" ToolTip="{Binding PlaneFlatnessReferenceActionText}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.EditReference, Korean='기준 ROI 편집', English='Edit Reference ROI'}" />
                                         <ui:Button Width="24" Height="24" MinHeight="24" Padding="2" Icon="{ui:SymbolIcon FullScreenMaximize24}" Command="{Binding FitWorkspaceRegionCommand}" CommandParameter="{Binding SelectedToolWorkspace.Regions[0]}" ToolTip="{Binding Localization.FitRoi}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.FitReference, Korean='기준 ROI 맞춤', English='Fit Reference ROI'}" />
                                         <Menu IsMainMenu="False" Background="Transparent"><MenuItem Header="⋯" Template="{StaticResource R19TopMenuItemTemplate}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.MenuReference, Korean='기준 ROI 메뉴', English='Reference ROI menu'}"><MenuItem Header="{views:ThreeDText Key=ThreeD.Roi.DeleteReference, Korean='기준 ROI 삭제', English='Delete Reference ROI'}" Command="{Binding RemovePlaneFlatnessReferenceRoiCommand}" /></MenuItem></Menu>
                                     </StackPanel>
+                                    <ContentControl x:Name="ReferenceGeometry" Grid.Row="1" Grid.ColumnSpan="2" Focusable="False"
+                                                    HorizontalContentAlignment="Stretch" Content="{Binding SelectedToolWorkspace.Regions[0]}"
+                                                    ContentTemplate="{StaticResource AppliedRectangleTemplate}"/>
                                 </Grid>
                             </Border>
 
-                            <Border>
+                            <Border Padding="8,4">
                                 <Border.Style>
                                     <Style TargetType="Border" BasedOn="{StaticResource RegionCardStyle}">
                                          <Style.Triggers>
@@ -1332,20 +1393,34 @@
                                 </Border.Style>
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <StackPanel>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
                                         <Button Padding="0" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" Command="{Binding SelectWorkspaceRegionCommand}" CommandParameter="{Binding SelectedToolWorkspace.Regions[1]}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.SelectMeasurement, Korean='측정 ROI 선택', English='Select Measurement ROI'}">
                                             <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                                 <TextBlock FontSize="13" FontWeight="Normal" Text="{Binding SelectedToolWorkspace.Regions[1].Label}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedToolWorkspace.Regions[1].Label}" />
                                                 <TextBlock x:Name="MeasurementRoiLifecycleState" Grid.Column="1" Margin="4,0,0,0" FontSize="12" DataContext="{Binding SelectedToolWorkspace.Regions[1]}" Style="{StaticResource RoiLifecycleStateTextStyle}" Text="{Binding State}" AutomationProperties.AutomationId="MeasurementRoiLifecycleState" />
                                             </Grid>
                                         </Button>
-                                        <TextBlock x:Name="MeasurementRoiSummaryText" Margin="0,3,0,0" FontSize="12" Text="{Binding SelectedToolWorkspace.Regions[1].Detail}" ToolTip="{Binding SelectedToolWorkspace.Regions[1].Detail}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
+                                        <TextBlock x:Name="MeasurementRoiSummaryText" Margin="0,3,0,0" FontSize="12" Text="{Binding SelectedToolWorkspace.Regions[1].Detail}" ToolTip="{Binding SelectedToolWorkspace.Regions[1].Detail}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding SelectedToolWorkspace.Regions[1].HasRectangle}" Value="True">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="5,0,0,0" VerticalAlignment="Center">
                                         <ui:Button Width="24" Height="24" MinHeight="24" Padding="2" Icon="{ui:SymbolIcon TargetArrow24}" Command="{Binding CapturePlaneFlatnessMeasurementRoiCommand}" ToolTip="{Binding PlaneFlatnessMeasurementActionText}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.EditMeasurement, Korean='측정 ROI 편집', English='Edit Measurement ROI'}" />
                                         <ui:Button Width="24" Height="24" MinHeight="24" Padding="2" Icon="{ui:SymbolIcon FullScreenMaximize24}" Command="{Binding FitWorkspaceRegionCommand}" CommandParameter="{Binding SelectedToolWorkspace.Regions[1]}" ToolTip="{Binding Localization.FitRoi}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.FitMeasurement, Korean='측정 ROI 맞춤', English='Fit Measurement ROI'}" />
                                         <Menu IsMainMenu="False" Background="Transparent"><MenuItem Header="⋯" Template="{StaticResource R19TopMenuItemTemplate}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.MenuMeasurement, Korean='측정 ROI 메뉴', English='Measurement ROI menu'}"><MenuItem Header="{views:ThreeDText Key=ThreeD.Roi.DeleteMeasurement, Korean='측정 ROI 삭제', English='Delete Measurement ROI'}" Command="{Binding RemovePlaneFlatnessMeasurementRoiCommand}" /></MenuItem></Menu>
                                     </StackPanel>
+                                    <ContentControl x:Name="MeasurementGeometry" Grid.Row="1" Grid.ColumnSpan="2" Focusable="False"
+                                                    HorizontalContentAlignment="Stretch" Content="{Binding SelectedToolWorkspace.Regions[1]}"
+                                                    ContentTemplate="{StaticResource AppliedRectangleTemplate}"/>
                                 </Grid>
                             </Border>
                         </StackPanel>
@@ -1374,7 +1449,7 @@
                                                 BorderThickness="0"
                                                 Command="{Binding DataContext.SelectWorkspaceRegionCommand, ElementName=SelectedToolRoot}"
                                                 CommandParameter="{Binding}"
-                                                AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Roi.SelectToolRegionAccessible, Korean='도구 영역 선택', English='Select tool region'}">
+                                                AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Roi.SelectToolRegionAccessible, Korean='Tool 영역 선택', English='Select tool region'}">
                                             <Border Padding="7"
                                                     Background="{DynamicResource ThreeD.PanelAlternateBrush}"
                                                     BorderBrush="{DynamicResource ThreeD.DividerBrush}"
@@ -1406,19 +1481,23 @@
                                            Content="{Binding SelectionCaptureActionText}"
                                            Icon="{ui:SymbolIcon TargetArrow24}"
                                            Command="{Binding BeginTeachingSelectionCaptureCommand}"
-                                           AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Roi.CaptureSelectedToolAccessible, Korean='선택 도구 ROI 그리기 또는 교체', English='Draw or replace selected tool ROI'}" />
-                                <Menu IsMainMenu="False" Background="Transparent"><MenuItem Header="⋯" Template="{StaticResource R19TopMenuItemTemplate}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Roi.DeleteSelectedToolAccessible, Korean='선택 도구 영역 삭제', English='Delete selected tool region'}"><MenuItem Header="{views:ThreeDText Key=ThreeD.Workbench.Roi.DeleteSelectedToolAccessible, Korean='선택 도구 영역 삭제', English='Delete selected tool region'}" Command="{Binding RemoveSelectedTeachingSelectionCommand}" /></MenuItem></Menu>
+                                           AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Roi.CaptureSelectedToolAccessible, Korean='선택 Tool ROI 그리기 또는 교체', English='Draw or replace selected tool ROI'}" />
+                                <Menu IsMainMenu="False" Background="Transparent"><MenuItem Header="⋯" Template="{StaticResource R19TopMenuItemTemplate}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Roi.DeleteSelectedToolAccessible, Korean='선택 Tool 영역 삭제', English='Delete selected tool region'}"><MenuItem Header="{views:ThreeDText Key=ThreeD.Workbench.Roi.DeleteSelectedToolAccessible, Korean='선택 Tool 영역 삭제', English='Delete selected tool region'}" Command="{Binding RemoveSelectedTeachingSelectionCommand}" /></MenuItem></Menu>
                             </WrapPanel>
                         </StackPanel>
 
-                        <Grid x:Name="AppliedRoiGeometry" Margin="-2,8,-12,2" UseLayoutRounding="False" AutomationProperties.AutomationId="AppliedRoiGeometry">
-                            <Grid.Style><Style TargetType="Grid"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding SelectedToolWorkspace.ActiveRegion.HasRectangle}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger><DataTrigger Binding="{Binding IsTeachingSelectionCaptureActive}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></Grid.Style>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,10,8"><TextBlock Style="{StaticResource AppliedRoiLabelStyle}" Text="{views:ThreeDText Key=ThreeD.Roi.AppliedColumn, Korean='열 (셀)', English='Column (cells)'}" /><TextBox Style="{StaticResource AppliedRoiTextBoxStyle}" IsReadOnly="True" IsTabStop="False" Text="{Binding SelectedToolWorkspace.ActiveRegion.Rectangle.Column, Mode=OneWay}" AutomationProperties.AutomationId="AppliedRoiColumn" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.AppliedColumn, Korean='열 (셀)', English='Column (cells)'}" /></StackPanel>
-                                <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,10,8"><TextBlock Style="{StaticResource AppliedRoiLabelStyle}" Text="{views:ThreeDText Key=ThreeD.Roi.AppliedRow, Korean='행 (셀)', English='Row (cells)'}" /><TextBox Style="{StaticResource AppliedRoiTextBoxStyle}" IsReadOnly="True" IsTabStop="False" Text="{Binding SelectedToolWorkspace.ActiveRegion.Rectangle.Row, Mode=OneWay}" AutomationProperties.AutomationId="AppliedRoiRow" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.AppliedRow, Korean='행 (셀)', English='Row (cells)'}" /></StackPanel>
-                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,10,8"><TextBlock Style="{StaticResource AppliedRoiLabelStyle}" Text="{views:ThreeDText Key=ThreeD.Roi.AppliedColumnCount, Korean='너비 (셀)', English='Width (cells)'}" /><TextBox Style="{StaticResource AppliedRoiTextBoxStyle}" IsReadOnly="True" IsTabStop="False" Text="{Binding SelectedToolWorkspace.ActiveRegion.Rectangle.ColumnCount, Mode=OneWay}" AutomationProperties.AutomationId="AppliedRoiColumnCount" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.AppliedColumnCount, Korean='너비 (셀)', English='Width (cells)'}" /></StackPanel>
-                                <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,10,8"><TextBlock Style="{StaticResource AppliedRoiLabelStyle}" Text="{views:ThreeDText Key=ThreeD.Roi.AppliedRowCount, Korean='높이 (셀)', English='Height (cells)'}" /><TextBox Style="{StaticResource AppliedRoiTextBoxStyle}" IsReadOnly="True" IsTabStop="False" Text="{Binding SelectedToolWorkspace.ActiveRegion.Rectangle.RowCount, Mode=OneWay}" AutomationProperties.AutomationId="AppliedRoiRowCount" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Roi.AppliedRowCount, Korean='높이 (셀)', English='Height (cells)'}" /></StackPanel>
-                        </Grid>
+                        <ContentControl x:Name="AppliedRoiGeometry" Focusable="False" HorizontalContentAlignment="Stretch"
+                                        Content="{Binding SelectedToolWorkspace.ActiveRegion}" ContentTemplate="{StaticResource AppliedRectangleTemplate}">
+                            <ContentControl.Style>
+                                <Style TargetType="ContentControl">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSelectedStepDualRoiTeaching}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ContentControl.Style>
+                        </ContentControl>
 
                         <Border x:Name="GridRectangleNumericEditor"
                                 Margin="0,1,0,6"
@@ -1807,7 +1886,7 @@
                 <Expander x:Name="ParametersExpander"
                           IsExpanded="True"
                           AutomationProperties.AutomationId="SelectedToolParametersExpander"
-                          AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Parameters.SelectedToolAccessible, Korean='선택 도구 설정값', English='Selected tool parameters'}"
+                          AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Parameters.SelectedToolAccessible, Korean='선택 Tool 설정값', English='Selected tool parameters'}"
                           Header="{views:ThreeDText Key=ThreeD.Settings.ConditionsSection, Korean='조건', English='Conditions'}"
                           ToolTip="{Binding SelectedToolWorkspace.ParameterStatus}"><Expander.Style><Style TargetType="Expander" BasedOn="{StaticResource RequiredSettingsSectionStyle}"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander"><Border Padding="0,6" BorderBrush="{DynamicResource ThreeD.SoftDividerBrush}" BorderThickness="0,0,0,1"><ContentPresenter ContentSource="Content" /></Border></ControlTemplate></Setter.Value></Setter></Style></Expander.Style>
                     <StackPanel Margin="0,5,0,0">
@@ -1815,7 +1894,7 @@
                             <Border.Style><Style TargetType="Border"><Setter Property="Margin" Value="-2,0,-2,0" /><Setter Property="Padding" Value="0" /><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Style.Triggers><DataTrigger Binding="{Binding IsLabPresentation, ElementName=SelectedToolRoot}" Value="True"><Setter Property="Margin" Value="0" /><Setter Property="Padding" Value="8" /><Setter Property="Background" Value="{DynamicResource ThreeD.PanelAlternateBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource ThreeD.DividerBrush}" /><Setter Property="BorderThickness" Value="1" /></DataTrigger></Style.Triggers></Style></Border.Style>
                             <StackPanel>
 
-                                 <CheckBox x:Name="ShowAdvancedSamples" Margin="0,0,0,5" Content="{views:ThreeDText Key=ThreeD.Workspace.AdvancedSamples, Korean='유효점 상세 설정', English='Valid sample settings'}">
+                                 <CheckBox x:Name="ShowAdvancedSamples" Margin="0,0,0,5" Content="{views:ThreeDText Key=ThreeD.Workspace.AdvancedSamples, Korean='샘플 수 상세 설정', English='Sample count settings'}">
                                      <CheckBox.Style><Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}"><Setter Property="IsChecked" Value="True" /><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding IsLabPresentation, ElementName=SelectedToolRoot}" Value="True"><Setter Property="IsChecked" Value="False" /><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></CheckBox.Style>
                                  </CheckBox>
                                  <propertyGrid:RecipeStepPropertyGridHost x:Name="StepPropertyGrid"
@@ -1855,7 +1934,9 @@
                                                     FontSize="12"
                                                     Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
                                                     Text="{Binding PreparationPresetAssistantSummary}"
-                                                    TextWrapping="Wrap" ><TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource ThreeD.DockPanelCaptionTextStyle}"><Style.Triggers><DataTrigger Binding="{Binding PreparationPresetAssistantSummary}" Value="선택한 Filter 단계에서 Analyze를 실행하면 준비 프리셋을 검토할 수 있습니다."><Setter Property="Visibility" Value="Collapsed" /></DataTrigger><DataTrigger Binding="{Binding PreparationPresetAssistantSummary}" Value="Select Analyze for the selected Filter step to review preparation presets."><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                                                    TextWrapping="Wrap"
+                                                    Style="{StaticResource ThreeD.DockPanelCaptionTextStyle}"
+                                                    Visibility="{Binding IsPreparationPresetAnalysisReady, Converter={StaticResource BoolToVisibilityConverter}}" />
                                          <Grid Margin="0,6,0,0">
                                              <Grid.ColumnDefinitions>
                                                  <ColumnDefinition Width="Auto" />
@@ -1904,7 +1985,7 @@
                                              <Button Margin="0,0,0,5"
                                                      Content="{views:ThreeDText Key=ThreeD.Command.ApplyDraft, Korean='설정창에 입력', English='Apply draft'}"
                                                      Command="{Binding ApplyPreparationPresetDraftCommand}"
-                                                     ToolTip="{views:ThreeDText Key=ThreeD.Command.ApplyPreparationPresetDraftTip, Korean='검토한 프리셋을 설정창에 입력합니다. (Ctrl+Alt+D)', English='Apply the reviewed preset to the PropertyGrid draft only. The recipe stays unchanged until normal Apply. (Ctrl+Alt+D)'}"
+                                                     ToolTip="{views:ThreeDText Key=ThreeD.Command.ApplyPreparationPresetDraftTip, Korean='설정창에 프리셋 입력 · 적용 전 레시피 유지 (Ctrl+Alt+D)', English='Load preset into settings. Apply to change the recipe. (Ctrl+Alt+D)'}"
                                                      AutomationProperties.AutomationId="ApplyPreparationPresetDraft"
                                                      AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.PreparationPreset.ApplyAccessible, Korean='추천 설정을 설정창에 입력', English='Apply preparation preset to draft'}" />
                                          </WrapPanel>
@@ -1952,17 +2033,17 @@
                         </propertyGrid:RecipeStepPropertyGridHost>
                         <TextBlock TextWrapping="Wrap" FontSize="12">
                             <TextBlock.Style><Style TargetType="TextBlock">
-                                <Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Settings.DecisionLimitsConfigured, Korean='규격 설정됨 · 적용된 조건으로 판정합니다.', English='Limits configured · decide using the applied settings.'}" />
+                                <Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Settings.DecisionLimitsConfigured, Korean='판정 규격 적용', English='Limits applied'}" />
                                 <Setter Property="Foreground" Value="{DynamicResource ThreeD.AccentBrush}" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding VisiblePropertyCount, ElementName=AcceptancePropertyGrid}" Value="0"><Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Settings.NoDecisionLimits, Korean='이 도구는 판정 규격을 사용하지 않습니다.', English='This tool does not use acceptance limits.'}" /><Setter Property="Foreground" Value="{DynamicResource ThreeD.SecondaryTextBrush}" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding VisiblePropertyCount, ElementName=AcceptancePropertyGrid}" Value="0"><Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Settings.NoDecisionLimits, Korean='판정 규격 미사용', English='No decision limits for this tool'}" /><Setter Property="Foreground" Value="{DynamicResource ThreeD.SecondaryTextBrush}" /></DataTrigger>
                                     <DataTrigger Binding="{Binding SelectedPipelineStep.AcceptanceLimitsConfigured}" Value="False"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
                                 </Style.Triggers>
                             </Style></TextBlock.Style>
                         </TextBlock>
                                  <StackPanel Margin="0,0,0,6"
                                              Visibility="{Binding IsSelectedStepAcceptanceLimitsUnconfigured, Converter={StaticResource BoolToVisibilityConverter}}">
-                                     <TextBlock Text="{views:ThreeDText Key=ThreeD.Workspace.UnconfiguredLimitsNote, Korean='규격 미설정 · 값만 측정합니다.', English='Limits not configured · measure values only.'}"
+                                     <TextBlock Text="{views:ThreeDText Key=ThreeD.Workspace.UnconfiguredLimitsNote, Korean='규격 미설정 · 측정값만 표시', English='No limits set. Measurements only.'}"
                                                 TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.WarningBrush}" />
                                      <Button Margin="0,5,0,0" HorizontalAlignment="Stretch"
                                              Content="{views:ThreeDText Key=ThreeD.Workspace.ConfigureLimits, Korean='현재 조건을 판정 규격으로 사용', English='Use current settings as acceptance limits'}"
@@ -1999,7 +2080,7 @@
                     <WrapPanel.Style><Style TargetType="WrapPanel"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsLabPresentation, ElementName=SelectedToolRoot}" Value="True" /><Condition Binding="{Binding SelectedToolWorkspace.IsParameterEditorSupported}" Value="True" /></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible" /></MultiDataTrigger></Style.Triggers></Style></WrapPanel.Style>
                     <Button Margin="0,0,5,0" Content="{Binding Localization.Discard}" Command="{Binding DiscardSelectedStepParameterDraftCommand}"
                         AutomationProperties.AutomationId="DiscardSelectedToolParameters"
-                        AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Parameters.DiscardToolDraftAccessibleName, Korean='선택 도구 설정값 변경 취소', English='Discard selected tool parameter changes'}" />
+                        AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Parameters.DiscardToolDraftAccessibleName, Korean='선택 Tool 설정값 변경 취소', English='Discard selected tool parameter changes'}" />
                     <Button Content="{Binding Localization.ApplyParameters}" Style="{StaticResource SelectedToolApplyParameterButtonStyle}"
                         behaviors:CommitPropertyGridCommandBehavior.IsEnabled="True"
                         behaviors:CommitPropertyGridCommandBehavior.PropertyGrid="{Binding ElementName=StepPropertyGrid}"
@@ -2007,7 +2088,7 @@
                         behaviors:CommitPropertyGridCommandBehavior.Command="{Binding ApplySelectedStepParameterDraftCommand}"
                         behaviors:CommitPropertyGridCommandBehavior.ErrorCommand="{Binding ReportParameterDraftCommitErrorCommand}"
                         AutomationProperties.AutomationId="ApplySelectedToolParameters"
-                        AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Parameters.ApplyToolDraftAccessibleName, Korean='검사 실행 없이 선택 도구 설정값 적용', English='Apply selected tool parameters without running inspection'}" />
+                        AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Parameters.ApplyToolDraftAccessibleName, Korean='검사 실행 없이 선택 Tool 설정값 적용', English='Apply selected tool parameters without running inspection'}" />
                 </WrapPanel>
 </Grid>
 
@@ -2045,7 +2126,7 @@
                         <TextBlock Margin="0,3,0,0"
                                    FontSize="12"
                                    Foreground="{DynamicResource ThreeD.MutedTextBrush}"
-                                   Text="{views:ThreeDText Key=ThreeD.Workspace.OutlierSourceImmutable, Korean='제외한 셀은 출력에서 결측으로 표시합니다.', English='Excluded cells are missing in the output.'}"
+                                   Text="{views:ThreeDText Key=ThreeD.Workspace.OutlierSourceImmutable, Korean='제외한 셀은 출력값 없음', English='Excluded cells are missing in the output.'}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
                 </Expander>
@@ -2234,11 +2315,11 @@
                                        Padding="6,2"
                                        Appearance="Secondary"
                                        Icon="{ui:SymbolIcon ArrowLeft24}"
-                                       Content="{views:ThreeDText Key=ThreeD.Command.BackToTools, Korean='도구', English='Tools'}"
+                                       Content="{views:ThreeDText Key=ThreeD.Command.BackToTools, Korean='Tool', English='Tools'}"
                                        Command="{Binding OpenToolLibraryCommand}"
-                                       ToolTip="{views:ThreeDText Key=ThreeD.Command.BackToToolsTip, Korean='검사 도구 목록으로 돌아가기', English='Back to Inspection Tools'}"
+                                       ToolTip="{views:ThreeDText Key=ThreeD.Command.BackToToolsTip, Korean='검사 Tool 목록으로 돌아가기', English='Back to Inspection Tools'}"
                                        AutomationProperties.AutomationId="SelectedToolSetupBackToTools"
-                                       AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.BackToToolsAccessible, Korean='검사 도구 목록으로 돌아가기', English='Back to Inspection Tools'}" />
+                                       AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.BackToToolsAccessible, Korean='검사 Tool 목록으로 돌아가기', English='Back to Inspection Tools'}" />
                         </Grid>
 
                         <TextBlock Margin="0"
@@ -2448,7 +2529,7 @@
                                 <Border Padding="8"
                                         BorderThickness="1"
                                         CornerRadius="3"
-                                        AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.SelectedToolOutputAccessible, Korean='선택 도구 출력 및 작업', English='Selected tool output and actions'}">
+                                        AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.SelectedToolOutputAccessible, Korean='선택 Tool 출력 및 작업', English='Selected tool output and actions'}">
                                     <Border.Style>
                                         <Style TargetType="Border">
                                             <Setter Property="Background" Value="{DynamicResource ThreeD.PanelAlternateBrush}" />
@@ -2468,7 +2549,7 @@
                                                 BorderThickness="0"
                                                 Command="{Binding DataContext.SelectWorkspaceOutputCommand, ElementName=SelectedToolRoot}"
                                                 CommandParameter="{Binding}"
-                                                AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.SelectToolOutputAccessible, Korean='도구 출력 선택', English='Select tool output'}">
+                                                AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workspace.SelectToolOutputAccessible, Korean='Tool 출력 선택', English='Select tool output'}">
                                             <StackPanel>
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
@@ -2580,9 +2661,9 @@
                                                        Icon="{ui:SymbolIcon Eye24}"
                                                        Command="{Binding DataContext.ShowWorkspaceOutputCommand, ElementName=SelectedToolRoot}"
                                                        CommandParameter="{Binding}"
-                                                       ToolTip="{views:ThreeDText Key=ThreeD.Command.ShowOutputInViewerTip, Korean='선택한 출력을 뷰어에 표시', English='Show selected output in Viewer'}"
+                                                       ToolTip="{views:ThreeDText Key=ThreeD.Command.ShowOutputInViewerTip, Korean='선택한 출력을 Viewer에 표시', English='Show selected output in Viewer'}"
                                                        ToolTipService.ShowOnDisabled="True"
-                                                       AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.ShowOutputInViewerAccessible, Korean='선택한 출력을 뷰어에 표시', English='Show selected output in Viewer'}" />
+                                                       AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.ShowOutputInViewerAccessible, Korean='선택한 출력을 Viewer에 표시', English='Show selected output in Viewer'}" />
                                             <ui:Button Grid.Column="1"
                                                        Margin="3,0"
                                                        Padding="5,3"
@@ -2648,7 +2729,7 @@
                                            Padding="6,3"
                                            HorizontalAlignment="Stretch"
                                            Command="{Binding PreviousCompletenessFailureCommand}"
-                                           ToolTip="{views:ThreeDText Key=ThreeD.Command.PreviousFailedCellTip, Korean='이전 실패 셀을 2D/3D에서 함께 선택합니다.', English='Select the previous failed cell in both 2D and 3D.'}"
+                                           ToolTip="{views:ThreeDText Key=ThreeD.Command.PreviousFailedCellTip, Korean='이전 NG 셀 선택 (2D/3D)', English='Previous failed cell in 2D and 3D'}"
                                            AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.PreviousFailedCompletenessCellAccessible, Korean='이전 완전성 실패 셀', English='Previous failed completeness cell'}">
                                     <ui:SymbolIcon Symbol="ArrowLeft24" />
 
@@ -2658,7 +2739,7 @@
                                            Padding="6,3"
                                            HorizontalAlignment="Stretch"
                                            Command="{Binding NextCompletenessFailureCommand}"
-                                           ToolTip="{views:ThreeDText Key=ThreeD.Command.NextFailedCellTip, Korean='다음 실패 셀을 2D/3D에서 함께 선택합니다.', English='Select the next failed cell in both 2D and 3D.'}"
+                                           ToolTip="{views:ThreeDText Key=ThreeD.Command.NextFailedCellTip, Korean='다음 NG 셀 선택 (2D/3D)', English='Next failed cell in 2D and 3D'}"
                                            AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.NextFailedCompletenessCellAccessible, Korean='다음 완전성 실패 셀', English='Next failed completeness cell'}">
                                     <ui:SymbolIcon Symbol="ArrowRight24" />
 
@@ -2744,12 +2825,12 @@
                         </StackPanel>
                     </Border>
                     </StackPanel>
-                </Expander></Grid><Grid><Grid.Style><Style TargetType="Grid"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsChecked, ElementName=EditorDetailTab}" Value="True" /><Condition Binding="{Binding IsChecked, ElementName=DetailHelpTab}" Value="True" /></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible" /></MultiDataTrigger><DataTrigger Binding="{Binding IsLabPresentation, ElementName=SelectedToolRoot}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></Grid.Style><Expander Header="{views:ThreeDText Key=ThreeD.Workspace.ToolExecutionOptions, Korean='도구 사용 설정', English='Tool execution options'}" IsExpanded="False" Margin="0,0,0,7"><CheckBox VerticalAlignment="Center"
+                </Expander></Grid><Grid><Grid.Style><Style TargetType="Grid"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsChecked, ElementName=EditorDetailTab}" Value="True" /><Condition Binding="{Binding IsChecked, ElementName=DetailHelpTab}" Value="True" /></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible" /></MultiDataTrigger><DataTrigger Binding="{Binding IsLabPresentation, ElementName=SelectedToolRoot}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></Grid.Style><Expander Header="{views:ThreeDText Key=ThreeD.Workspace.ToolExecutionOptions, Korean='Tool 사용 설정', English='Tool execution options'}" IsExpanded="False" Margin="0,0,0,7"><CheckBox VerticalAlignment="Center"
                           Margin="0,0,0,6"
-                          Content="{views:ThreeDText Key=ThreeD.Workspace.OutputEnabled, Korean='이 도구 사용', English='Enable this tool'}"
+                          Content="{views:ThreeDText Key=ThreeD.Workspace.OutputEnabled, Korean='이 Tool 사용', English='Enable this tool'}"
                           IsChecked="{Binding SelectedPipelineStep.OutputEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                           IsEnabled="{Binding CanEditRecipe}"
-                          ToolTip="{views:ThreeDText Key=ThreeD.Workspace.OutputEnabledTip, Korean='끄면 레시피 실행에서 이 도구를 건너뜁니다.', English='When off, recipe execution skips this tool.'}"
+                          ToolTip="{views:ThreeDText Key=ThreeD.Workspace.OutputEnabledTip, Korean='끄면 레시피 실행에서 이 Tool을 건너뜁니다.', English='When off, recipe execution skips this tool.'}"
                           AutomationProperties.AutomationId="SelectedToolOutputEnabledToggle" /></Expander></Grid><Grid><Grid.Style><Style TargetType="Grid"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding IsChecked, ElementName=EditorDetailTab}" Value="True" /><Condition Binding="{Binding IsChecked, ElementName=DetailHelpTab}" Value="True" /></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible" /></MultiDataTrigger><DataTrigger Binding="{Binding IsLabPresentation, ElementName=SelectedToolRoot}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></Grid.Style><Expander Margin="0,0,0,7"
                           IsExpanded="False"
                           Header="{views:ThreeDText Key=ThreeD.Workspace.Help, Korean='도움말', English='Help'}">
@@ -2832,14 +2913,14 @@
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                         <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource SettingsDraftTextBrush}" Text="{views:ThreeDText Key=ThreeD.Settings.UnappliedChangesCompact, Korean='미적용 변경', English='Unapplied changes'}" TextTrimming="CharacterEllipsis" />
-                        <Button x:Name="SelectedToolFooterDiscardButton" Grid.Column="1" Margin="8,0,0,0" Style="{StaticResource SettingsFooterDiscardButtonStyle}" Content="{Binding Localization.Discard}" Command="{Binding DiscardSelectedStepParameterDraftCommand}" AutomationProperties.AutomationId="DiscardSelectedToolParameters" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Parameters.DiscardToolDraftAccessibleName, Korean='선택 도구 설정값 변경 취소', English='Discard selected tool parameter changes'}" />
+                        <Button x:Name="SelectedToolFooterDiscardButton" Grid.Column="1" Margin="8,0,0,0" Style="{StaticResource SettingsFooterDiscardButtonStyle}" Content="{Binding Localization.Discard}" Command="{Binding DiscardSelectedStepParameterDraftCommand}" AutomationProperties.AutomationId="DiscardSelectedToolParameters" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Parameters.DiscardToolDraftAccessibleName, Korean='선택 Tool 설정값 변경 취소', English='Discard selected tool parameter changes'}" />
                         <Button x:Name="SelectedToolFooterApplyButton" Grid.Column="2" Margin="8,0,0,0" Style="{StaticResource SettingsFooterApplyButtonStyle}" Content="{views:ThreeDText Key=ThreeD.Settings.ApplyCompact, Korean='적용', English='Apply'}"
                                 behaviors:CommitPropertyGridCommandBehavior.IsEnabled="True"
                                 behaviors:CommitPropertyGridCommandBehavior.PropertyGrid="{Binding ElementName=StepPropertyGrid}"
                                 behaviors:CommitPropertyGridCommandBehavior.AdditionalPropertyGrid="{Binding ElementName=AcceptancePropertyGrid}"
                                 behaviors:CommitPropertyGridCommandBehavior.Command="{Binding ApplySelectedStepParameterDraftCommand}"
                                 behaviors:CommitPropertyGridCommandBehavior.ErrorCommand="{Binding ReportParameterDraftCommitErrorCommand}"
-                                AutomationProperties.AutomationId="ApplySelectedToolParameters" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Parameters.ApplyToolDraftAccessibleName, Korean='검사 실행 없이 선택 도구 설정값 적용', English='Apply selected tool parameters without running inspection'}" />
+                                AutomationProperties.AutomationId="ApplySelectedToolParameters" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Workbench.Parameters.ApplyToolDraftAccessibleName, Korean='검사 실행 없이 선택 Tool 설정값 적용', English='Apply selected tool parameters without running inspection'}" />
                     </Grid>
                 </Border>
 
@@ -2871,7 +2952,7 @@
                         <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Button x:Name="PreviewActionButton" Style="{StaticResource SettingsFooterPrimaryButtonStyle}" Height="34" FontSize="13" Margin="0,0,6,0" Padding="10,4" HorizontalAlignment="Stretch"
-                            Command="{Binding RunSelectedStepCommand}" ToolTip="{views:ThreeDText Key=ThreeD.Command.RunSelectedTip, Korean='선택 도구 실행 (F5)', English='Run selected tool (F5)'}"
+                            Command="{Binding RunSelectedStepCommand}" ToolTip="{views:ThreeDText Key=ThreeD.Command.RunSelectedTip, Korean='선택 Tool 실행 (F5)', English='Run selected tool (F5)'}"
                             AutomationProperties.AutomationId="PreviewTeachingToolButton" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.RunSelectedAccessible, Korean='선택 검사 단계 실행', English='Run selected inspection step'}">
                         <StackPanel Orientation="Horizontal">
                             <ui:SymbolIcon Symbol="Play16" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center" />
@@ -2883,7 +2964,7 @@
                             <ui:SymbolIcon Symbol="ArrowUndo24" Width="16" Height="16" />
                         </Button>
                     <Button x:Name="SelectedToolFooterMenuButton" Grid.Column="2" Width="30" Height="34" Padding="0" Content="⋯" FontSize="20" Tag="{Binding}" Click="OnFooterToolMenuClick"
-                            ToolTip="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='도구 메뉴', English='Tool menu'}" AutomationProperties.AutomationId="SelectedToolFooterMenu" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='도구 메뉴', English='Tool menu'}">
+                            ToolTip="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='Tool 메뉴', English='Tool menu'}" AutomationProperties.AutomationId="SelectedToolFooterMenu" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Flow.ToolMenu, Korean='Tool 메뉴', English='Tool menu'}">
                         <Button.ContextMenu><ContextMenu Placement="Top" DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
                             <MenuItem Header="{Binding Localization.MoveUp}" Command="{Binding MoveSelectedStepUpCommand}" />
                             <MenuItem Header="{Binding Localization.MoveDown}" Command="{Binding MoveSelectedStepDownCommand}" />
@@ -2904,7 +2985,7 @@
                                Visibility="{Binding IsSelectedStepPreviewRunning, Converter={StaticResource BoolToVisibilityConverter}}"
                                ToolTip="{views:ThreeDText Key=ThreeD.Command.CancelSelectedRunTip, Korean='진행 중인 실행 취소', English='Cancel the current run'}"
                                AutomationProperties.AutomationId="CancelTeachingPreviewButton"
-                               AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.CancelSelectedRunAccessible, Korean='선택 도구 실행 취소', English='Cancel selected tool run'}" />
+                               AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Command.CancelSelectedRunAccessible, Korean='선택 Tool 실행 취소', English='Cancel selected tool run'}" />
                 </Grid>
                 <TextBlock x:Name="SelectedToolExplicitRunHint"
                            Grid.Row="2"
@@ -2917,9 +2998,9 @@
                             <Setter Property="Visibility" Value="Collapsed" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsSourceReadyForRecipe}" Value="False"><Setter Property="Visibility" Value="Visible" />
-                                    <Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Workspace.LoadInputBeforeRun, Korean='먼저 티칭 3D 입력을 불러오세요.', English='Load a teaching 3D input first.'}" />
+                                    <Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Workspace.LoadInputBeforeRun, Korean='티칭 입력 없음', English='No teaching input'}" />
                                 </DataTrigger>
-                            <DataTrigger Binding="{Binding SelectedPipelineStep.OutputEnabled}" Value="False"><Setter Property="Visibility" Value="Visible" /><Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Workspace.ToolDisabled, Korean='이 도구는 꺼져 있습니다. 상세에서 도구 사용을 켜세요.', English='This tool is off. Enable it in Details.'}" /></DataTrigger></Style.Triggers>
+                            <DataTrigger Binding="{Binding SelectedPipelineStep.OutputEnabled}" Value="False"><Setter Property="Visibility" Value="Visible" /><Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Workspace.ToolDisabled, Korean='Tool 꺼짐 · 상세에서 사용 설정', English='Tool off. Enable in Details.'}" /></DataTrigger></Style.Triggers>
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>

@@ -1165,7 +1165,7 @@ internal static class InspectionWorkspaceSelectionVerification
                 {
                     ("two-point-line", "Line points", "직선 선택점"),
                     ("three-point-plane", "Plane points", "평면 선택점"),
-                    ("height-difference-edge", "Edge search band", "에지 검색 영역")
+                    ("height-difference-edge", "Edge search band", "Edge 검색 영역")
                 })
                 {
                     OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.English, save: false);
@@ -1212,7 +1212,7 @@ internal static class InspectionWorkspaceSelectionVerification
                         Check(
                             "Pending settings reject save with operator guidance while preserving saved bytes",
                             rejected
-                            && rejectedMessage == "변경한 설정값을 적용하거나 취소한 뒤 저장하세요."
+                            && rejectedMessage == "저장 전 설정 적용 또는 취소 필요"
                             && localizedWorkbench.HasPendingStepParameterChanges
                             && savedBytes.SequenceEqual(File.ReadAllBytes(localizedPath))
                             && localizedWorkbench.CurrentMeasurementOutput is null,

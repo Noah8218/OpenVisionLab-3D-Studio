@@ -76,7 +76,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $requiredFiles = @(
-    'OpenVisionLab.ThreeD.Shell.exe',
+    'OpenVisionLab 3D Studio.exe',
     'OpenVisionLab.ThreeD.Shell.dll',
     'OpenVisionLab.ThreeD.Core.dll',
     'OpenVisionLab.ThreeD.Data.dll',
@@ -95,7 +95,7 @@ if ($missingFiles.Count -gt 0) {
 Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $outputPath
 Copy-Item -LiteralPath (Join-Path $repoRoot 'NOTICE') -Destination $outputPath
 Copy-Item `
-    -LiteralPath (Join-Path $repoRoot 'docs\guides\OPENVISIONLAB_3D_WINDOWS_PACKAGE_QUICK_START.md') `
+    -LiteralPath (Join-Path $repoRoot 'docs\OPENVISIONLAB_3D_WINDOWS_PACKAGE_QUICK_START.md') `
     -Destination (Join-Path $outputPath 'README.md')
 Copy-Item -LiteralPath (Join-Path $repoRoot 'recipes') -Destination (Join-Path $outputPath 'recipes') -Recurse
 $sampleDestination = Join-Path $outputPath '3D\Samples'
@@ -113,20 +113,25 @@ foreach ($sampleFolder in @('glTF', 'STL', 'PointCloud')) {
 $documentationDestination = Join-Path $outputPath 'documentation'
 New-Item -ItemType Directory -Force -Path $documentationDestination | Out-Null
 Copy-Item `
-    -LiteralPath (Join-Path $repoRoot 'docs\guides\OPENVISIONLAB_3D_USER_TUTORIAL.md') `
+    -LiteralPath (Join-Path $repoRoot 'docs\OPENVISIONLAB_3D_USER_TUTORIAL.md') `
     -Destination (Join-Path $documentationDestination 'USER_TUTORIAL.md')
 Copy-Item `
-    -LiteralPath (Join-Path $repoRoot 'docs\guides\OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md') `
+    -LiteralPath (Join-Path $repoRoot 'docs\OPENVISIONLAB_3D_SYSTEM_REQUIREMENTS_AND_SETUP.md') `
     -Destination (Join-Path $documentationDestination 'SYSTEM_REQUIREMENTS.md')
 
 [xml]$buildProperties = Get-Content -LiteralPath (Join-Path $repoRoot 'Directory.Build.props') -Raw
 $productVersion = [string]$buildProperties.Project.PropertyGroup.OpenVisionLabProductVersion
-$global:LASTEXITCODE = $null
-$gitCommit = (& git -C $repoRoot rev-parse HEAD 2>$null | Out-String).Trim()
-$gitCommitExit = $global:LASTEXITCODE
-$global:LASTEXITCODE = $null
-$gitStatus = (& git -C $repoRoot status --porcelain 2>$null | Out-String).Trim()
-$gitStatusExit = $global:LASTEXITCODE
+if (Test-Path -LiteralPath (Join-Path $repoRoot '.git')) {
+    $global:LASTEXITCODE = $null
+    $gitCommit = (& git -C $repoRoot rev-parse HEAD 2>$null | Out-String).Trim()
+    $gitCommitExit = $global:LASTEXITCODE
+    $global:LASTEXITCODE = $null
+    $gitStatus = (& git -C $repoRoot status --porcelain 2>$null | Out-String).Trim()
+    $gitStatusExit = $global:LASTEXITCODE
+} else {
+    $gitCommitExit = $gitStatusExit = 1
+    $gitCommit = $gitStatus = ''
+}
 $files = @(
     Get-ChildItem -LiteralPath $outputPath -Recurse -File |
         Sort-Object FullName |

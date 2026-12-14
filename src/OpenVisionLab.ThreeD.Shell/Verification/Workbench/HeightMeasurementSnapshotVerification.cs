@@ -442,8 +442,8 @@ internal static class HeightMeasurementSnapshotVerification
             }
 
             Check("the two limit messages are shown in Korean on the Korean screen and unchanged in English",
-                koreanMinimumStatus == "기준면 최대 RMS는 0.001 이상으로 입력하거나 비워 두세요."
-                && koreanFormatStatus == "기준면 최대 RMS는 쉼표 없이 유한한 수로 입력하거나 비워 두세요."
+                koreanMinimumStatus == "기준면 최대 RMS: 0.001 이상 또는 빈칸"
+                && koreanFormatStatus == "기준면 최대 RMS: 쉼표 없는 유한한 값 또는 빈칸"
                 && englishMinimumStatus == ThicknessStepProperties.ReferenceFitMinimumMessage,
                 $"ko={koreanMinimumStatus}|{koreanFormatStatus}|en={englishMinimumStatus}");
             var emptyWritten = ToolWorkbenchStepPropertyAdapterCatalog.TryCreateParameterValues(ThicknessDraft(""), out var emptyValues, out _);

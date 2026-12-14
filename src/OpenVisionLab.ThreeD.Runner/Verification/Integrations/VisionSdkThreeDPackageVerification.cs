@@ -57,7 +57,15 @@ internal static class VisionSdkThreeDPackageVerification
             ("deterministic-model-surface-selection-tool", VerifyDeterministicModelSurfaceSelectionTool),
             ("rigid-pose-symmetry-equivalence-tool", VerifyRigidPoseSymmetryEquivalenceTool),
             ("acquisition-direction-orientation-tool", VerifyAcquisitionDirectionOrientationTool),
-            ("constrained-best-fit-rigid-alignment-tool", VerifyConstrainedBestFitRigidAlignmentTool)
+            ("constrained-best-fit-rigid-alignment-tool", VerifyConstrainedBestFitRigidAlignmentTool),
+            ("pose-refinement-full", SurfacePoseRefinementVerification.Full),
+            ("pose-refinement-partial", SurfacePoseRefinementVerification.Partial),
+            ("pose-refinement-collinear", SurfacePoseRefinementVerification.Collinear),
+            ("pose-refinement-exact", SurfacePoseRefinementVerification.Exact),
+            ("pose-refinement-divergent", SurfacePoseRefinementVerification.Divergent),
+            ("pose-refinement-worsening", SurfacePoseRefinementVerification.Worsening),
+            ("pose-refinement-repeated", SurfacePoseRefinementVerification.Repeated),
+            ("surface-pose-review", () => SurfacePoseReviewVerification.Verify(reportPath))
         };
 
         var results = cases
@@ -87,8 +95,8 @@ internal static class VisionSdkThreeDPackageVerification
     {
         var passed = VisionSdkHeightMapInspection.PackageAssemblyName == "OpenVisionLab.Vision3D"
             && VisionSdkHeightMapInspection.PackageId == "OpenVisionLab.Vision3D"
-            && VisionSdkHeightMapInspection.PackageVersion == "3.3.0-rc.1.integration.20261102.138"
-            && VisionSdkHeightMapInspection.PackageSourceCommit == "a550fadeec5b35103d1288743aa6746e4e4a60a2";
+            && VisionSdkHeightMapInspection.PackageVersion == "3.6.0"
+            && VisionSdkHeightMapInspection.PackageSourceCommit == "aaff82a0564cbf6de49e78daac99866edc280466";
         return (passed, $"assembly={VisionSdkHeightMapInspection.PackageAssemblyName},version={VisionSdkHeightMapInspection.PackageVersion},commit={VisionSdkHeightMapInspection.PackageSourceCommit}");
     }
 

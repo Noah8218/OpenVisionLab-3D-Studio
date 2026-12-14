@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Runtime.CompilerServices;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
+using OpenVisionLab.ThreeD.Tools;
 
 namespace OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
 
@@ -68,7 +69,8 @@ internal sealed class ToolWorkbenchValidationSetDefinitionOwner :
         if (paths.SequenceEqual(Samples.Select(sample => sample.SourcePath), StringComparer.OrdinalIgnoreCase)) return;
 
         ReplaceSamples(paths.Select((path, index) => existingSamples.TryGetValue(path, out var previous)
-            ? CreatePendingSample(index + 1, path, previous.DevelopmentRole) with { Expectation = previous.EffectiveExpectation, Usage = previous.EffectiveUsage }
+            ? CreatePendingSample(index + 1, path, previous.DevelopmentRole) with
+            { Expectation = previous.EffectiveExpectation, Usage = previous.EffectiveUsage, ExpectedSourceSha256 = previous.ExpectedSourceSha256, Lineage = previous.Lineage }
             : CreatePendingSample(index + 1, path, ToolRecipeValidationSampleRole.HeldOut) with { Expectation = ToolRecipeValidationExpectation.Unset, Usage = ToolRecipeValidationUsage.Adjustment }));
         RefreshDefinitionDirty();
         onDefinitionChanged(true);
@@ -160,6 +162,21 @@ internal sealed class ToolWorkbenchValidationSetDefinitionOwner :
         ReplaceSamples(samples);
     }
 
+    public void RememberVerifiedPins(ToolRecipeValidationSetResult result, IReadOnlyList<ValidationSetSampleRow> admittedRows)
+    {
+        var executed = result.Samples.ToDictionary(sample => sample.SourcePath, StringComparer.OrdinalIgnoreCase);
+        var current = Samples.ToHashSet(ReferenceEqualityComparer.Instance);
+        foreach (var row in admittedRows)
+        {
+            if (row.ExpectedSourceSha256 is null && current.Contains(row)
+                && executed.TryGetValue(row.SourcePath, out var sample)
+                && sample.GetVerifiedSourcePin() is { } pin)
+            {
+                row.ExpectedSourceSha256 = pin;
+            }
+        }
+    }
+
     public void RefreshLocalization(Func<ResultStatus, string> localizeStatus)
     {
         ArgumentNullException.ThrowIfNull(localizeStatus);
@@ -205,7 +222,7 @@ internal sealed class ToolWorkbenchValidationSetDefinitionOwner :
         }
     }
 
-    public void SaveForRecipe(string recipePath, bool markClean = true)
+    public void SaveForRecipe(string recipePath, bool markClean = true, string? savedRecipeName = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(recipePath);
         if (Samples.Count == 0)
@@ -234,13 +251,9 @@ internal sealed class ToolWorkbenchValidationSetDefinitionOwner :
             recipePath,
             new ToolRecipeValidationSetDefinition(
                 ToolRecipeValidationSetDefinition.CurrentSchemaVersion,
-                getRecipeName(),
+                savedRecipeName ?? getRecipeName(),
                 sourceHash,
-                Samples.Select((sample, index) =>
-                    new ToolRecipeValidationSampleDefinition(
-                        index + 1,
-                        sample.SourcePath,
-                        sample.DevelopmentRole) { Expectation = sample.EffectiveExpectation, Usage = sample.EffectiveUsage }).ToArray())
+                CaptureSampleDefinitions(includeSourcePins: true))
             {
                 RecipeContentSha256 = File.Exists(recipePath) ? HashFile(recipePath) : null,
                 CalculationContextSha256 = ToolRecipeValidationSetDefinitionStore.CreateCalculationContextSha256(document)
@@ -278,7 +291,8 @@ internal sealed class ToolWorkbenchValidationSetDefinitionOwner :
                 sample.SourcePath,
                 sample.Role,
                 string.Empty,
-                string.Empty) with { Expectation = sample.EffectiveExpectation, Usage = sample.EffectiveUsage }));
+                string.Empty) with
+                { Expectation = sample.EffectiveExpectation, Usage = sample.EffectiveUsage, ExpectedSourceSha256 = sample.ExpectedSourceSha256, Lineage = sample.Lineage?.Normalize() }));
         SetDefinitionDirtyCore(false);
         onDefinitionChanged(true);
         return true;
@@ -317,9 +331,15 @@ internal sealed class ToolWorkbenchValidationSetDefinitionOwner :
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 
-    private ToolRecipeValidationSampleDefinition[] CaptureSampleDefinitions() => Samples.Select((sample, index) =>
+    // Learning a verified pin does not alter the saved role and order baseline.
+    private ToolRecipeValidationSampleDefinition[] CaptureSampleDefinitions(bool includeSourcePins = false) => Samples.Select((sample, index) =>
         new ToolRecipeValidationSampleDefinition(index + 1, sample.SourcePath, sample.DevelopmentRole)
-        { Expectation = sample.EffectiveExpectation, Usage = sample.EffectiveUsage }).ToArray();
+        {
+            Expectation = sample.EffectiveExpectation,
+            Usage = sample.EffectiveUsage,
+            ExpectedSourceSha256 = includeSourcePins ? sample.ExpectedSourceSha256 : null,
+            Lineage = sample.Lineage
+        }).ToArray();
 
     private void RefreshDefinitionDirty() => SetDefinitionDirtyCore(!CaptureSampleDefinitions().SequenceEqual(savedSamples));
 

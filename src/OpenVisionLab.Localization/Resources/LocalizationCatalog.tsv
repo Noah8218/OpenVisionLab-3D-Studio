@@ -1710,7 +1710,7 @@ Shell.ToolReadiness.LineScalePixelOnlyDescription	Line A/B의 Pixel / mm가 0입
 Shell.ToolReadiness.LineScaleReviewBadge	보정 확인	Check scale
 Shell.ToolReadiness.LineScaleReviewDescription	Line A/B의 Pixel / mm 값이 없거나 유효하지 않거나 서로 다릅니다. mm 결과를 사용하기 전에 두 값을 확인하고 Preview를 직접 실행하세요.	Line A/B Pixel / mm values are missing, invalid, or inconsistent. Review both values before using mm results, then run Preview explicitly.
 Shell.ToolReadiness.LineScaleConfiguredBadgeFormat	mm {0}	mm {0}
-Shell.ToolReadiness.LineScaleConfiguredDescriptionFormat	Line A/B의 Pixel / mm 값이 {0} mm/px로 일치합니다. mm 결과를 신뢰하기 전에 실제 교정 근거를 확인하고 Preview를 직접 실행하세요.	Line A/B Pixel / mm values match at {0} mm/px. Verify the real calibration evidence before trusting mm results, then run Preview explicitly.
+Shell.ToolReadiness.LineScaleConfiguredDescriptionFormat	Line A/B {0} mm/px · Calibration 확인 후 Preview 실행	Line A/B Pixel / mm values match at {0} mm/px. Verify the real calibration evidence before trusting mm results, then run Preview explicitly.
 Shell.ToolSearch.Hint	도구·검사·파라미터·결과 검색	Search tool, intent, parameter, or result
 Shell.ToolSearch.ClearToolTip	도구 검색 지우기	Clear tool search
 Shell.ToolSearch.OpenLearnToolTip	이 도구의 Learn 주제 열기	Open this tool's Learn topic

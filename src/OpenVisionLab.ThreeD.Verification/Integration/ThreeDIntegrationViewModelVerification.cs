@@ -464,8 +464,8 @@ internal static class ThreeDIntegrationViewModelVerification
                 "explicit reject writes rejected acknowledgement",
                 rejectedAcknowledgement.Status == IntegrationAcknowledgementStatus.Rejected
                 && rejectedAcknowledgement.Error?.Code == IntegrationErrorCode.RequestRejected
-                && (rejector.StatusText.Contains("거부", StringComparison.Ordinal)
-                    || rejector.StatusText.Contains("Rejected", StringComparison.OrdinalIgnoreCase)),
+                && (rejector.StatusText == "거절 응답 저장 · 미전송 · 선택 항목 전송 필요"
+                    || rejector.StatusText == "Rejection saved locally. Pending transfer."),
                 $"status={rejectedAcknowledgement.Status}; error={rejectedAcknowledgement.Error?.Code}; text={rejector.StatusText}");
             Check(
                 "rejected handoff never publishes a result",

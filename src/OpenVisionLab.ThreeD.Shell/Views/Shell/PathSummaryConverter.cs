@@ -15,6 +15,12 @@ public sealed class PathSummaryConverter : MarkupExtension, IValueConverter
         if (display.Length == 0) return path;
         if (display.Length == 2 && char.IsLetter(display[0]) && display[1] == ':') return path;
         var lastSeparator = display.LastIndexOfAny(['\\', '/']);
+        if (parameter is "FileName" or "FolderName")
+        {
+            var name = display[(lastSeparator + 1)..];
+            return parameter is "FileName" && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                ? name[..^5] : name;
+        }
         if (lastSeparator <= 0) return display;
         var parentSeparator = display.LastIndexOfAny(['\\', '/'], lastSeparator - 1);
         if (parentSeparator < 0 || display[..parentSeparator].All(character => character is '\\' or '/')) return display;

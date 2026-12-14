@@ -162,7 +162,7 @@
                 <DataTrigger Binding="{Binding Agreement}" Value="FalseAccept"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.FalseAccept, Korean='미검', English='False accept'}" /><Setter Property="Foreground" Value="{DynamicResource ThreeD.FailBrush}" /></DataTrigger>
                 <DataTrigger Binding="{Binding Agreement}" Value="Error"><Setter Property="Foreground" Value="{DynamicResource ThreeD.WarningBrush}" /></DataTrigger>
                 <DataTrigger Binding="{Binding Agreement}" Value="Unset"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.Unset, Korean='—', English='Unset'}" /></DataTrigger>
-                <DataTrigger Binding="{Binding Agreement}" Value="HeldOut"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Test', English='Held-out'}" /><Setter Property="Foreground" Value="{DynamicResource ThreeD.WarningBrush}" /></DataTrigger>
+                <DataTrigger Binding="{Binding Agreement}" Value="HeldOut"><Setter Property="Text" Value="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Test', English='Test'}" /><Setter Property="Foreground" Value="{DynamicResource ThreeD.WarningBrush}" /></DataTrigger>
             </Style.Triggers>
         </Style>
         <Style x:Key="SampleItemStyle" TargetType="ListBoxItem">
@@ -268,7 +268,7 @@
                     <TextBlock Margin="10,0,0,0" FontSize="12" FontWeight="Normal" LineHeight="17.4" LineStackingStrategy="BlockLineHeight" Foreground="{DynamicResource ThreeD.WarningBrush}"><Run Text="{Binding Localization.ValidationSetFilterError, Mode=OneWay}" /><Run Text=" " /><Run Text="{Binding ValidationSetAdjustmentErrorCount, Mode=OneWay}" /></TextBlock>
                 </WrapPanel>
                 <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" LineHeight="23.2" LineStackingStrategy="BlockLineHeight"><Run Text="{shell:ThreeDText Key=ThreeD.Validation.HeldOutSamples, Korean='Test', English='Held-out samples'}" /><Run Text=" " /><Run Text="{Binding ValidationSetHeldOutCount, Mode=OneWay}" /></TextBlock><ui:SymbolIcon x:Name="SamplesHeldOutInfo" Width="14" Height="14" Margin="7,0,0,0" VerticalAlignment="Center" Symbol="Info16" Focusable="False" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" ToolTip="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Tuning 제외 · 최종 확인용', English='Held-out · excluded from adjustment'}" AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Tuning 제외 · 최종 확인용', English='Held-out · excluded from adjustment'}" /></StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" LineHeight="23.2" LineStackingStrategy="BlockLineHeight"><Run Text="{shell:ThreeDText Key=ThreeD.Validation.HeldOutSamples, Korean='Test', English='Test samples'}" /><Run Text=" " /><Run Text="{Binding ValidationSetHeldOutCount, Mode=OneWay}" /></TextBlock><ui:SymbolIcon x:Name="SamplesHeldOutInfo" Width="14" Height="14" Margin="7,0,0,0" VerticalAlignment="Center" Symbol="Info16" Focusable="False" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" ToolTip="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Tuning 제외 · 최종 확인용', English='Test · excluded from Tuning'}" AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Tuning 제외 · 최종 확인용', English='Test · excluded from Tuning'}" /></StackPanel>
                     <TextBlock Grid.Column="1" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" LineHeight="23.2" LineStackingStrategy="BlockLineHeight"><Run Text="{shell:ThreeDText Key=ThreeD.Validation.Completed, Korean='완료', English='Done'}" /><Run Text=" " /><Run FontSize="16" FontWeight="650" Foreground="{DynamicResource ThreeD.PrimaryTextBrush}" Text="{Binding ValidationSetHeldOutCompletedCount, Mode=OneWay}" /><Run Text=" / " /><Run Text="{Binding ValidationSetHeldOutCount, Mode=OneWay}" /></TextBlock>
                 </Grid>
                 <Grid Height="6" Margin="0,6,0,0" Background="{DynamicResource ThreeD.InspectionStateTrackBrush}">
@@ -294,11 +294,11 @@
                 <TextBlock><Run Text="{Binding Localization.ValidationSetFilterError, Mode=OneWay}" /><Run Text=" " /><Run FontWeight="650" Foreground="{DynamicResource ThreeD.PrimaryTextBrush}" Text="{Binding ValidationSetErrorCount, Mode=OneWay}" /></TextBlock>
             </RadioButton>
             <RadioButton Style="{StaticResource SampleFilterStyle}" IsChecked="{Binding IsValidationSetFilterHeldOut, Mode=OneWay}" Command="{Binding SetValidationSetFilterCommand}" CommandParameter="HeldOut" AutomationProperties.AutomationId="ValidationSamplesFilterHeldOut">
-                <TextBlock><Run Text="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Test', English='Held-out'}" /><Run Text=" " /><Run FontWeight="650" Foreground="{DynamicResource ThreeD.PrimaryTextBrush}" Text="{Binding ValidationSetHeldOutCount, Mode=OneWay}" /></TextBlock>
+                <TextBlock><Run Text="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Test', English='Test'}" /><Run Text=" " /><Run FontWeight="650" Foreground="{DynamicResource ThreeD.PrimaryTextBrush}" Text="{Binding ValidationSetHeldOutCount, Mode=OneWay}" /></TextBlock>
             </RadioButton>
             <!-- 현재 필터로 보이는 샘플의 정답을 한 번에 지정한다. 보류 표시는 바꾸지 않고 검증도 실행하지 않는다. -->
             <Border Margin="2,1,0,4" BorderThickness="1" BorderBrush="{DynamicResource ThreeD.ValidationControlBorderBrush}" CornerRadius="5"
-                    ToolTip="{shell:ThreeDText Key=ThreeD.Validation.BulkExpectationHelp, Korean='현재 필터로 보이는 샘플의 정답을 한 번에 지정 · Test 표시는 바뀌지 않음', English='Set the expected result of every sample shown by the current filter · held-out marks are unchanged'}"
+                    ToolTip="{shell:ThreeDText Key=ThreeD.Validation.BulkExpectationHelp, Korean='현재 필터로 보이는 샘플의 정답을 한 번에 지정 · Test 표시는 바뀌지 않음', English='Set the expected result of every sample shown by the current filter · Test marks are unchanged'}"
                     AutomationProperties.AutomationId="ValidationSamplesBulkExpectation">
                 <StackPanel Orientation="Horizontal">
                     <Button Style="{StaticResource SampleBulkExpectationButtonStyle}" Content="{shell:ThreeDText Key=ThreeD.Validation.BulkExpectationGood, Korean='보이는 샘플 OK', English='Visible → OK'}"
@@ -347,8 +347,8 @@
                                              ToolTip="{shell:ThreeDText Key=ThreeD.Validation.UnsetHelp, Korean='정답 — · 일치율과 허용 범위 조정에서 제외', English='No expectation · excluded from agreement and limit adjustment'}" AutomationProperties.AutomationId="ValidationSampleExpectedUnset" />
                                 <ToggleButton Style="{StaticResource SampleHeldOutChoiceStyle}" IsChecked="{Binding IsHeldOut, Mode=OneWay}" Margin="4,0,0,0"
                                              Command="{Binding DataContext.SetValidationSampleRoleCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding HeldOutRoleChange}"
-                                             ToolTip="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Test · Tuning 제외', English='Held-out · excluded from adjustment'}" AutomationProperties.AutomationId="ValidationSampleExpectedHeldOut"
-                                             AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Test', English='Held-out'}"><ui:SymbolIcon Width="14" Height="14" Symbol="Pause16" /></ToggleButton>
+                                             ToolTip="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Test · Tuning 제외', English='Test · excluded from Tuning'}" AutomationProperties.AutomationId="ValidationSampleExpectedHeldOut"
+                                             AutomationProperties.Name="{shell:ThreeDText Key=ThreeD.Validation.HeldOut, Korean='Test', English='Test'}"><ui:SymbolIcon Width="14" Height="14" Symbol="Pause16" /></ToggleButton>
                             </StackPanel>
                         </Grid>
                     </DataTemplate>
@@ -362,7 +362,7 @@
             </Border>
             <StackPanel x:Name="SamplesEmptyState" Margin="8" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding Items.Count, ElementName=SamplesList}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></StackPanel.Style>
-                <TextBlock TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="{shell:ThreeDText Key=ThreeD.Validation.NoVisibleSamples, Korean='표시할 샘플이 없습니다.', English='No samples to display.'}" />
+                <TextBlock TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" Text="{shell:ThreeDText Key=ThreeD.Validation.NoVisibleSamples, Korean='표시할 샘플 없음', English='No matching samples'}" />
                 <ui:Button HorizontalAlignment="Center" Margin="0,8,0,0" Command="{Binding SetValidationSetFilterCommand}" CommandParameter="All" Content="{Binding Localization.ValidationSetFilterAll}" AutomationProperties.AutomationId="ValidationSamplesResetFilter" />
             </StackPanel>
         </Grid>

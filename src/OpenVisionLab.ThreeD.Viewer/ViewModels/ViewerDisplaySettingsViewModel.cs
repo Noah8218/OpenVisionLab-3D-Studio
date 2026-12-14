@@ -79,7 +79,7 @@ public sealed class ViewerDisplaySettingsViewModel : INotifyPropertyChanged
     private bool fallbackApplied;
     private string fallbackSummary = "No display fallback.";
     private int displaySettingsRevision;
-    private bool floorGridVisible = true;
+    private bool? floorGridVisible;
     private SourceNormalQualityReport? importedMeshNormalQuality;
     private double pointSize = 2.0;
     private string selectedRenderDensity = "Balanced";
@@ -194,7 +194,7 @@ public sealed class ViewerDisplaySettingsViewModel : INotifyPropertyChanged
 
     public bool FloorGridVisible
     {
-        get => floorGridVisible;
+        get => floorGridVisible ?? activeSource != ViewerDisplaySourceKind.C3DHeightGrid;
         set
         {
             if (SetField(ref floorGridVisible, value)) NotifyRenderSettingsChanged();
@@ -400,8 +400,10 @@ public sealed class ViewerDisplaySettingsViewModel : INotifyPropertyChanged
         var sourceChanged = activeSource != source;
         if (sourceChanged)
         {
+            var previousFloorGrid = FloorGridVisible;
             activeSource = source;
             OnPropertyChanged(nameof(ActiveSource));
+            if (FloorGridVisible != previousFloorGrid) OnPropertyChanged(nameof(FloorGridVisible));
         }
 
         if (!ReferenceEquals(availableGeometryStyleIds, geometryStyles))

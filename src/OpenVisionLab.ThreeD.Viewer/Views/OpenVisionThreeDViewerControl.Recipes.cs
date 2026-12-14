@@ -162,6 +162,7 @@ public sealed partial class OpenVisionThreeDViewerControl
             FieldOfViewDegrees,
             Math.Max(1.0, Viewport.ActualWidth) / Math.Max(1.0, Viewport.ActualHeight));
         viewModel.ApplyC3DCameraFit(fit.Target, fit.Distance, useTopInspectionView, status);
+        lastSourceAutoFit = CaptureCameraState();
         return true;
     }
 
@@ -181,6 +182,7 @@ public sealed partial class OpenVisionThreeDViewerControl
             topView ? 90.0 : viewModel.PitchDegrees,
             Math.Max(1.0, Viewport.ActualWidth) / Math.Max(1.0, Viewport.ActualHeight));
         viewModel.ApplyTopOrthographicFit(fit.Target, fit.Height, fit.Distance, status, preserveOrientation: !topView);
+        lastSourceAutoFit = CaptureCameraState();
         return true;
     }
 

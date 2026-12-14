@@ -53,6 +53,14 @@
             <MenuItem Header="{views:ThreeDText Key=ThreeD.Viewer.ColorDisplay, Korean='색상·표시', English='Color and display'}" Command="{Binding Tag.OpenDisplaySettingsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
         </ContextMenu>
         <ContextMenu x:Key="HeightImageContextMenu">
+            <MenuItem Header="{views:ThreeDText Key=ThreeD.HeightImage.Pin, Korean='기준점 고정', English='Pin point'}" InputGestureText="Shift+Click"
+                Command="{Binding PlacementTarget.DataContext.PinCellCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding PlacementTarget.PinLocation, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                AutomationProperties.AutomationId="HeightPinMenu" />
+            <MenuItem Header="{views:ThreeDText Key=ThreeD.HeightImage.Unpin, Korean='고정 해제', English='Unpin'}" InputGestureText="Esc"
+                Command="{Binding PlacementTarget.DataContext.UnpinCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                AutomationProperties.AutomationId="HeightUnpinMenu" />
+            <Separator />
             <MenuItem Header="{views:ThreeDText Key=ThreeD.Viewer.InputLoad, Korean='입력 불러오기', English='Load input'}" Command="{Binding Import3DDataCommand}" />
             <MenuItem Header="{views:ThreeDText Key=ThreeD.Viewer.FitAll, Korean='전체 맞춤', English='Fit all'}" Command="{Binding HeightImageViewer.FitCommand}" InputGestureText="F" />
             <MenuItem Header="1:1" Command="{Binding HeightImageViewer.ActualPixelsCommand}" />
@@ -271,7 +279,7 @@
         </Grid.RowDefinitions>
 
         <DockPanel x:Name="ViewerCommandRows" Grid.Row="0" Margin="2,2,-2,-2" MinHeight="36" VerticalAlignment="Top" LastChildFill="False">
-            <ToggleButton x:Name="ViewerHelpButton" DockPanel.Dock="Right" Style="{StaticResource ViewerLayoutIconToggleStyle}" Margin="0,6,8,6" Command="{Binding ToggleViewerHelpCommand}" IsChecked="{Binding IsViewerHelpOpen, Mode=OneWay}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.Help, Korean='뷰어 사용법', English='Viewer help'}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Viewer.Help, Korean='뷰어 사용법', English='Viewer help'}" AutomationProperties.AutomationId="ViewerHelpButton"><ui:SymbolIcon Symbol="Keyboard24" FontSize="16" /></ToggleButton>
+            <ToggleButton x:Name="ViewerHelpButton" DockPanel.Dock="Right" Style="{StaticResource ViewerLayoutIconToggleStyle}" Margin="0,6,8,6" Command="{Binding ToggleViewerHelpCommand}" IsChecked="{Binding IsViewerHelpOpen, Mode=OneWay}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.Help, Korean='Viewer 사용법', English='Viewer help'}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Viewer.Help, Korean='Viewer 사용법', English='Viewer help'}" AutomationProperties.AutomationId="ViewerHelpButton"><ui:SymbolIcon Symbol="Keyboard24" FontSize="16" /></ToggleButton>
             <Border x:Name="ViewerLayoutToolbar"
                     Margin="8,6,8,6"
                     Padding="0"
@@ -314,7 +322,7 @@
                     <ToggleButton Style="{StaticResource ViewerCameraLinkToggleStyle}" IsChecked="{Binding ViewerWorkspace.IsCameraLinked, Mode=OneWay}" Command="{Binding ToggleViewerCameraLinkCommand}" ToolTip="{Binding ViewerCameraLinkSummary}" AutomationProperties.AutomationId="ViewerCameraLinkButton" AutomationProperties.Name="{Binding ViewerCameraLinkLabel}"><StackPanel Orientation="Horizontal"><ui:SymbolIcon Symbol="Link24" FontSize="15" /><TextBlock Margin="5,0,0,0" Text="{views:ThreeDText Key=ThreeD.Viewer.CameraLink, Korean='시점 연동', English='Link views'}"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding IsCompactChrome, ElementName=Root}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></StackPanel></ToggleButton>
                     <StackPanel Orientation="Horizontal" Margin="8,0,4,0" VerticalAlignment="Center" AutomationProperties.AutomationId="ViewerRoiScope">
                         <ToggleButton x:Name="ViewerRoiAllButton" Style="{StaticResource ViewerRoiScopeToggleStyle}" Command="{Binding SetViewerRoiScopeCommand}" CommandParameter="all" IsChecked="{Binding IsViewerRoiAll, Mode=OneWay}" Content="{views:ThreeDText Key=ThreeD.Viewer.RoiAll, Korean='전체', English='All'}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.RoiAllHint, Korean='현재 입력의 모든 영역 표시', English='Show all regions belonging to the current input'}" AutomationProperties.AutomationId="ViewerRoiAll" />
-                        <ToggleButton x:Name="ViewerRoiSelectedButton" Style="{StaticResource ViewerRoiScopeToggleStyle}" Command="{Binding SetViewerRoiScopeCommand}" CommandParameter="selected" IsChecked="{Binding IsViewerRoiSelected, Mode=OneWay}" Content="{views:ThreeDText Key=ThreeD.Viewer.RoiSelected, Korean='선택 도구', English='Selected tool'}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.RoiSelectedHint, Korean='선택 도구가 사용하는 영역 표시', English='Show the regions used by the selected tool'}" AutomationProperties.AutomationId="ViewerRoiSelected" />
+                        <ToggleButton x:Name="ViewerRoiSelectedButton" Style="{StaticResource ViewerRoiScopeToggleStyle}" Command="{Binding SetViewerRoiScopeCommand}" CommandParameter="selected" IsChecked="{Binding IsViewerRoiSelected, Mode=OneWay}" Content="{views:ThreeDText Key=ThreeD.Viewer.RoiSelected, Korean='선택 Tool', English='Selected tool'}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.RoiSelectedHint, Korean='선택 Tool이 사용하는 영역 표시', English='Show the regions used by the selected tool'}" AutomationProperties.AutomationId="ViewerRoiSelected" />
                         <ToggleButton x:Name="ViewerRoiNoneButton" Style="{StaticResource ViewerRoiScopeToggleStyle}" Command="{Binding SetViewerRoiScopeCommand}" CommandParameter="none" IsChecked="{Binding IsViewerRoiHidden, Mode=OneWay}" Content="{views:ThreeDText Key=ThreeD.Viewer.RoiNone, Korean='끔', English='Off'}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.RoiNoneHint, Korean='저장된 영역 표시 끄기', English='Hide applied regions'}" AutomationProperties.AutomationId="ViewerRoiNone" />
                     </StackPanel>
                     <Menu IsMainMenu="False" x:Name="ViewerWorkspaceOptionsMenu"
@@ -383,8 +391,8 @@
                     <ToggleButton x:Name="ViewerInputButton" Style="{StaticResource ViewerLayoutIconToggleStyle}" Command="{Binding SetInspectionDataViewCommand}" CommandParameter="{x:Static workbenchViewModels:ViewerInspectionDataView.Input}" IsChecked="{Binding IsInspectionInputView, Mode=OneWay}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.Input, Korean='입력', English='Input'}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Viewer.Input, Korean='입력', English='Input'}" AutomationProperties.AutomationId="ViewerInputButton"><ui:SymbolIcon Symbol="ArrowImport24" FontSize="16" /></ToggleButton>
                     <ToggleButton x:Name="ViewerOutputButton" Style="{StaticResource ViewerLayoutIconToggleStyle}" Command="{Binding SetInspectionDataViewCommand}" CommandParameter="{x:Static workbenchViewModels:ViewerInspectionDataView.Output}" IsChecked="{Binding IsInspectionOutputView, Mode=OneWay}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.Output, Korean='결과', English='Output'}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Viewer.Output, Korean='결과', English='Output'}" AutomationProperties.AutomationId="ViewerOutputButton"><ui:SymbolIcon Symbol="ArrowRight24" FontSize="16" /></ToggleButton>
                     <ToggleButton x:Name="ViewerInputOutputButton" Style="{StaticResource ViewerLayoutIconToggleStyle}" Command="{Binding SetInspectionDataViewCommand}" CommandParameter="{x:Static workbenchViewModels:ViewerInspectionDataView.InputOutput}" IsChecked="{Binding IsInspectionInputOutputView, Mode=OneWay}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.InputOutput, Korean='입력 + 결과', English='Input + result'}" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Viewer.InputOutput, Korean='입력 + 결과', English='Input + result'}" AutomationProperties.AutomationId="ViewerInputOutputButton"><ui:SymbolIcon Symbol="ArrowSwap24" FontSize="16" /></ToggleButton>
-                <Menu IsMainMenu="False" Height="24" Background="Transparent">
-                    <MenuItem Header="{views:ThreeDText Key=ThreeD.Viewer.DataView, Korean='입력 / 결과', English='Input / result'}" Template="{StaticResource R19TopMenuItemTemplate}">
+                <Menu IsMainMenu="False" Height="24" Padding="0" Background="Transparent">
+                    <MenuItem Height="24" MinHeight="0" Padding="6,0" Header="{views:ThreeDText Key=ThreeD.Viewer.DataView, Korean='입력 / 결과', English='Input / result'}" Template="{StaticResource R19TopMenuItemTemplate}">
                         <MenuItem x:Name="ViewerInspectionInput" Header="{views:ThreeDText Key=ThreeD.Viewer.Input, Korean='입력', English='Input'}" IsCheckable="True"
                                   Command="{Binding SetInspectionDataViewCommand}" CommandParameter="{x:Static workbenchViewModels:ViewerInspectionDataView.Input}"
                                   IsChecked="{Binding IsInspectionInputView, Mode=OneWay}" AutomationProperties.AutomationId="ViewerInspectionInput" />
@@ -408,8 +416,8 @@
             <Border Width="350" MaxHeight="580" Padding="16" Background="{DynamicResource ThreeD.PanelBrush}" BorderBrush="{DynamicResource ThreeD.DividerBrush}" BorderThickness="1" CornerRadius="6" TextElement.Foreground="{DynamicResource ThreeD.PrimaryTextBrush}" KeyboardNavigation.TabNavigation="Cycle">
                 <Border.InputBindings><KeyBinding Key="Escape" Command="{Binding ToggleViewerHelpCommand}" /></Border.InputBindings>
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
-                    <TextBlock FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12" Text="{views:ThreeDText Key=ThreeD.Viewer.Help, Korean='뷰어 사용법', English='Viewer help'}" />
-                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Text="{views:ThreeDText Key=ThreeD.Viewer.MouseHelp, Korean='왼쪽 드래그: 선택한 회전·이동 도구. 휠: 확대·축소. 오른쪽 클릭: 뷰어 메뉴. 큐브 면: 표준 시점. 초기화: 전체 형상을 초기 시점으로 맞춤.', English='Left drag: rotate or move with the selected tool. Wheel: zoom. Right click: viewer menu. Cube face: standard view. Home: fit the complete shape to its initial view.'}" />
+                    <TextBlock FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12" Text="{views:ThreeDText Key=ThreeD.Viewer.Help, Korean='Viewer 사용법', English='Viewer help'}" />
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Text="{views:ThreeDText Key=ThreeD.Viewer.MouseHelp, Korean='왼쪽 드래그: 선택한 회전·이동 모드. 휠: 확대·축소. 오른쪽 클릭: Viewer 메뉴. 큐브 면: 표준 시점. 초기화: 전체 형상을 초기 시점으로 맞춤.', English='Left drag: rotate or move with the selected tool. Wheel: zoom. Right click: viewer menu. Cube face: standard view. Home: fit the complete shape to its initial view.'}" />
                     <TextBlock FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" Typography.NumeralAlignment="Tabular" TextWrapping="Wrap" LineHeight="24" Text="{views:ThreeDText Key=ThreeD.Viewer.KeyboardHelp, Korean='F  전체 맞춤&#xA;R  회전&#xA;M  이동&#xA;1  3D 단일 창&#xA;2  높이 영상&#xA;3  3D + 높이&#xA;Ctrl+1  1개 창&#xA;Ctrl+2  좌우 2개 창&#xA;Ctrl+4  4개 창&#xA;Esc  현재 두 점 측정 취소', English='F  Fit all&#xA;R  Rotate&#xA;M  Move&#xA;1  Single 3D pane&#xA;2  Height image&#xA;3  3D + height&#xA;Ctrl+1  One pane&#xA;Ctrl+2  Two side-by-side panes&#xA;Ctrl+4  Four panes&#xA;Esc  Cancel the current two-point measurement'}" />
                     <Button x:Name="ViewerHelpCloseButton" Command="{Binding ToggleViewerHelpCommand}" Content="{views:ThreeDText Key=ThreeD.Common.Close, Korean='닫기', English='Close'}" />
                 </StackPanel></ScrollViewer>
@@ -421,7 +429,7 @@
             </Style.Triggers></Style></Border.Style>
             <TextBlock Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" TextWrapping="Wrap">
                 <TextBlock.Style><Style TargetType="TextBlock">
-                    <Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Inspection.NoInput, Korean='검사할 파일을 추가하고 선택하세요.', English='Add and select an inspection file.'}" />
+                    <Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Inspection.NoInput, Korean='검사 파일 미선택', English='No inspection file selected'}" />
                     <Style.Triggers><DataTrigger Binding="{Binding IsValidationSampleView}" Value="True"><Setter Property="Text" Value="{Binding Localization.ValidationSetNoSelection}" /></DataTrigger></Style.Triggers>
                 </Style></TextBlock.Style>
             </TextBlock>

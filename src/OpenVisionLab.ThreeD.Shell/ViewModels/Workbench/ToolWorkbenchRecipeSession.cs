@@ -16,6 +16,8 @@ internal sealed class ToolWorkbenchRecipeSession
 
     public string? Description { get; private set; }
 
+    public ToolRecipeGroupCalculation? GroupCalculation { get; set; }
+
     public string? Path { get; private set; }
 
     public string? SavedSha256 { get; private set; }

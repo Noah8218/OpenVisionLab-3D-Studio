@@ -187,14 +187,14 @@
                                 </Button>
                                 <Grid Grid.Column="1" Margin="8,0,0,0">
 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="43.61" /></Grid.RowDefinitions>
-<Grid Margin="0,0,0,1"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+<Grid Margin="-4,0,0,1"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
 <Ellipse x:Name="GalleryTypeMarker" Width="8" Height="8" Margin="0,0,5,0" VerticalAlignment="Center" IsHitTestVisible="False"><Ellipse.Style><Style TargetType="Ellipse"><Setter Property="Fill" Value="{DynamicResource ThreeD.AccentBrush}" /><Style.Triggers>
 <DataTrigger Binding="{Binding Contract}" Value="SignedDeltaHeightField"><Setter Property="Fill" Value="{StaticResource GalleryDeviationBrush}" /></DataTrigger>
 <DataTrigger Binding="{Binding Contract}" Value="ConnectedRegionArtifact"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
 <DataTrigger Binding="{Binding Contract}" Value="EditableRegionArtifact"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
 </Style.Triggers></Style></Ellipse.Style></Ellipse>
 <Rectangle Width="8" Height="8" Margin="0,0,5,0" VerticalAlignment="Center" Fill="#B192E8" IsHitTestVisible="False"><Rectangle.Style><Style TargetType="Rectangle"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding Contract}" Value="ConnectedRegionArtifact"><Setter Property="Visibility" Value="Visible" /></DataTrigger><DataTrigger Binding="{Binding Contract}" Value="EditableRegionArtifact"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></Rectangle.Style></Rectangle>
-<TextBlock Grid.Column="1" Text="{Binding GalleryName}" Style="{StaticResource GalleryTitleStyle}" />
+<TextBlock Grid.Column="1" Text="{Binding GalleryName}" FontSize="11" Style="{StaticResource GalleryTitleStyle}" />
 </Grid>
 <TextBlock Grid.Row="1" Margin="0,0,0,1" Text="{Binding GalleryMetadata}" ToolTip="{Binding GalleryIdentitySummary}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Style="{StaticResource GalleryMetadataStyle}" />
 <StackPanel Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Bottom">
@@ -239,7 +239,7 @@
 <TextBlock FontSize="12" Text="{Binding Source.Name}" TextWrapping="Wrap" LineHeight="19.2" LineStackingStrategy="BlockLineHeight" />
 <TextBlock FontSize="12" TextWrapping="Wrap" LineHeight="19.2" LineStackingStrategy="BlockLineHeight"><Run Text="{Binding SourceQuality.Report.Grid.Width, Mode=OneWay, FallbackValue=—}" /><Run Text=" × " /><Run Text="{Binding SourceQuality.Report.Grid.Height, Mode=OneWay, FallbackValue=—}" /><Run Text=" · " /><Run Text="{Binding Source.Unit, Mode=OneWay}" /></TextBlock>
 <TextBlock FontSize="12" Text="{Binding SourceContractSummary}" TextWrapping="Wrap" LineHeight="19.2" LineStackingStrategy="BlockLineHeight" />
-<TextBlock FontSize="12" Text="{views:ThreeDText Key=ThreeD.Data.RoiHint, Korean='ROI는 뷰어에서 선택하고 도구 설정에서 연결합니다.', English='Select an ROI in the viewer and connect it in tool settings.'}" TextWrapping="Wrap" LineHeight="19.2" LineStackingStrategy="BlockLineHeight" />
+<TextBlock FontSize="12" Text="{views:ThreeDText Key=ThreeD.Data.RoiHint, Korean='Viewer에서 ROI 선택 후 Tool 설정에서 연결', English='Select ROI in the viewer and link it in tool settings'}" TextWrapping="Wrap" LineHeight="19.2" LineStackingStrategy="BlockLineHeight" />
 </StackPanel></ScrollViewer>
 </Expander>
         <Expander x:Name="RecipeDataInformation" Grid.Row="2" Header="{views:ThreeDText Key=ThreeD.Data.Information, Korean='입력 · ROI 정보', English='Input and ROI information'}" IsExpanded="False" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThreeD.SoftDividerBrush}" FontSize="12">

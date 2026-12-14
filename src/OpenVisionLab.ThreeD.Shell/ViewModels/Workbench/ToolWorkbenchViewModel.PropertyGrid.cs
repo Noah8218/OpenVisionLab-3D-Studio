@@ -227,14 +227,14 @@ public sealed partial class ToolWorkbenchViewModel
 
     public string RecipePreviewIdentitySummary => recipePreviewIdentityState switch
     {
-        RecipePreviewIdentityState.LoadingVerified => Localize("레시피 입력과 현재 C3D 파일을 확인하고 있습니다.", "Verifying the recipe input against the current C3D file."),
-        RecipePreviewIdentityState.LoadingUnverified => Localize("저장된 입력 식별 정보가 없어 현재 파일을 미리 봅니다.", "Previewing the current file; the recipe has no complete input identity."),
-        RecipePreviewIdentityState.Verified => Localize("현재 C3D 파일이 레시피의 저장 입력과 일치합니다.", "The current C3D file matches the recipe's saved input."),
-        RecipePreviewIdentityState.Unverified => Localize("미리보기 전용 · 저장 입력과의 동일성은 확인되지 않았습니다.", "Preview only · the saved input identity could not be confirmed."),
-        RecipePreviewIdentityState.Missing => Localize("저장된 입력 파일을 찾을 수 없습니다.", "The saved input file is unavailable."),
-        RecipePreviewIdentityState.Unsupported => Localize("C3D 입력만 미리 볼 수 있습니다.", "Only C3D inputs can be previewed."),
-        RecipePreviewIdentityState.Failed => Localize("입력 미리보기를 사용할 수 없습니다. 뷰어 오류를 확인하세요.", "Input preview is unavailable. Check the Viewer error."),
-        _ => Localize("레시피를 선택하면 저장된 입력을 미리 봅니다.", "Select a recipe to preview its saved input.")
+        RecipePreviewIdentityState.LoadingVerified => Localize("현재 C3D와 레시피 입력 대조 중", "Verifying the recipe input against the current C3D file."),
+        RecipePreviewIdentityState.LoadingUnverified => Localize("저장 입력 식별 정보 없음 · 현재 파일 미리보기", "Previewing the current file; the recipe has no complete input identity."),
+        RecipePreviewIdentityState.Verified => Localize("현재 C3D와 저장 입력 일치", "The current C3D file matches the recipe's saved input."),
+        RecipePreviewIdentityState.Unverified => Localize("미리보기 전용 · 저장 입력 일치 여부 미확인", "Preview only · the saved input identity could not be confirmed."),
+        RecipePreviewIdentityState.Missing => Localize("저장된 입력 파일 없음", "The saved input file is unavailable."),
+        RecipePreviewIdentityState.Unsupported => Localize("C3D 입력만 미리보기 가능", "Only C3D inputs can be previewed."),
+        RecipePreviewIdentityState.Failed => Localize("입력 미리보기 불가 · Viewer 오류 확인", "Input preview unavailable. Check the viewer error."),
+        _ => Localize("미리볼 레시피 선택", "Select a recipe to preview its saved input.")
     };
 
     public ToolRecipeStep? SelectedBrowsedStep
@@ -592,7 +592,7 @@ public sealed partial class ToolWorkbenchViewModel
     {
         if (IsReadOnlySampleView)
         {
-            message = Localization.ResultsWorkspaceImmutable;
+            message = Localize("검사 기록은 읽기 전용 · ROI와 설정은 티칭에서 수정", "Read-only record. Edit ROIs and settings in Teach.");
             return false;
         }
         if (SelectedPipelineStep is not { } step)
@@ -985,12 +985,26 @@ public sealed record ToolWorkbenchRecentRecipeItem(string Path, string Name, boo
 
     public bool HasModifiedDate => LastModifiedUtc != DateTime.MinValue;
 
+    public bool HasDescription => !string.IsNullOrWhiteSpace(Description);
+
+    public string ModifiedLocalText
+    {
+        get
+        {
+            var timestamp = LastModifiedUtc;
+            return timestamp == DateTime.MinValue
+                ? string.Empty
+                : timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
     public static ToolWorkbenchRecentRecipeItem From(string path)
     {
         var fileName = System.IO.Path.GetFileNameWithoutExtension(path);
+        var displayName = OperatorFileDisplayName.FromPath(path);
         if (!File.Exists(path))
         {
-            return new ToolWorkbenchRecentRecipeItem(path, fileName, false)
+            return new ToolWorkbenchRecentRecipeItem(path, displayName, false)
             {
                 SearchContent = BuildSearchContent(path, fileName, null)
             };
@@ -1001,7 +1015,7 @@ public sealed record ToolWorkbenchRecentRecipeItem(string Path, string Name, boo
             var document = ToolRecipeDocumentStore.Load(path);
             return new ToolWorkbenchRecentRecipeItem(
                 path,
-                string.IsNullOrWhiteSpace(document.Name) ? fileName : document.Name,
+                string.IsNullOrWhiteSpace(document.Name) ? displayName : document.Name,
                 true)
             {
                 Category = document.Category ?? string.Empty,
@@ -1014,7 +1028,7 @@ public sealed record ToolWorkbenchRecentRecipeItem(string Path, string Name, boo
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or ArgumentException or NotSupportedException or System.Text.Json.JsonException or InvalidDataException)
         {
-            return new ToolWorkbenchRecentRecipeItem(path, fileName, true)
+            return new ToolWorkbenchRecentRecipeItem(path, displayName, true)
             {
                 SearchContent = BuildSearchContent(path, fileName, null)
             };

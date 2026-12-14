@@ -172,8 +172,9 @@ internal static class RunRecordHistoryVerification
             Check(
                 "schema 1.5 record loads into ordered Run Record view",
                 viewModel.InspectionSteps.Count == 1
-                && viewModel.InspectionStepSummary.Contains("1.5", StringComparison.Ordinal)
-                && viewModel.InspectionStepSummary.Contains("Pass", StringComparison.Ordinal)
+                && IsOperatorSummary(viewModel.InspectionStepSummary, "Pass")
+                && directlyRead is { SchemaVersion: "1.5", RunId: "run-first" }
+                && viewModel.RecentRunRecords.Any(item => item.Name == "source.c3d" && PathsEqual(item.Path, first.Json))
                 && viewModel.InspectionSteps[0].Timing is "사용 불가" or "Unavailable"
                 && viewModel.SourceQualityState == "Unavailable"
                 && (viewModel.SourceQualitySummary.Contains(
@@ -202,7 +203,7 @@ internal static class RunRecordHistoryVerification
                         "MinimumThickness=1.5",
                         StringComparison.Ordinal))
                 && viewModel.ThresholdCorrectionItems.Any(item =>
-                    item.Label == "Development"
+                    item.Label == "Tuning"
                     && item.Evidence.Contains(
                         "Mismatch 1->0",
                         StringComparison.Ordinal)
@@ -210,7 +211,7 @@ internal static class RunRecordHistoryVerification
                         new string('D', 64),
                         StringComparison.Ordinal))
                 && viewModel.ThresholdCorrectionItems.Any(item =>
-                    item.Label == "Held-out"
+                    item.Label == "Test"
                     && item.Evidence.Contains(
                         new string('H', 64),
                         StringComparison.Ordinal)),
@@ -282,12 +283,13 @@ internal static class RunRecordHistoryVerification
                 includeOutputHash: false,
                 thresholdCorrection: null);
             var loadedSecond = viewModel.LoadRunRecord(second.Json, out var secondMessage);
+            var secondRecord = persistence.Read(second.Json);
             Check(
                 "schema 1.3 record remains readable and moves to recent first",
                 loadedSecond
                 && viewModel.InspectionSteps.Count == 1
-                && viewModel.InspectionStepSummary.Contains("1.3", StringComparison.Ordinal)
-                && viewModel.InspectionStepSummary.Contains("Fail", StringComparison.Ordinal)
+                && IsOperatorSummary(viewModel.InspectionStepSummary, "Fail")
+                && secondRecord is { SchemaVersion: "1.3", RunId: "run-second" }
                 && viewModel.ThresholdCorrectionState == "Unavailable"
                 && viewModel.SourceQualityState == "Unavailable"
                 && viewModel.RecentRunRecords.Count == 2
@@ -297,20 +299,32 @@ internal static class RunRecordHistoryVerification
             var invalidPath = Path.Combine(fixtureRoot, "invalid.json");
             File.WriteAllText(invalidPath, "{ invalid");
             var previousPath = viewModel.SelectedRecentRunRecord?.Path;
+            var previousSummary = viewModel.InspectionStepSummary;
+            var previousSteps = viewModel.InspectionSteps.ToArray();
+            var previousSecondBytes = File.ReadAllBytes(second.Json);
             var invalidLoaded = viewModel.LoadRunRecord(invalidPath, out var invalidMessage);
             Check(
                 "invalid JSON is rejected without replacing the current record",
                 !invalidLoaded
                 && PathsEqual(viewModel.SelectedRecentRunRecord?.Path, previousPath)
-                && viewModel.InspectionStepSummary.Contains("1.3", StringComparison.Ordinal),
+                && viewModel.InspectionStepSummary == previousSummary
+                && viewModel.InspectionSteps.SequenceEqual(previousSteps)
+                && File.ReadAllBytes(second.Json).SequenceEqual(previousSecondBytes),
                 invalidMessage);
 
             var firstRecent = viewModel.RecentRunRecords.Single(item => PathsEqual(item.Path, first.Json));
+            var firstBytes = File.ReadAllBytes(first.Json);
+            var queueState = csvQueue.Samples.Select(sample => (sample.State, sample.RunId, sample.RunRecordPath)).ToArray();
+            var recipeState = (viewModel.Workbench.RecipePath, viewModel.Workbench.IsDirty);
             viewModel.OpenRecentRunRecordCommand.Execute(firstRecent);
             Check(
                 "recent selection reopens the exact record without executing inspection",
                 PathsEqual(viewModel.SelectedRecentRunRecord?.Path, first.Json)
-                && viewModel.InspectionStepSummary.Contains("1.5", StringComparison.Ordinal)
+                && IsOperatorSummary(viewModel.InspectionStepSummary, "Pass")
+                && persistence.Read(first.Json) is { SchemaVersion: "1.5", RunId: "run-first" }
+                && File.ReadAllBytes(first.Json).SequenceEqual(firstBytes)
+                && csvQueue.Samples.Select(sample => (sample.State, sample.RunId, sample.RunRecordPath)).SequenceEqual(queueState)
+                && (viewModel.Workbench.RecipePath, viewModel.Workbench.IsDirty) == recipeState
                 && viewModel.ThresholdCorrectionState == "Available"
                 && viewModel.RecentRunRecords.Count == 2,
                 viewModel.InspectionStepSummary);
@@ -421,6 +435,11 @@ internal static class RunRecordHistoryVerification
         File.WriteAllText(json, JsonSerializer.Serialize(record, JsonOptions));
         return new FixturePaths(json, html, csv);
     }
+
+    private static bool IsOperatorSummary(string summary, string status) =>
+        summary.Contains(status, StringComparison.Ordinal)
+        && !new[] { "1.3", "1.5", "version", "버전", "schema", "스키마", "ov3d", "json" }
+            .Any(token => summary.Contains(token, StringComparison.OrdinalIgnoreCase));
 
     private static ThresholdFixture CreateThresholdCorrectionFixture(
         string root)

@@ -87,7 +87,7 @@ public sealed partial class ToolWorkbenchViewModel
     private (bool CanRun, string Message) GetInspectionQueueRecipeReadiness(ToolRecipeDocument document)
     {
         if (document.Steps.FirstOrDefault(step => step.OutputEnabled && step.AcceptanceLimitsConfigured == false) is { } unconfigured)
-            return (false, Localize($"{unconfigured.ToolName}: 판정 규격을 설정하고 레시피를 저장하세요.", $"{unconfigured.ToolName}: Configure acceptance limits and save the recipe."));
+            return (false, Localize($"{unconfigured.ToolName} · 판정 규격 설정 및 레시피 저장 필요", $"{unconfigured.ToolName} · Set limits and save the recipe."));
         var canRun = TryGetOrderedRunCapability(document, out var message, inspectionInput: true);
         return (canRun, canRun
             ? Localize(
@@ -106,12 +106,12 @@ public sealed partial class ToolWorkbenchViewModel
         }
         if (!string.Equals(Path.GetExtension(sourcePath), ".c3d", StringComparison.OrdinalIgnoreCase))
         {
-            return (false, Localize("검사 입력은 C3D 파일이어야 합니다.", "Inspection input must be a C3D file."));
+            return (false, Localize("C3D 파일 필요", "Inspection input must be a C3D file."));
         }
         if (document.Source.GridWidth is not { } expectedWidth
             || document.Source.GridHeight is not { } expectedHeight)
         {
-            return (false, Localize("저장된 레시피의 기준 격자 정보가 없습니다.", "The saved recipe has no reference grid identity."));
+            return (false, Localize("기준 Grid 정보 없음", "The saved recipe has no reference grid identity."));
         }
 
         try
@@ -126,7 +126,7 @@ public sealed partial class ToolWorkbenchViewModel
                     $"Input grid is incompatible. Recipe: {expectedWidth} × {expectedHeight}; input: {identity.GridWidth} × {identity.GridHeight}."));
             }
 
-            return (true, Localize("입력 파일과 레시피 격자가 호환됩니다.", "Input file and recipe grid are compatible."));
+            return (true, Localize("입력 Grid 일치", "Input file and recipe grid are compatible."));
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException
@@ -532,15 +532,15 @@ public sealed partial class ToolWorkbenchViewModel
 
     internal static string MeasurementResultMessage(ToolResult result) => result.Message switch
     {
-        ToolRecipeStep.UnconfiguredAcceptanceMessage => ThreeDLocalization.Shared.Resolve("ThreeD.Workspace.UnconfiguredLimitsResult", "규격 미설정 · 측정값만 확인할 수 있습니다.", "Limits not configured · measurement values only."),
+        ToolRecipeStep.UnconfiguredAcceptanceMessage => ThreeDLocalization.Shared.Resolve("ThreeD.Workspace.UnconfiguredLimitsResult", "규격 미설정 · 측정값만 표시", "No limits set. Measurements only."),
         "All measured H-axis separations from the fitted reference surface are within limits." => ThreeDLocalization.Shared.Resolve("ThreeD.Workspace.ThicknessWithinLimits", "기준면과의 높이 차이가 모두 규격 안에 있습니다.", result.Message),
         "One or more measured H-axis separations from the reference surface exceed the limits." or
         "One or more measured H-axis separations from the fitted reference surface exceed the limits." => ThreeDLocalization.Shared.Resolve("ThreeD.Workspace.ThicknessOutsideLimits", "기준면과의 높이 차이 중 규격을 벗어난 값이 있습니다.", result.Message),
-        "Datum-plane raw-height residuals are within the local limit. Source C3D is unchanged." => ThreeDLocalization.Shared.Resolve("ThreeD.Workspace.DatumWithinLimits", "기준면 높이 편차가 규격 안에 있습니다.", "Datum-plane height deviation is within limits."),
+        "Datum-plane raw-height residuals are within the local limit. Source C3D is unchanged." => ThreeDLocalization.Shared.Resolve("ThreeD.Workspace.DatumWithinLimits", "기준면 높이 편차 · 규격 이내", "Datum-plane height deviation is within limits."),
         "Datum-plane raw-height residuals exceed the local limit. Source C3D is unchanged." => ThreeDLocalization.Shared.Resolve("ThreeD.Workspace.DatumOutsideLimits", "기준면 높이 편차가 규격을 벗어났습니다.", "Datum-plane height deviation exceeds the limit."),
         // 휨 SDK 메시지는 선언 단위가 문장 중간에 들어가므로 앞부분으로 구분한다. 한국어 화면에서만 바꾸고 원문은 결과에 그대로 남는다.
         var warpage when warpage.StartsWith("Warpage residuals are within tolerance.", StringComparison.Ordinal) =>
-            ThreeDLocalization.Shared.Resolve("ThreeD.Workspace.WarpageWithinLimits", "평면 대비 편차가 모두 규격 안에 있습니다.", result.Message),
+            ThreeDLocalization.Shared.Resolve("ThreeD.Workspace.WarpageWithinLimits", "평면 편차 전체 규격 이내", result.Message),
         var warpage when warpage.StartsWith("Warpage residuals are outside tolerance.", StringComparison.Ordinal) =>
             ThreeDLocalization.Shared.Resolve("ThreeD.Workspace.WarpageOutsideLimits", "평면 대비 편차가 규격을 벗어났습니다.", result.Message),
         // 기준면 RMS 상한을 넘어 두께 대신 오류가 된 경우. 숫자는 원문에서 가져온다.
@@ -626,7 +626,7 @@ public sealed partial class ToolWorkbenchViewModel
                 : step.ToolId == ToolRecipeNinePointSurfaceCompensationExecution.ToolId ? Localize("9점 기준면 편차(P–V)", "9-point plane deviation (P–V)")
                 : step.ToolId == "filter" ? Localization.SelectedToolOutputCellsLabel : Localization.SelectedToolOutputValueLabel,
             ResultStatus = Localize("계산됨", "Calculated"),
-            Reason = step.ToolId == "height-difference-edge" ? Localize("에지 포인트를 계산했습니다.", "Edge points calculated.")
+            Reason = step.ToolId == "height-difference-edge" ? Localize("Edge 추출 완료", "Edge points calculated.")
                 : step.ToolId == "filter" ? output.Reason : Localize("출력을 계산했습니다.", "Output calculated.")
         };
     }
@@ -651,7 +651,7 @@ public sealed partial class ToolWorkbenchViewModel
                 var stale = ReferenceEquals(edge, CurrentHeightDifferenceEdgeOutput) && IsEdgePreviewStale;
                 return new SelectedToolOutputEvidence(Localize("검출 포인트", "Detected points"), edge.Points.Count.ToString(CultureInfo.InvariantCulture), "count",
                     stale ? Localize("이전 결과 · 다시 실행 필요", "Previous result · Run again") : "Calculated",
-                    Reason: stale ? Localize("이전 입력 또는 조건의 결과", "Result from previous input or conditions") : Localize("에지 포인트를 계산했습니다.", "Edge points calculated."),
+                    Reason: stale ? Localize("이전 입력 또는 조건의 결과", "Result from previous input or conditions") : Localize("Edge 추출 완료", "Edge points calculated."),
                     HasExecutionResult: !IsEdgePreviewRunning);
             }
         }
@@ -696,7 +696,7 @@ public sealed partial class ToolWorkbenchViewModel
             return new SelectedToolOutputEvidence(
                 Localization.Resolve(
                     "ThreeD.Workbench.PhysicalEdgeGapFlushValidity",
-                    "측정 유효성",
+                    "측정 가능 여부",
                     "Measurement validity"),
                 state,
                 output?.Unit ?? string.Empty,

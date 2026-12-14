@@ -6,27 +6,30 @@ using OpenVisionLab.ThreeD.Reporting.RunRecords;
 
 internal static class RunRecordHistoryExecution
 {
+    private static readonly JsonSerializerOptions AnalysisOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+    };
+
     public static int Run(
         string rootPath,
-        string reportPath,
+        string? reportPath,
         RunRecordHistoryQueryOptions? options = null,
         string? csvReportPath = null,
-        string? jsonReportPath = null)
+        string? jsonReportPath = null,
+        string? htmlReportPath = null)
     {
         try
         {
-            EnsureDistinctReportPaths(rootPath, reportPath, csvReportPath, jsonReportPath);
+            EnsureDistinctReportPaths(rootPath, reportPath, csvReportPath, jsonReportPath, options?.LotsPath, htmlReportPath);
             var result = RunRecordHistoryQuery.Read(rootPath, options);
-            WriteReport(reportPath, result);
-            if (csvReportPath is not null)
-            {
-                WriteCsvReport(csvReportPath, result);
-            }
-
-            if (jsonReportPath is not null)
-            {
-                WriteJsonReport(jsonReportPath, result);
-            }
+            var overwrite = htmlReportPath is null;
+            var html = htmlReportPath is null ? null : RunRecordHistoryHtml.Create(result);
+            if (reportPath is not null) WriteAtomically(reportPath, CreateLines(result), overwrite);
+            if (csvReportPath is not null) WriteAtomically(csvReportPath, CreateCsvLines(result), overwrite);
+            if (jsonReportPath is not null) WriteAtomically(jsonReportPath, [CreateJson(result)], overwrite);
+            if (htmlReportPath is not null) WriteAtomically(htmlReportPath, [html!], overwrite: false);
 
             Console.WriteLine(
                 $"Run Record history: {result.Records.Count} record(s), "
@@ -39,20 +42,50 @@ internal static class RunRecordHistoryExecution
                 or UnauthorizedAccessException
                 or InvalidDataException
                 or ArgumentException
-                or NotSupportedException)
+                or NotSupportedException
+                or JsonException)
         {
             Console.Error.WriteLine(exception.Message);
             return 1;
         }
     }
 
+    public static int RunReferenceTrend(string manifestPath, string reportPath)
+    {
+        try
+        {
+            if (!string.Equals(Path.GetExtension(reportPath), ".html", StringComparison.OrdinalIgnoreCase)
+                || File.Exists(reportPath) || Directory.Exists(reportPath))
+            {
+                throw new InvalidDataException("Choose a new .html file for the reference trend.");
+            }
+
+            var html = ReferenceTrendReport.Create(manifestPath);
+            WriteAtomically(reportPath, [html], overwrite: false);
+            Console.WriteLine($"Reference trend: {Path.GetFullPath(reportPath)}");
+            return 0;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or InvalidDataException or ArgumentException or NotSupportedException or JsonException)
+        {
+            Console.Error.WriteLine($"Reference trend: {exception.Message}");
+            return 1;
+        }
+    }
+
     private static void EnsureDistinctReportPaths(
         string rootPath,
-        string reportPath,
+        string? reportPath,
         string? csvReportPath,
-        string? jsonReportPath)
+        string? jsonReportPath,
+        string? lotsPath,
+        string? htmlReportPath)
     {
-        var fullPaths = new[] { reportPath, csvReportPath, jsonReportPath }
+        if (htmlReportPath is null) ArgumentException.ThrowIfNullOrWhiteSpace(reportPath);
+        else if (!string.Equals(Path.GetExtension(htmlReportPath), ".html", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose a new .html file for the history report.");
+
+        var fullPaths = new[] { reportPath, csvReportPath, jsonReportPath, htmlReportPath }
             .Where(path => path is not null)
             .Select(path => Path.GetFullPath(path!))
             .ToArray();
@@ -66,6 +99,13 @@ internal static class RunRecordHistoryExecution
         var fullRootPath = Path.GetFullPath(rootPath);
         foreach (var fullPath in fullPaths)
         {
+            if (htmlReportPath is not null && (File.Exists(fullPath) || Directory.Exists(fullPath)
+                || fullPath[Path.GetPathRoot(fullPath)!.Length..].Contains(':')))
+                throw new ArgumentException("History HTML and accompanying reports require new files.");
+
+            if (lotsPath is not null && string.Equals(fullPath, Path.GetFullPath(lotsPath), StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Run Record history reports must not replace the lot manifest.");
+
             if (!string.Equals(Path.GetFileName(fullPath), "run-record.json", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -83,24 +123,10 @@ internal static class RunRecordHistoryExecution
         }
     }
 
-    private static void WriteReport(
-        string reportPath,
-        RunRecordHistoryQueryResult result) =>
-        WriteAtomically(reportPath, CreateLines(result));
-
-    private static void WriteCsvReport(
-        string reportPath,
-        RunRecordHistoryQueryResult result) =>
-        WriteAtomically(reportPath, CreateCsvLines(result));
-
-    private static void WriteJsonReport(
-        string reportPath,
-        RunRecordHistoryQueryResult result) =>
-        WriteAtomically(reportPath, [CreateJson(result)]);
-
     private static void WriteAtomically(
         string reportPath,
-        IEnumerable<string> lines)
+        IEnumerable<string> lines,
+        bool overwrite = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reportPath);
         ArgumentNullException.ThrowIfNull(lines);
@@ -133,7 +159,7 @@ internal static class RunRecordHistoryExecution
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(temporaryPath, fullReportPath, overwrite: true);
+            File.Move(temporaryPath, fullReportPath, overwrite);
         }
         finally
         {
@@ -184,7 +210,7 @@ internal static class RunRecordHistoryExecution
         var summary = RunRecordHistoryQuery.Summarize(result);
         var projection = new
         {
-            schemaVersion = 1,
+            schemaVersion = result.Analysis is null ? 1 : 2,
             rootPath = result.RootPath,
             candidateCount = result.CandidateCount,
             stagingPathCount = result.StagingPathCount,
@@ -231,9 +257,15 @@ internal static class RunRecordHistoryExecution
             }).ToArray()
         };
 
-        return JsonSerializer.Serialize(
-            projection,
-            new JsonSerializerOptions { WriteIndented = true });
+        var output = new JsonSerializerOptions { WriteIndented = true };
+        if (result.Analysis is null) return JsonSerializer.Serialize(projection, output);
+
+        var document = JsonSerializer.SerializeToNode(projection)!;
+        document["analysis"] = JsonSerializer.SerializeToNode(result.Analysis, AnalysisOptions);
+        var records = document["records"]!.AsArray();
+        for (var i = 0; i < result.Records.Count; i++)
+            records[i]!["detail"] = JsonSerializer.SerializeToNode(result.Records[i].Detail, AnalysisOptions);
+        return document.ToJsonString(output);
     }
 
     private static IEnumerable<string> CreateLines(
@@ -248,6 +280,8 @@ internal static class RunRecordHistoryExecution
         yield return $"Issues|{result.Issues.Count.ToString(CultureInfo.InvariantCulture)}";
         yield return $"Filter|status={FormatFilter(result.Filter.Status?.ToString())}|tool={FormatFilter(result.Filter.ToolName)}|fromUtc={FormatFilter(result.Filter.FromUtc)}|toUtc={FormatFilter(result.Filter.ToUtc)}";
         yield return $"FilteredOut|{result.FilteredOutRecordCount.ToString(CultureInfo.InvariantCulture)}";
+        if (result.Analysis is { } analysis)
+            yield return $"Analysis|{Escape(JsonSerializer.Serialize(analysis, AnalysisOptions))}";
         yield return string.Create(
             CultureInfo.InvariantCulture,
             $"ElapsedSummary|records={summary.RecordCount}|totalMs={Format(summary.TotalElapsedMilliseconds)}|minMs={FormatNullable(summary.MinimumElapsedMilliseconds)}|maxMs={FormatNullable(summary.MaximumElapsedMilliseconds)}|averageMs={FormatNullable(summary.AverageElapsedMilliseconds)}|saturated={summary.ElapsedSaturated}");
@@ -261,6 +295,8 @@ internal static class RunRecordHistoryExecution
 
         foreach (var record in result.Records)
         {
+            if (record.Detail is { } detail)
+                yield return $"Detail|runId={Escape(record.RunId)}|{Escape(JsonSerializer.Serialize(detail, AnalysisOptions))}";
             yield return string.Create(
                 CultureInfo.InvariantCulture,
                 $"Record|runId={Escape(record.RunId)}|schema={Escape(record.SchemaVersion)}|recordedAtUtc={record.RecordedAtUtc:O}|status={record.Status}|tool={Escape(record.ToolName)}|recipe={Escape(record.RecipePath)}|sourceEntity={Escape(record.SourceEntityId)}|source={Escape(record.SourcePath)}|elapsedMs={record.ElapsedMilliseconds:G17}|steps={record.StepCount}|json={Escape(record.JsonPath)}");

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Viewer.Rendering;
 
@@ -11,7 +12,7 @@ namespace OpenVisionLab.ThreeD.Viewer.Loading;
 /// 탭을 오가면 같은 파일이 뷰어에 계속 다시 표시되는데, 그때마다 11MB를 읽어 통계·해시·표시 점을
 /// 다시 만들면 UI 스레드가 수백 ms 멈춘다. <see cref="C3DHeightGrid"/>는 불변 snapshot이라
 /// 여러 뷰어가 같은 인스턴스를 공유해도 값이 바뀌지 않는다.
-/// 같은 경로의 파일이 바뀌면 크기나 수정 시각이 달라져 새로 읽는다.
+/// 크기와 수정 시각이 같은 교체 파일도 구분하도록 재사용 전에 실제 바이트의 SHA-256을 대조한다.
 /// </summary>
 internal static class C3DSourceLoadCache
 {
@@ -33,6 +34,7 @@ internal static class C3DSourceLoadCache
         CancellationToken cancellationToken = default,
         IProgress<double>? progress = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var info = new FileInfo(fullPath);
         if (!info.Exists || info.Length > MaximumCachedFileBytes)
         {
@@ -41,6 +43,7 @@ internal static class C3DSourceLoadCache
         }
 
         var key = new Key(fullPath.ToUpperInvariant(), info.Length, info.LastWriteTimeUtc.Ticks, maximumRenderedPoints);
+        C3DHeightGrid? candidate = null;
         lock (Gate)
         {
             var index = Entries.FindIndex(entry => entry.Key == key);
@@ -49,8 +52,19 @@ internal static class C3DSourceLoadCache
                 var hit = Entries[index];
                 Entries.RemoveAt(index);
                 Entries.Insert(0, hit);
+                candidate = hit.Grid;
+            }
+        }
+
+        if (candidate is not null)
+        {
+            using var stream = File.OpenRead(fullPath);
+            var hash = SHA256.HashDataAsync(stream, cancellationToken).GetAwaiter().GetResult();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.Equals(Convert.ToHexString(hash), candidate.ContentSha256, StringComparison.OrdinalIgnoreCase))
+            {
                 progress?.Report(100.0);
-                return hit.Grid;
+                return candidate;
             }
         }
 

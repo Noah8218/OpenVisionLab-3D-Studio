@@ -6,6 +6,8 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -14,6 +16,7 @@ using OpenVisionLab.ThreeD.Presentation.Commands;
 using OpenVisionLab.ThreeD.Shell.Dialogs;
 using OpenVisionLab.ThreeD.Shell.ViewModels.Integration;
 using OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
+using OpenVisionLab.ThreeD.Shell.Verification.Smoke;
 using OpenVisionLab.ThreeD.Shell.Views.Integration;
 using OpenVisionLab.ThreeD.Shell.Views.Recipe;
 using OpenVisionLab.ThreeD.Shell.Views.Shell;
@@ -251,6 +254,226 @@ internal static class PathInputVerification
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(reportPath))!);
         File.WriteAllLines(reportPath, lines);
         return total > 0 && passed == total;
+    }
+
+    public static bool VerifyFocus(string reportPath, out string summary)
+    {
+        var fullReport = Path.GetFullPath(reportPath);
+        var root = Path.ChangeExtension(fullReport, null);
+        Directory.CreateDirectory(root);
+        var lines = new List<string>
+        {
+            $"Assembly: {typeof(PathInputVerification).Assembly.Location}",
+            "Scope: live WPF Window, routed focus traversal and selection, mock browse cancellation. No physical keyboard, clipboard, native dialog or inspection."
+        };
+        var passed = 0;
+        var total = 0;
+        var originalLanguage = OpenVisionLanguageService.CurrentLanguage;
+        var originalShutdownMode = Application.Current.ShutdownMode;
+        var initialWindowCount = Application.Current.Windows.Count;
+        Window? window = null;
+        ThreeDIntegrationViewModel? integration = null;
+        void Check(string name, bool condition, string detail = "")
+        {
+            total++;
+            if (condition) passed++;
+            lines.Add($"{(condition ? "PASS" : "FAIL")} | {name} | {detail}");
+        }
+        void Layout()
+        {
+            Application.Current.Dispatcher.Invoke(DispatcherPriority.ContextIdle, new Action(() => { }));
+            window!.UpdateLayout();
+        }
+        try
+        {
+            Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            if (!ShellWindowNativeInterop.TryGetLeftmostWorkArea(out var workArea))
+            {
+                throw new InvalidOperationException("Leftmost work area could not be measured.");
+            }
+            var longPart = new string('가', 160);
+            var parentA = Path.Combine(root, longPart, "한글 부모 A");
+            var parentB = Path.Combine(root, longPart, "한글 부모 B");
+            var first = Path.Combine(parentA, "같은 측정 파일.C3D");
+            var second = Path.Combine(parentB, Path.GetFileName(first));
+            var missing = Path.Combine(parentB, "존재하지 않는 폴더");
+            Directory.CreateDirectory(parentA);
+            Directory.CreateDirectory(parentB);
+            // These files are path fixtures only. The controls never read them as C3D.
+            File.WriteAllText(first, "path fixture A");
+            File.WriteAllText(second, "path fixture B");
+            var settingsPath = Path.Combine(root, "exchange-settings.json");
+            integration = new ThreeDIntegrationViewModel(() => null, settingsPath);
+            var dialog = new SelectionDialog();
+            integration.SetDialogHost(dialog);
+            var browseCount = 0;
+            var browse = new RelayCommand(_ =>
+            {
+                browseCount++;
+                integration.BrowseExchangeRootCommand.Execute(null);
+            }, _ => integration.BrowseExchangeRootCommand.CanExecute(null));
+
+            foreach (var language in new[] { OpenVisionLanguage.Korean, OpenVisionLanguage.English })
+            foreach (var (width, height, size) in new[] { (1920, 1040, "wide"), (1280, 760, "compact") })
+            {
+                OpenVisionLanguageService.SetLanguage(language, save: false);
+                var scenario = $"{language}-{size}";
+                var isKorean = language == OpenVisionLanguage.Korean;
+                var browseText = isKorean ? "찾아보기" : "Browse";
+                var before = browseCount;
+                integration.ExchangeRoot = missing;
+                var a = new TextBlock { Text = first };
+                var b = new TextBlock { Text = second };
+                var locked = new TextBlock { Text = first };
+                var off = new TextBlock { Text = second };
+                PathInput Create(string name, object source, string property)
+                {
+                    var field = new PathInput { InputAutomationId = name, BrowseText = browseText, BrowseCommand = browse, Margin = new Thickness(0, 0, 0, 10) };
+                    field.SetBinding(PathInput.TextProperty, new Binding(property) { Source = source, Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
+                    return field;
+                }
+
+                var fieldA = Create("FocusPathA", a, nameof(TextBlock.Text));
+                var fieldB = Create("FocusPathB", b, nameof(TextBlock.Text));
+                var readOnly = Create("FocusReadOnly", locked, nameof(TextBlock.Text));
+                readOnly.IsReadOnly = true;
+                var directory = Create("FocusMissingDirectory", integration, nameof(ThreeDIntegrationViewModel.ExchangeRoot));
+                var disabled = Create("FocusDisabled", off, nameof(TextBlock.Text));
+                disabled.IsEnabled = false;
+                var anchor = new Button { Content = isKorean ? "다음 입력" : "Next field", HorizontalAlignment = HorizontalAlignment.Left };
+                var panel = new StackPanel { Children = { fieldA, fieldB, readOnly, directory, disabled, anchor } };
+                var surface = new Border { Padding = new Thickness(24), Background = (Brush)Application.Current.FindResource("ThreeD.PanelBrush"), Child = panel };
+                window = new Window
+                {
+                    Title = "Path input focus verification", Content = surface, Width = width, Height = height,
+                    Left = workArea.Left + 8, Top = workArea.Top + 8, WindowStyle = WindowStyle.None,
+                    WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ResizeMode = ResizeMode.NoResize
+                };
+                window.Show();
+                Layout();
+                File.AppendAllLines(fullReport + ".monitor.txt", [scenario]);
+                ShellWindowNativeInterop.AppendWindowMonitorEvidence(window, fullReport + ".monitor.txt");
+                var handle = new WindowInteropHelper(window).Handle;
+                var bounds = new Rect(window.Left, window.Top, window.ActualWidth, window.ActualHeight);
+                Check($"{scenario} mounted at requested size on leftmost monitor",
+                    handle != IntPtr.Zero && ShellWindowNativeInterop.TryGetWindowWorkArea(handle, out var actualArea)
+                    && actualArea == workArea && workArea.IntersectsWith(bounds)
+                    && window.ActualWidth == width && window.ActualHeight == height,
+                    $"window={bounds}; workArea={workArea}; DPI={VisualTreeHelper.GetDpi(window).PixelsPerInchX}; active={window.IsActive}");
+
+                var editorA = Editor(fieldA);
+                var editorB = Editor(fieldB);
+                var readOnlyEditor = Editor(readOnly);
+                var directoryEditor = Editor(directory);
+                var browseA = Browse(fieldA);
+                var browseDirectory = Browse(directory);
+                anchor.Focus();
+                Layout();
+                Check($"{scenario} same leaf stays distinct and complete",
+                    Path.GetFileName(first) == Path.GetFileName(second)
+                    && Summary(fieldA).Contains("한글 부모 A", StringComparison.Ordinal)
+                    && Summary(fieldB).Contains("한글 부모 B", StringComparison.Ordinal)
+                    && Equals(editorA.ToolTip, first) && Equals(editorB.ToolTip, second)
+                    && editorA.Text == first && editorB.Text == second && first.Contains(longPart, StringComparison.Ordinal));
+                Check($"{scenario} browse caption and missing path",
+                    Equals(browseA.Content, browseText) && directoryEditor.Text == missing && !Directory.Exists(missing));
+
+                var focusA = editorA.Focus();
+                Layout();
+                Check($"{scenario} focused editor shows selectable original",
+                    focusA && editorA.IsKeyboardFocused && SummaryVisibility(fieldA) == Visibility.Collapsed
+                    && editorA.Foreground is SolidColorBrush activeBrush && activeBrush.Color.A > 0 && editorA.Text == first);
+                var forwardA = Move(editorA, FocusNavigationDirection.Next, browseA);
+                var forwardB = Move(browseA, FocusNavigationDirection.Next, editorB);
+                var backwardBrowse = Move(editorB, FocusNavigationDirection.Previous, browseA);
+                var backwardA = Move(browseA, FocusNavigationDirection.Previous, editorA);
+                Check($"{scenario} Tab and reverse Tab regain the same original",
+                    forwardA && forwardB && backwardBrowse && backwardA && editorA.Text == first && editorB.Text == second,
+                    $"next={forwardA}/{forwardB}; previous={backwardBrowse}/{backwardA}; focused={Keyboard.FocusedElement?.GetType().Name}");
+                var edited = first + ".edit";
+                editorA.SetCurrentValue(TextBox.TextProperty, edited);
+                editorA.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+                Layout();
+                var bindingUpdated = a.Text == edited;
+                a.Text = first;
+                Layout();
+                Check($"{scenario} edit and original restoration retain both bindings",
+                    bindingUpdated && editorA.Text == first && IsBound(fieldA) && IsBound(fieldB) && IsBound(directory));
+
+                var focusedReadOnly = readOnlyEditor.Focus();
+                ApplicationCommands.SelectAll.Execute(null, readOnlyEditor);
+                Layout();
+                Check($"{scenario} read-only original can be selected without browse",
+                    focusedReadOnly && readOnlyEditor.IsKeyboardFocused && readOnlyEditor.IsReadOnly && readOnlyEditor.SelectedText == first
+                    && !Browse(readOnly).IsEnabled && SummaryVisibility(readOnly) == Visibility.Collapsed,
+                    $"focus={focusedReadOnly}; selected={readOnlyEditor.SelectionLength}/{first.Length}");
+                Capture(surface, scenario + "-read-only-focus");
+                var movedToDirectory = Move(readOnlyEditor, FocusNavigationDirection.Next, directoryEditor);
+                var movedToBrowse = Move(directoryEditor, FocusNavigationDirection.Next, browseDirectory);
+                var skippedDisabled = Move(browseDirectory, FocusNavigationDirection.Next, anchor);
+                Check($"{scenario} Tab skips read-only browse and the disabled input",
+                    movedToDirectory && movedToBrowse && skippedDisabled && !Editor(disabled).IsEnabled
+                    && !Browse(disabled).IsEnabled && Editor(disabled).Text == second && Equals(Editor(disabled).ToolTip, second)
+                    && SummaryVisibility(readOnly) == Visibility.Visible && directoryEditor.Text == missing,
+                    $"next={movedToDirectory}/{movedToBrowse}/{skippedDisabled}");
+                Check($"{scenario} presentation and traversal never invoke browse", browseCount == before);
+
+                integration.ExchangeRoot = parentB;
+                Layout();
+                var peer = new ButtonAutomationPeer(browseDirectory);
+                ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
+                Layout();
+                Check($"{scenario} explicit mocked browse cancellation preserves original and binding",
+                    browseCount == before + 1 && dialog.InitialDirectory == parentB && integration.ExchangeRoot == parentB
+                    && directoryEditor.Text == parentB && IsBound(directory) && a.Text == first && b.Text == second);
+                window.Close();
+                window = null;
+            }
+            Check("only the owned windows were opened and they closed", Application.Current.Windows.Count == initialWindowCount);
+            Check("path fixtures and settings are preserved", File.ReadAllText(first) == "path fixture A"
+                && File.ReadAllText(second) == "path fixture B" && !Directory.Exists(missing) && !File.Exists(settingsPath));
+        }
+        catch (Exception exception)
+        {
+            Check("focus verification exception", false, exception.ToString());
+        }
+        finally
+        {
+            window?.Close();
+            integration?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            Application.Current.ShutdownMode = originalShutdownMode;
+            OpenVisionLanguageService.SetLanguage(originalLanguage, save: false);
+        }
+        summary = $"Path input focus: {passed}/{total}";
+        lines.Add(summary);
+        File.WriteAllLines(fullReport, lines);
+        return total > 0 && passed == total;
+
+        bool Move(UIElement source, FocusNavigationDirection direction, UIElement target)
+        {
+            var moved = source.MoveFocus(new TraversalRequest(direction));
+            Layout();
+            return moved && target.IsKeyboardFocused;
+        }
+        void Capture(FrameworkElement view, string name)
+        {
+            var dpi = VisualTreeHelper.GetDpi(view);
+            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth * dpi.DpiScaleX),
+                (int)Math.Ceiling(view.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+            bitmap.Render(view);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            var path = Path.Combine(root, name + ".png");
+            using var output = File.Create(path);
+            encoder.Save(output);
+            lines.Add($"Capture | {path} | {bitmap.PixelWidth}x{bitmap.PixelHeight} | in-process Graphite render");
+        }
+        static TextBox Editor(PathInput field) => (TextBox)field.FindName("PathEditor");
+        static Button Browse(PathInput field) => (Button)field.FindName("BrowseButton");
+        static string Summary(PathInput field) => ((TextBlock)field.FindName("PathSummary")).Text;
+        static Visibility SummaryVisibility(PathInput field) => ((TextBlock)field.FindName("PathSummary")).Visibility;
+        static bool IsBound(PathInput field) => BindingOperations.IsDataBound(field, PathInput.TextProperty)
+            && BindingOperations.IsDataBound(Editor(field), TextBox.TextProperty);
     }
 
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject

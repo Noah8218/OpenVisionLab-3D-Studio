@@ -508,7 +508,7 @@ internal sealed class ShellWorkbenchLifecycleController : IDisposable
     {
         if (_viewModel.Workbench.HasPendingOrderedRunRecordSave)
         {
-            _callbacks.ShowRecipeSaveFailure(_callbacks.DialogText("ThreeD.Dialog.PendingRunRecord", "검사 기록 저장에 실패한 계산 결과가 남아 있습니다. '기록 저장 재시도'로 저장한 뒤 다시 진행하세요.", "An inspection result is waiting for its Run Record to be saved. Retry saving the record before continuing."));
+            _callbacks.ShowRecipeSaveFailure(_callbacks.DialogText("ThreeD.Dialog.PendingRunRecord", "검사 기록 미저장 · 계속하려면 ‘기록 저장 재시도’ 필요", "Unsaved inspection result. Retry saving the record before continuing."));
             return false;
         }
         if (!TryResolveParameterDraft()

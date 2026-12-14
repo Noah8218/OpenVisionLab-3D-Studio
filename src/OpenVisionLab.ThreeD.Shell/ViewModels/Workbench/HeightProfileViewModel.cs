@@ -1,14 +1,15 @@
 using System.ComponentModel;
 using System.Globalization;
 using System.Windows.Input;
+using OpenVisionLab.ThreeD.Reporting.RunRecords;
 using OpenVisionLab.ThreeD.Viewer.Hosting;
 
 namespace OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
 
 /// <summary>
 /// WPF binding adapter for the read-only Height Profile surface. The Viewer
-/// remains the state owner; this type only projects the public Host snapshot
-/// and owns the HostStateChanged subscription lifetime.
+/// remains the state owner. Explicit plan operations pass the public Host
+/// snapshot to Reporting without changing the displayed selection.
 /// </summary>
 public sealed class HeightProfileViewModel : INotifyPropertyChanged, IDisposable
 {
@@ -111,6 +112,26 @@ public sealed class HeightProfileViewModel : INotifyPropertyChanged, IDisposable
     public string ProfileDrawerLinkedCursorSummary => Profile.LinkedCursorVisible && double.IsFinite(Profile.LinkedCursorRawHeight) && double.IsFinite(Profile.LinkedCursorDistanceCells)
         ? $"{Profile.LinkedCursorDistanceCells.ToString("0.0", CultureInfo.InvariantCulture)}{ThreeDLocalization.Shared.Resolve("ThreeD.Profile.Cells", " 셀", " cells")} · {Profile.LinkedCursorRawHeight.ToString("0.##", CultureInfo.InvariantCulture)}"
         : string.Empty;
+
+    public string SaveLinePlan(string output, string recipePath, C3DLineProfileReport.ProfileGrid grid,
+        int sampleCount, double level, bool allowPartialCoverage, C3DLineProfileReport.BandSettings? band = null)
+    {
+        var state = viewerHost?.HostState;
+        if (state is not { C3DSampleVisible: true, IsTeachingCaptureActive: false, Profile: { HasEndpoints: true, IsPicking: false } profile }
+            || profile.FirstRow is not int rowA || profile.FirstColumn is not int columnA
+            || profile.SecondRow is not int rowB || profile.SecondColumn is not int columnB)
+            throw new InvalidOperationException();
+        return C3DLineProfileReport.SaveViewerPlan(output, recipePath, profile.SourceSha256, grid,
+            new(rowA, columnA, rowB, columnB, sampleCount, level, allowPartialCoverage, band));
+    }
+
+    public C3DLineProfileReport.ViewerLine OpenLinePlan(string planPath, string recipePath,
+        C3DLineProfileReport.ProfileGrid grid, string? expectedHash = null)
+    {
+        if (viewerHost?.HostState is not { C3DSampleVisible: true } state)
+            throw new InvalidOperationException();
+        return C3DLineProfileReport.OpenViewerPlan(planPath, recipePath, state.Profile.SourceSha256, grid, expectedHash);
+    }
 
     public void Dispose()
     {

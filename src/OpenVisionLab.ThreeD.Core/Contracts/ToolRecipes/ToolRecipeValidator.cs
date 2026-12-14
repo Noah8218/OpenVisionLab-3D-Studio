@@ -8,6 +8,18 @@ public static class ToolRecipeValidator
     public static ToolRecipeValidationResult ValidateForStorage(ToolRecipeDocument? document) =>
         ValidateCore(document, requireSourcePath: false, requireInspectionStep: false, allowIncompleteSteps: true, requiredStepId: null);
 
+    /// <summary>Checks the saved recipe at inspection time only. Execution and storage still require current evidence.</summary>
+    public static ToolRecipeValidationResult ValidateForInspectionReview(ToolRecipeDocument? document, InspectionRunRecord inspection)
+    {
+        ArgumentNullException.ThrowIfNull(inspection);
+        if (inspection.WorkflowKind != RunRecordWorkflowKind.Inspection
+            || inspection.RecordedAtUtc == default || inspection.RecordedAtUtc > DateTimeOffset.UtcNow)
+            return new(["A recorded inspection is required for review."], []);
+
+        return ValidateCore(document, requireSourcePath: false, requireInspectionStep: false, allowIncompleteSteps: true,
+            requiredStepId: null, inspectionTime: inspection.RecordedAtUtc);
+    }
+
     public static ToolRecipeValidationResult ValidateForStepExecution(
         ToolRecipeDocument? document,
         string stepId)
@@ -21,12 +33,32 @@ public static class ToolRecipeValidator
             requiredStepId: stepId.Trim());
     }
 
+    private static bool ValidGroupCalculation(ToolRecipeDocument recipe, ToolRecipeGroupCalculation plan)
+    {
+        static bool Id(string? id) => !string.IsNullOrWhiteSpace(id) && id == id.Trim() && !id.Any(char.IsControl);
+        if (plan.FormulaVersion != 3 || !Id(plan.GroupId) || plan.StepIds is not { Count: >= 2 and <= 20 }
+            || plan.MetricId is not ("thickness-mean" or "thickness-minimum" or "thickness-maximum")
+            || recipe.Source is not { Format: "C3D" } source || source.Unit != plan.Unit
+            || plan.Unit is not ("raw-height" or "mm" or "µm" or "μm" or "um" or "m" or "nm")
+            || plan.LeftStepId == plan.RightStepId || !plan.StepIds.Contains(plan.LeftStepId)
+            || !plan.StepIds.Contains(plan.RightStepId) || plan.StepIds.Any(id => !Id(id))
+            || plan.StepIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() != plan.StepIds.Count)
+            return false;
+
+        var steps = (recipe.Steps ?? []).Where(step =>
+            string.Equals(step?.Group?.Id, plan.GroupId, StringComparison.OrdinalIgnoreCase)).ToArray();
+        return steps.Select(step => step.Id).SequenceEqual(plan.StepIds, StringComparer.Ordinal)
+            && steps.All(step => step.Group?.Id == plan.GroupId && step.ToolId == "thickness"
+                && step.OutputEnabled && step.InputEntityIds is { Count: 3 } && step.InputEntityIds[0] == source.Id);
+    }
+
     private static ToolRecipeValidationResult ValidateCore(
         ToolRecipeDocument? document,
         bool requireSourcePath,
         bool requireInspectionStep,
         bool allowIncompleteSteps,
-        string? requiredStepId)
+        string? requiredStepId,
+        DateTimeOffset? inspectionTime = null)
     {
         var errors = new List<string>();
         var warnings = new List<string>();
@@ -115,6 +147,10 @@ public static class ToolRecipeValidator
             errors.Add($"Recipe metadata requires teaching recipe schema {ToolRecipeDocument.RecipeMetadataSchemaVersion}.");
         }
 
+        if (document.GroupCalculation is { } calculation
+            && (!isCurrentSchema || !ValidGroupCalculation(document, calculation)))
+            errors.Add("Thickness 그룹 계산의 버전·단위·단계 ID 불일치");
+
         var groupNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var step in document.Steps ?? [])
         {
@@ -177,7 +213,7 @@ public static class ToolRecipeValidator
                 source.Unit,
                 source.FrameId,
                 source.SensorId,
-                DateTimeOffset.UtcNow,
+                inspectionTime ?? DateTimeOffset.UtcNow,
                 out var measurementValidationMessage))
         {
             errors.Add($"Source measurement evidence is invalid: {measurementValidationMessage}");

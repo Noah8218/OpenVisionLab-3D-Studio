@@ -48,6 +48,9 @@ public sealed partial class ToolWorkbenchViewModel
             args => OnPropertyChanged(args.PropertyName),
             () =>
             {
+                // Execution owners still see the rebuilt registry. Present it once when
+                // BatchSourceRefresh commits the final states, not midway through clearing previews.
+                if (batchingSourceRefresh) return;
                 RebuildRenderableC3DConsumers();
                 RebuildFlowPortDiagnostics();
                 RebuildCompatibleToolCatalog();
@@ -78,7 +81,8 @@ public sealed partial class ToolWorkbenchViewModel
             SourceSession.SourceBinding?.ContentSha256 ?? string.Empty,
             SourceReadinessSummary,
             IsSourceReadyForRecipe,
-            SourceSession.SourceBinding),
+            SourceSession.SourceBinding,
+            SourceSession.BindingLease),
         ArtifactRegistry.ToArray(),
         WithOrderedPreparationOutputs([
             .. PipelineSteps.Where(step => step.ToolId == "filter").Select(step =>

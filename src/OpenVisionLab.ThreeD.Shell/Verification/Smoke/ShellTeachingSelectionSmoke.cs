@@ -784,7 +784,9 @@ internal static class ShellTeachingSelectionSmoke
             return Complete(false, "The dual-target smoke requires one complete selected Thickness step.");
         }
 
+        viewer.UsePerspectiveView();
         var startedPerspective = viewer.HostState.Inspection.IsPerspectiveView;
+        var startingCamera = viewer.CaptureCameraState();
         var inspectionBefore = viewer.HostState.Inspection;
         var referenceId = referenceBefore.Id;
         var measurementId = measurementBefore.Id;
@@ -831,6 +833,9 @@ internal static class ShellTeachingSelectionSmoke
         workbench.ApplyTeachingSelectionCaptureCommand.Execute(null);
         await viewer.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
 
+        if (viewer.CaptureCameraState() != startingCamera)
+            return Complete(false, "Reference ROI Apply did not restore the original camera.");
+
         if (!workbench.CapturePlaneFlatnessMeasurementRoiCommand.CanExecute(null))
         {
             return Complete(false, "Measurement ROI did not become the next explicit teaching role.");
@@ -876,6 +881,7 @@ internal static class ShellTeachingSelectionSmoke
         lines.Add($"Final|routeRestored={routeRestored}|executionUnchanged={executionUnchanged}|captureActive={viewer.TeachingCaptureSnapshot.IsActive}");
         return Complete(
             startedPerspective
+            && viewer.CaptureCameraState() == startingCamera
             && routeRestored
             && executionUnchanged
             && !viewer.TeachingCaptureSnapshot.IsActive,

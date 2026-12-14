@@ -53,12 +53,24 @@ public static class ThicknessRepeatabilityStudyLoader
         MaxDepth = 16
     };
 
-    public static LoadedThicknessRepeatabilityStudy Load(string path)
+    private static readonly JsonSerializerOptions CrossedOptions = new(JsonOptions)
+    {
+        AllowDuplicateProperties = false,
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true
+    };
+
+    public static LoadedThicknessRepeatabilityStudy Load(string path) => Load(path, JsonOptions);
+
+    // A missing reading must never become a measured zero in a crossed study.
+    public static LoadedThicknessRepeatabilityStudy LoadCrossed(string path) => Load(path, CrossedOptions);
+
+    private static LoadedThicknessRepeatabilityStudy Load(string path, JsonSerializerOptions options)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var fullPath = Path.GetFullPath(path);
         using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var document = JsonSerializer.Deserialize<ThicknessRepeatabilityStudyDocument>(stream, JsonOptions)
+        var document = JsonSerializer.Deserialize<ThicknessRepeatabilityStudyDocument>(stream, options)
             ?? throw new InvalidDataException($"Thickness repeatability study is empty: {fullPath}");
         ValidateHeader(document);
 

@@ -21,7 +21,7 @@
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock Style="{DynamicResource ThreeD.DockPanelTitleTextStyle}"
-                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.CorrespondenceEvidence.Title, Korean='랜드마크 대응 정보', English='Landmark Correspondence Evidence'}" />
+                           Text="{i18n:ThreeDText Key=ThreeD.Workbench.CorrespondenceEvidence.Title, Korean='Landmark 대응 정보', English='Landmark Correspondence Evidence'}" />
                 <TextBlock Style="{DynamicResource ThreeD.DockPanelCaptionTextStyle}"
                            Text="{i18n:ThreeDText Key=ThreeD.Workbench.CorrespondenceEvidence.Caption, Korean='기준점 대응 결과', English='Landmark correspondence result'}" />
             </StackPanel>
@@ -85,6 +85,6 @@
                    FontSize="12"
                    Foreground="{DynamicResource ThreeD.MutedTextBrush}"
                    TextWrapping="Wrap"
-                   Text="{i18n:ThreeDText Key=ThreeD.Workbench.CorrespondenceEvidence.Guidance, Korean='기준점 4개와 대응점 4개는 각각 한 평면에 놓이지 않아야 합니다. 변환 행렬은 XYZ 어파인 계산 도구에서 생성합니다.', English='Each set of four source and reference points must be non-coplanar. Create the transform with XYZ Affine Solve.'}" />
+                   Text="{i18n:ThreeDText Key=ThreeD.Workbench.CorrespondenceEvidence.Guidance, Korean='기준점·대응점 각 4개는 동일 평면 배치 불가 · 변환 행렬은 XYZ 어파인에서 생성', English='Each set of four points must be noncoplanar. XYZ Affine computes the transform.'}" />
     </Grid>
 </UserControl>
