@@ -25,6 +25,7 @@ namespace OpenVisionLab.ThreeD.Shell.Automation;
 internal sealed class ShellSmokeScenarioContext
 {
     public required Window Window { get; init; }
+    public required Func<Task> ValidationDisplayTask { get; init; }
     public required OpenVisionThreeDViewerControl Viewer { get; init; }
     public required ShellMainWindowViewModel ViewModel { get; init; }
     public required ToolRecipeWorkbenchView Workbench { get; init; }

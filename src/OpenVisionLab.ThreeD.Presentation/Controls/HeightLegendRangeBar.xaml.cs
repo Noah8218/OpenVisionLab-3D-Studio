@@ -86,9 +86,16 @@ public partial class HeightLegendRangeBar : UserControl
     public bool IsEffectivelyCollapsed => (bool)GetValue(IsEffectivelyCollapsedProperty);
     public string SpaceConstraintCaption { get => (string)GetValue(SpaceConstraintCaptionProperty); set => SetValue(SpaceConstraintCaptionProperty, value); }
 
+    private bool sliceCollapsed;
+
     public HeightLegendRangeBar() { InitializeComponent(); Unloaded += OnUnloaded; }
     private static DependencyProperty Register(string name, Type type, object? value) => DependencyProperty.Register(name, type, typeof(HeightLegendRangeBar), new PropertyMetadata(value, OnValueChanged));
-    private static void OnValueChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args) => ((HeightLegendRangeBar)sender).UpdateGeometry();
+    private static void OnValueChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+    {
+        var legend = (HeightLegendRangeBar)sender;
+        if (args.Property == IsSliceActiveProperty) legend.sliceCollapsed = false;
+        legend.UpdateGeometry();
+    }
     private double TrackSpan => Math.Max(1, Track.ActualHeight - 12);
     private double ScaleMinimum => Math.Min(DataMinimum, Minimum);
     private double ScaleMaximum => Math.Max(DataMaximum, Maximum);
@@ -99,7 +106,7 @@ public partial class HeightLegendRangeBar : UserControl
     {
         if (Track is null || !double.IsFinite(ActiveMinimum) || !double.IsFinite(ActiveMaximum)) return;
         // 공간 때문에 접은 표시는 저장된 사용자 설정을 변경하지 않는다.
-        SetValue(IsEffectivelyCollapsedPropertyKey, IsCompactLayout || IsCollapsed);
+        SetValue(IsEffectivelyCollapsedPropertyKey, IsCompactLayout || (IsSliceActive ? sliceCollapsed : IsCollapsed));
         RangePlotRow.Height = IsEffectivelyCollapsed ? new GridLength(0) : ColorStyle == "tolerance" ? new GridLength(60) : PlotHeight;
         GradientTrack.Height = TrackSpan;
         Canvas.SetTop(GradientTrack, 6);
@@ -165,7 +172,20 @@ public partial class HeightLegendRangeBar : UserControl
     private void OnDragCompleted(object sender, DragCompletedEventArgs args) => Send(args.Canceled ? HeightLegendEditKind.Cancel : HeightLegendEditKind.Commit);
     private void OnStartSlice(object sender, RoutedEventArgs args) { Send(HeightLegendEditKind.Slice); args.Handled = true; }
     private void OnAuto(object sender, RoutedEventArgs args) { Send(HeightLegendEditKind.Reset); args.Handled = true; }
-    private void OnToggleCollapsed(object sender, RoutedEventArgs args) { if (!IsCompactLayout) SetCurrentValue(IsCollapsedProperty, !IsCollapsed); args.Handled = true; }
+    private void OnToggleCollapsed(object sender, RoutedEventArgs args)
+    {
+        args.Handled = true;
+        if (IsCompactLayout) return;
+        if (!IsSliceActive)
+        {
+            SetCurrentValue(IsCollapsedProperty, !IsCollapsed);
+            return;
+        }
+
+        // Slice handles have their own temporary visibility. Keep the colour legend preference.
+        sliceCollapsed = !sliceCollapsed;
+        UpdateGeometry();
+    }
     private void OnTrackDoubleClick(object sender, MouseButtonEventArgs args) { if (args.ClickCount == 2) OnAuto(sender, args); }
     private void OnLegendMouseDown(object sender, MouseButtonEventArgs args) => args.Handled = true;
     private void OnWheel(object sender, MouseWheelEventArgs args)

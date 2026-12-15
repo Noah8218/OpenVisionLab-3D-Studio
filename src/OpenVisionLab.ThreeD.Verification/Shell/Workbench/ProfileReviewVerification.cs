@@ -4,9 +4,11 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using OpenVisionLab.ThreeD.Reporting.RunRecords;
 using OpenVisionLab.ThreeD.Shell;
 using OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
 using OpenVisionLab.ThreeD.Shell.Views.Shell;
@@ -93,6 +95,8 @@ internal static class ProfileReviewVerification
         var saved = Local("band.json");
         var plan = Input("plan.json");
         var other = Input("comparison.C3D");
+        var feature = Input("feature.json");
+        string? stepFile = null;
         var picks = new List<string>();
         var window = new ProfileReviewWindow(field =>
         {
@@ -102,7 +106,8 @@ internal static class ProfileReviewVerification
                 "Recipe" => Input("recipe.json"),
                 "Plan" => plan,
                 "Compare" => other,
-                "Feature" => Input("feature.json"),
+                "Feature" => feature,
+                "SaveStep" => stepFile,
                 "Path" => Input("path.json"),
                 "Save" => saved,
                 _ => throw new InvalidOperationException($"Unexpected picker {field}")
@@ -170,6 +175,15 @@ internal static class ProfileReviewVerification
                         || !viewport.Contains(new Rect(c.TranslatePoint(new Point(), panel), c.RenderSize)))).Select(c => c.Name);
                     var clipped = messages.Where(c => Painted(c) && !string.IsNullOrWhiteSpace(c.Text) && Clipped(c)).Select(c => c.Name);
                     var wrong = string.Join(",", outside.Concat(clipped).Distinct());
+                    if (vm.EditingStep)
+                    {
+                        var fields = new[] { "LeftStart", "LeftEnd", "SearchStart", "SearchEnd", "RightStart", "RightEnd",
+                            "StepMinimumSupport", "StepMaximumFitRms", "StepMaximumExtension" }.Select(Find<TextBox>).ToArray();
+                        Check(name + " step inputs", fields.All(field => Painted(field) && field.ActualWidth > 0
+                            && field.ExtentWidth <= field.ViewportWidth + 1
+                            && viewport.Contains(new Rect(field.TranslatePoint(new Point(), panel), field.RenderSize)))
+                            && Painted(Button("SaveStep")) && Painted(Button("CancelStep")) && !Painted(Button("RunProfile")), Details());
+                    }
                     Check(name, wrong.Length == 0 && shot.Quality.IsAcceptable && !window.IsVisible,
                         $"dialog={area}, clipped={wrong}, {shot.Quality.Summary}");
                 }
@@ -327,6 +341,158 @@ internal static class ProfileReviewVerification
             Check("native endpoints update draft", secondPick && vm.AX == "12" && vm.AY == "18" && vm.BX == "132"
                 && vm.BY == "78" && vm.Result is null && Button("RunProfile").IsEnabled && vm.ExecutionCount == 7, Details());
             await Click("ShowHeight");
+            // Author the same directed feature used by the CLI, without replacing the line or re-running it on edit.
+            await Click("PlanBrowse");
+            await Click("RunProfile");
+            var changes = vm.ExecutionCount;
+            await Click("EditStep");
+            var ranges = Find<ComboBox>("StepRange");
+            Check("Profile terminology", window.Title == "Profile" && Button("EditStep").Content?.ToString() == "Step Height"
+                && Button("PlanBrowse").Content?.ToString() == (lang == "ko" ? "Profile 열기" : "Open Profile")
+                && Button("SavePlan").Content?.ToString() == (lang == "ko" ? "Profile 저장" : "Save Profile"), window.Title);
+            var graph = (ProfilePlot)chart;
+            var direction = Find<ComboBox>("StepDirection");
+            direction.SetCurrentValue(Selector.SelectedIndexProperty, 1);
+            ranges.SetCurrentValue(Selector.SelectedIndexProperty, 1);
+            await Settle();
+            Check("Falling and left fit bindings", !vm.Step.Rising && graph.SelectInterval(.04, .06)
+                && vm.Step.TryGetRange(1, out var leftStart, out var leftEnd) && leftStart < leftEnd, Details());
+            ranges.SetCurrentValue(Selector.SelectedIndexProperty, 2);
+            await Settle();
+            Check("right fit binding", graph.SelectInterval(.3, .4)
+                && vm.Step.TryGetRange(2, out var rightStartValue, out var rightEndValue) && rightStartValue < rightEndValue
+                && !graph.SelectInterval(1, 1) && !graph.SelectInterval(double.NaN, .4), Details());
+            ranges.SetCurrentValue(Selector.SelectedIndexProperty, 0);
+            await Settle();
+            Check("reversed graph drag", ((ProfilePlot)chart).SelectInterval(.2, .1)
+                && vm.Step.TryGetRange(0, out var start, out var end) && start >= 0 && end > start
+                && vm.EditingStep && !vm.CanRun && vm.Primary is not null && vm.ExecutionCount == changes, Details());
+
+            void Configure(int searchEnd, int rightStart, int rightEnd, string support, string extension)
+            {
+                vm.Step.SetRange(0, 10, searchEnd);
+                vm.Step.SetRange(1, 1, 9);
+                vm.Step.SetRange(2, rightStart, rightEnd);
+                vm.Step.Rising = false;
+                vm.Step.MinimumSupport = support;
+                vm.Step.MaximumFitRms = "5";
+                vm.Step.MaximumExtension = extension;
+            }
+
+            Configure(13, 14, 22, "3", "10");
+            Find<TextBox>("RightEnd").SetCurrentValue(TextBox.TextProperty, "150");
+            await Settle();
+            Check("beyond end blocked", !vm.CanSaveStep && !Button("SaveStep").IsEnabled
+                && vm.FeatureText.Length == 0 && vm.ExecutionCount == changes, Details());
+            Find<TextBox>("RightEnd").SetCurrentValue(TextBox.TextProperty, "22");
+            await Settle();
+            await Click("SaveStep");
+            Check("picker cancellation preserves draft", picks.Last() == "SaveStep" && vm.EditingStep
+                && vm.CanSaveStep && vm.ExecutionCount == changes && !vm.HasFeature, Details());
+            Check("numeric fields reflect all ranges", Find<TextBox>("SearchStart").Text == "10"
+                && Find<TextBox>("LeftEnd").Text == "9" && Find<TextBox>("RightEnd").Text == "22"
+                && direction.SelectedIndex == 1 && vm.EditingStep && vm.CanSaveStep, Details());
+            await Capture("step-edit");
+
+            // Disconnected WPF has no desktop capture. Start at the same point as a successful capture.
+            foreach (var lostCapture in new[] { false, true })
+            {
+                graph.BeginInterval(.4);
+                var handled = !graph.HandleIntervalKey(Key.Left);
+                if (lostCapture)
+                    graph.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.LostMouseCaptureEvent });
+                else
+                    handled &= graph.HandleIntervalKey(Key.Escape);
+                var canceled = !graph.HandleIntervalKey(Key.Escape);
+                graph.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                    { RoutedEvent = Mouse.MouseUpEvent });
+                await Settle();
+                var hasRange = vm.Step.TryGetRange(0, out var searchStart, out var searchEnd);
+                Check(lostCapture ? "Step capture loss preserves draft" : "Step Esc cancels only drag",
+                    handled && canceled && vm.EditingStep && vm.CanSaveStep && vm.ExecutionCount == changes
+                    && hasRange && searchStart == 10 && searchEnd == 13, Details());
+            }
+
+            async Task SaveAndMeasure(string name, string expected)
+            {
+                var prior = vm.ExecutionCount;
+                stepFile = Local(name + ".json");
+                await Click("SaveStep");
+                Check(name + " saved without calculation", File.Exists(stepFile) && vm.HasFeature && !vm.EditingStep
+                    && vm.FeatureText.Length == 0 && vm.ExecutionCount == prior, Details());
+                await Click("RunProfile");
+                var replay = ProfileReview.Load(Input("recipe.json"), plan, feature: stepFile);
+                var actual = vm.Primary?.Feature;
+                Check(name + " exact saved replay", vm.ExecutionCount == prior + 1 && actual is not null
+                    && actual.Status.ToString() == expected && replay.Primary.Feature is { } reloaded && reloaded.Status == actual.Status
+                    && vm.HasStepResult && reloaded.StepHeight.Equals(actual.StepHeight) && vm.Result is { } shown && shown.HeightUnit == replay.HeightUnit
+                    && shown.PlanarUnit == replay.PlanarUnit && shown.PlanHash == Hash(plan)
+                    && (expected == "Measured" ? actual.StepHeight is > -1.272 and < -1.271
+                        && vm.FeatureText.Contains(vm.ZUnit, StringComparison.Ordinal) : !double.IsFinite(actual.StepHeight)
+                        && vm.FeatureText.Length > 0 && !vm.FeatureText.Contains("1.27", StringComparison.Ordinal)),
+                    $"status={actual?.Status} height={actual?.StepHeight:R} unit={vm.Result?.HeightUnit} | {vm.FeatureText}");
+                await Capture(name);
+            }
+
+            await SaveAndMeasure("step", "Measured");
+            feature = stepFile!;
+            var preserved = Hash(feature);
+            await Click("EditStep");
+            vm.Step.MinimumSupport = "999";
+            await Click("CancelStep");
+            Check("cancel restores settings without run", !vm.EditingStep && vm.Step.MinimumSupport == "3"
+                && vm.FeatureText.Length == 0 && vm.ExecutionCount == changes + 1, Details());
+            var changed = Local("changed-step.json");
+            File.Copy(feature, changed);
+            feature = changed;
+            await Click("FeatureBrowse");
+            File.AppendAllText(changed, " ");
+            await Click("RunProfile");
+            Check("changed settings refused", vm.Result is null && vm.FeatureText.Length == 0 && !vm.CanEditStep, Details());
+            feature = stepFile!;
+            await Click("FeatureBrowse");
+            await Click("RunProfile");
+            Check("unchanged settings recover", vm.Primary?.Feature?.Status.ToString() == "Measured", Details());
+            await Click("EditStep");
+            await Click("SaveStep");
+            Check("existing file protected", vm.EditingStep && Hash(feature) == preserved && vm.FeatureText.Length == 0, Details());
+            Configure(13, 14, 22, "20", "10");
+            await Settle();
+            Check("editing hides stale height", vm.FeatureText.Length == 0 && !vm.CanRun, Details());
+            await SaveAndMeasure("step-support", "InsufficientSupport");
+            await Click("EditStep");
+            Configure(80, 81, 89, "3", "100");
+            await Settle();
+            await SaveAndMeasure("step-gap", "UnsupportedSegment");
+
+            changes = vm.ExecutionCount;
+            await Click("ReverseLine");
+            Check("reverse detaches feature", vm.Result is null && !vm.HasFeature && !vm.HasStepResult && !vm.CanEditStep
+                && vm.ExecutionCount == changes && vm.FeatureText.Length == 0, Details());
+            await Click("PlanBrowse");
+            await Click("FeatureBrowse");
+            Check("restore Step without execution", vm.HasFeature && !vm.Step.Rising && vm.ExecutionCount == changes
+                && vm.Result is null && vm.Step.TryGetRange(2, out var rightA, out var rightB) && rightA == 14 && rightB == 22
+                && vm.Step.MinimumSupport == "3", Details());
+            await Click("RunProfile");
+            Check("Step recovery", vm.Primary?.Feature?.StepHeight is > -1.272 and < -1.271, vm.FeatureText);
+            vm.SetEnds("132", "24", "12", "24");
+            await Settle();
+            Check("redrawing clears prior measurement", vm.Result is null && !vm.HasFeature && vm.FeatureText.Length == 0, Details());
+            saved = Local("step-horizontal.json");
+            await Click("SavePlan");
+            plan = saved;
+            await Click("FeatureBrowse");
+            Check("prior Step refused on new line", !vm.HasFeature && vm.Result is null
+                && vm.ExecutionCount == changes + 1, Details());
+            await Click("RunProfile");
+            await Click("EditStep");
+            Configure(107, 108, 119, "3", "120");
+            await Settle();
+            await SaveAndMeasure("step-ambiguous", "AmbiguousCrossing");
+            await Click("PathBrowse");
+            Check("path clears Step", !vm.CanEditStep && !vm.HasFeature && vm.HasPath && vm.FeatureText.Length == 0
+                && Hash(feature) == preserved, Details());
             Check("no inspection", runs == 0 && ReferenceEquals(before, shell.Workbench.CurrentOrderedRunResult), $"runs={runs}");
             Check("source files unchanged", original.All(pair => Hash(pair.Key) == pair.Value), $"files={original.Count}");
         }

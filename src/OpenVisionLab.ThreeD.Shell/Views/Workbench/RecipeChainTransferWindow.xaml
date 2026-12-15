@@ -1,0 +1,214 @@
+<Window x:Class="OpenVisionLab.ThreeD.Shell.Views.Workbench.RecipeChainTransferWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        xmlns:app="clr-namespace:OpenVisionLab.ThreeD.Shell"
+        xmlns:shell="clr-namespace:OpenVisionLab.ThreeD.Shell.Views.Shell"
+        xmlns:chrome="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Width="790" SizeToContent="Height" MinWidth="600" MinHeight="176"
+        WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterOwner"
+        FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" FontSize="13"
+        Background="{DynamicResource ThreeD.AppBackgroundBrush}" Foreground="{DynamicResource ThreeD.TextBrush}"
+        AutomationProperties.AutomationId="RecipeChainTransferWindow">
+    <chrome:WindowChrome.WindowChrome>
+        <chrome:WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" UseAeroCaptionButtons="False" />
+    </chrome:WindowChrome.WindowChrome>
+    <Window.Style>
+        <Style TargetType="Window">
+            <Setter Property="Title" Value="{app:ThreeDText Key=ThreeD.Chain.Export, Korean='검사 단계 내보내기', English='Export inspection steps'}" />
+            <Style.Triggers>
+                <Trigger Property="SizeToContent" Value="Height"><Setter Property="MaxHeight" Value="640" /></Trigger>
+                <DataTrigger Binding="{Binding Import}" Value="True">
+                    <Setter Property="Title" Value="{app:ThreeDText Key=ThreeD.Chain.Import, Korean='검사 단계 가져오기', English='Import inspection steps'}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Style>
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="WhenTrue" />
+        <Style x:Key="SourcePath" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="ToolTip" Value="{Binding Tag, RelativeSource={RelativeSource Self}}" />
+            <Setter Property="Text" Value="{Binding Tag, RelativeSource={RelativeSource Self}, Mode=OneWay, Converter={shell:PathSummaryConverter}, ConverterParameter=FileName}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsChecked, ElementName=ShowPaths}" Value="True">
+                    <Setter Property="Text" Value="{Binding Tag, RelativeSource={RelativeSource Self}, Mode=OneWay}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Fields" TargetType="Grid">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsBusy}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <Border BorderThickness="1" BorderBrush="{DynamicResource ThreeD.DividerBrush}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="44" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <DockPanel Background="{DynamicResource ThreeD.StudioChromeBrush}">
+                <ui:Button DockPanel.Dock="Right" Margin="0,6,10,6" chrome:WindowChrome.IsHitTestVisibleInChrome="True"
+                           Click="Close_Click" Content="{app:ThreeDText Key=ThreeD.FilterComparison.Close, Korean='닫기', English='Close'}" />
+                <CheckBox DockPanel.Dock="Right" x:Name="ShowPaths" Margin="8,0,14,0" chrome:WindowChrome.IsHitTestVisibleInChrome="True"
+                          VerticalAlignment="Center" Content="{app:ThreeDText Key=ThreeD.FilterComparison.Paths, Korean='전체 경로', English='Full paths'}" />
+                <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" FontSize="16" FontWeight="SemiBold"
+                           VerticalAlignment="Center" Margin="18,0" />
+            </DockPanel>
+            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False">
+                <Grid Style="{StaticResource Fields}" Margin="18,14">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Grid.ColumnSpan="3" Margin="0,0,0,10" Visibility="{Binding Import, Converter={StaticResource WhenTrue}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="116" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="ChainLabel" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Text="{app:ThreeDText Key=ThreeD.Chain.Bundle, Korean='검사 단계 파일', English='Step file'}" />
+                        <TextBox Grid.Column="1" Style="{StaticResource SourcePath}" Tag="{Binding ChainPath}"
+                                 AutomationProperties.LabeledBy="{Binding ElementName=ChainLabel}" />
+                        <ui:Button Grid.Column="2" x:Name="ChainBrowse" Click="Browse_Click" Margin="8,0,0,0" VerticalAlignment="Top"
+                                   AutomationProperties.Name="{Binding Text, ElementName=ChainLabel}"
+                                   Content="{app:ThreeDText Key=ThreeD.FilterComparison.Browse, Korean='찾기', English='Browse'}" />
+                    </Grid>
+                    <TextBlock Grid.Row="1" x:Name="RecipeLabel" Width="116" VerticalAlignment="Center" TextWrapping="Wrap">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Text" Value="{app:ThreeDText Key=ThreeD.Chain.Source, Korean='원본 레시피', English='Source recipe'}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Import}" Value="True">
+                                        <Setter Property="Text" Value="{app:ThreeDText Key=ThreeD.Chain.Target, Korean='대상 레시피', English='Target recipe'}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource SourcePath}" Tag="{Binding RecipePath}"
+                             AutomationProperties.LabeledBy="{Binding ElementName=RecipeLabel}" />
+                    <ui:Button Grid.Row="1" Grid.Column="2" x:Name="RecipeBrowse" Margin="8,0,0,0" Click="Browse_Click" VerticalAlignment="Top"
+                               AutomationProperties.Name="{Binding Text, ElementName=RecipeLabel}"
+                               Content="{app:ThreeDText Key=ThreeD.FilterComparison.Browse, Korean='찾기', English='Browse'}" />
+                    <StackPanel Grid.Row="2" Grid.ColumnSpan="3">
+                        <TextBlock Margin="116,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
+                                   Text="{Binding Coordinates}" ToolTip="{Binding FrameId}" />
+                        <ItemsControl x:Name="StepList" ItemsSource="{Binding Steps}">
+                            <ItemsControl.Style>
+                                <Style TargetType="ItemsControl">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Import}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ItemsControl.Style>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="4,3" BorderBrush="{DynamicResource ThreeD.SoftDividerBrush}" BorderThickness="0,0,0,1">
+                                        <CheckBox Padding="6,2" IsChecked="{Binding Selected, Mode=TwoWay}" HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding Title}">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
+                                            </StackPanel>
+                                        </CheckBox>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <StackPanel Grid.Row="3" Grid.ColumnSpan="3" Visibility="{Binding Import, Converter={StaticResource WhenTrue}}">
+                        <ItemsControl x:Name="ImportedSteps" ItemsSource="{Binding Steps}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="8,8,8,0">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" MaxWidth="300" TextWrapping="Wrap"
+                                                   Margin="12,0,0,0" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
+                                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Grid Margin="0,12,0,4" Background="{DynamicResource ThreeD.PanelAlternateBrush}">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Ports.Count}" Value="0"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="3*" /></Grid.ColumnDefinitions>
+                            <TextBlock Margin="8" Text="{app:ThreeDText Key=ThreeD.Chain.Input, Korean='검사 단계', English='Inspection step'}" />
+                            <TextBlock Grid.Column="1" Margin="8" Text="{app:ThreeDText Key=ThreeD.Chain.Destination, Korean='대상 ROI', English='Target ROI'}" />
+                        </Grid>
+                        <ItemsControl x:Name="PortList" ItemsSource="{Binding Ports}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,4">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="3*" /></Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap" Margin="8,0,12,0" VerticalAlignment="Center" />
+                                        <ComboBox Grid.Column="1" HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding Title}"
+                                                  ItemsSource="{Binding Options}" SelectedItem="{Binding Selected, Mode=TwoWay}" MinHeight="32">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel MaxWidth="300" HorizontalAlignment="Left" ToolTip="{Binding Title}">
+                                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Geometry}" FontSize="12" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+            <DockPanel Grid.Row="2" LastChildFill="True" Background="{DynamicResource ThreeD.PanelBrush}">
+                <ui:Button x:Name="SaveTransfer" DockPanel.Dock="Right" Margin="12,12,18,12" Click="Save_Click" IsEnabled="{Binding CanSave}" Appearance="Primary">
+                    <ui:Button.Style>
+                        <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                            <Setter Property="Content" Value="{app:ThreeDText Key=ThreeD.Chain.SaveSteps, Korean='검사 단계 저장', English='Save steps'}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Import}" Value="True">
+                                    <Setter Property="Content" Value="{app:ThreeDText Key=ThreeD.Chain.SaveRecipe, Korean='새 레시피 저장', English='Save new recipe'}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ui:Button.Style>
+                </ui:Button>
+                <ScrollViewer VerticalAlignment="Center" Margin="18,8,0,8" MaxHeight="96" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock TextWrapping="Wrap" ToolTip="{Binding OutputPath}" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="{Binding OutputPath, Converter={shell:PathSummaryConverter}, ConverterParameter=FileName}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChecked, ElementName=ShowPaths}" Value="True">
+                                            <Setter Property="Text" Value="{Binding OutputPath}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding OutputPath}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Grid>
+    </Border>
+</Window>

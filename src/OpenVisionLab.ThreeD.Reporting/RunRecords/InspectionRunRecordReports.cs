@@ -41,8 +41,8 @@ public static class InspectionRunRecordReports
         var maskSummary = maskEvidence is not null ? $"<a href=\"#step-{maskEvidence.RecipeIndex + 1}\">마스크 제외 위치</a>"
             : mask is null ? "제외 마스크" : $"<a href=\"#step-{mask.RecipeIndex + 1}\">마스크 포함 영역</a> · 제외 위치";
         maskSummary += sectionEvidence is not null
-            ? (maskEvidence is null ? " 미기록" : "") + $" · <a href=\"#step-{sectionEvidence.Sections[0].RecipeIndex + 1}\">측정 단면</a>"
-            : maskEvidence is null && mask is not null ? " 및 단면 이미지 미기록" : " · 단면 이미지 미기록";
+            ? (maskEvidence is null ? " 미기록" : "") + $" · <a href=\"#step-{sectionEvidence.Sections[0].RecipeIndex + 1}\">측정 Profile</a>"
+            : maskEvidence is null && mask is not null ? " 및 Profile 이미지 미기록" : " · Profile 이미지 미기록";
         var sections = steps.Where(step => step.ToolId == "cross-section-dimensions" && step.InputEntityIds.Count > 0)
             .ToLookup(step => step.InputEntityIds[0]);
         var index = new StringBuilder();
@@ -57,7 +57,7 @@ public static class InspectionRunRecordReports
                 "plane-flatness" => "평탄도",
                 "datum-plane-raw-height-deviation" => "기준면 편차",
                 "nine-point-surface-compensation" => "9점 보정",
-                "cross-section-dimensions" => "단면",
+                "cross-section-dimensions" => "Cross-section",
                 "completeness-grid" => "셀별 검사",
                 "grid-polygon-domain" when step == mask => "마스크 포함 영역",
                 "domain-mask" when mask is not null && IsDomainConsumer(step, mask) => "마스크 적용",
@@ -80,7 +80,7 @@ public static class InspectionRunRecordReports
             {
                 foreach (var section in sections[input])
                 {
-                    details.Append($" · <a href=\"#step-{section.RecipeIndex + 1}\">같은 입력의 단면 · {section.RecipeIndex + 1}단계</a>");
+                    details.Append($" · <a href=\"#step-{section.RecipeIndex + 1}\">같은 입력의 Profile · {section.RecipeIndex + 1}단계</a>");
                 }
             }
 
@@ -320,14 +320,14 @@ public static class InspectionRunRecordReports
                 "ValidCoverageRatio" => "값이 있는 샘플 비율",
                 "BelowLowerLimitCount" => "하한 미달 수",
                 "AboveUpperLimitCount" => "상한 초과 수",
-                "Section width" => "단면 폭",
+                "Section width" => "Profile 폭",
                 "Raw-height range" => "높이 범위",
                 "Raw minimum" => "최소 높이",
                 "Raw maximum" => "최대 높이",
                 "H range" when measuredSection => "높이 범위",
                 "H minimum" when measuredSection => "최소 높이",
                 "H maximum" when measuredSection => "최대 높이",
-                "Valid section samples" => "단면 샘플 수",
+                "Valid section samples" => "Profile 샘플 수",
                 _ => null
             };
             if (label is null)
@@ -423,7 +423,7 @@ public static class InspectionRunRecordReports
                 "Measurement ROI contains a non-finite sample." => "측정 ROI에 높이값이 없는 셀 포함",
                 "Reference ROI must contain at least three finite samples." => "기준 ROI의 유효 샘플 3개 미만",
                 "Measurement surface must contain at least three finite samples." => "측정면의 유효 샘플 3개 미만",
-                "Cross-section contains an out-of-range or non-finite sample." => "단면이 범위를 벗어났거나 높이값이 없는 셀 포함",
+                "Cross-section contains an out-of-range or non-finite sample." => "Profile 범위 초과 또는 높이값 없음",
                 _ => "세부 원인 미확인"
             };
             html.Append($"<p class=\"fault\">{reason}</p>");
@@ -460,7 +460,7 @@ public static class InspectionRunRecordReports
             if (planes is [{ } plane] && plane.Label.StartsWith(prefix, StringComparison.Ordinal)
                 && int.TryParse(plane.Label.AsSpan(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var row))
             {
-                html.Append($"<p>단면 · Y {row}</p>");
+                html.Append($"<p>Profile · Y {row}</p>");
             }
         }
 

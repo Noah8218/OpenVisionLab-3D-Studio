@@ -9,6 +9,12 @@ namespace OpenVisionLab.ThreeD.Verification.Viewer;
 
 internal static class ViewerSourceLoadOperationCoordinatorVerification
 {
+    private sealed class GridReports : IProgress<double>
+    {
+        public List<double> Values { get; } = [];
+        public void Report(double value) => Values.Add(value);
+    }
+
     public static bool Verify(string reportPath, out string summary)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reportPath);
@@ -32,6 +38,17 @@ internal static class ViewerSourceLoadOperationCoordinatorVerification
                 passed++;
             }
         }
+
+        var reports = new GridReports();
+        var progress = new C3DSourceLoadPreparation.GridProgress(reports);
+        progress.Report(0, 0);
+        for (var i = 1; i <= 600; i++) progress.Report(i / 10.0, i);
+        var later = System.Diagnostics.Stopwatch.Frequency / 50;
+        progress.Report(80, later);
+        progress.Report(100, later + 1);
+        new C3DSourceLoadPreparation.GridProgress(reports).Report(100, later + 2);
+        Check("grid progress limits bursts and preserves completion and cache hits",
+            reports.Values.SequenceEqual(new[] { 0.0, 80 * 0.82, 82.0, 82.0 }), string.Join(",", reports.Values));
 
         using (var coordinator = new ViewerSourceLoadOperationCoordinator())
         {
@@ -149,6 +166,8 @@ internal static class ViewerSourceLoadOperationCoordinatorVerification
                 && replacement.Generation == 2,
                 $"completedCurrent={completed.IsCurrent};completedCancelled={completed.IsCancellationRequested};replacementCurrent={replacement.IsCurrent};replacementGeneration={replacement.Generation}");
         }
+
+        VerifyValidationPreparation(Check);
 
         var samplePath = Path.Combine(
             "3D",
@@ -558,5 +577,97 @@ internal static class ViewerSourceLoadOperationCoordinatorVerification
         File.WriteAllLines(fullReportPath, lines);
         summary = $"ViewerLazPointCloudLoadCoordinator|pass={succeeded}|checks={passed}/{total}|report={fullReportPath}";
         return succeeded;
+    }
+
+    private static void VerifyValidationPreparation(Action<string, bool, string> check)
+    {
+        var timeout = TimeSpan.FromSeconds(5);
+        using var coordinator = new ViewerSourceLoadOperationCoordinator();
+        using var first = coordinator.Begin();
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstExiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstPreparation = coordinator.PrepareValidationAsync(first, token =>
+        {
+            firstStarted.SetResult();
+            try
+            {
+                releaseFirst.Task.WaitAsync(timeout + timeout).GetAwaiter().GetResult();
+                token.ThrowIfCancellationRequested();
+                return 1;
+            }
+            finally
+            {
+                firstExiting.SetResult();
+            }
+        });
+
+        try
+        {
+            firstStarted.Task.WaitAsync(timeout).GetAwaiter().GetResult();
+            using var second = coordinator.Begin();
+            var secondStarts = 0;
+            var secondPreparation = coordinator.PrepareValidationAsync(second, _ => Interlocked.Increment(ref secondStarts));
+
+            using var third = coordinator.Begin();
+            var thirdStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var thirdPreparation = coordinator.PrepareValidationAsync(third, _ =>
+            {
+                thirdStarted.SetResult();
+                return firstExiting.Task.IsCompleted;
+            });
+
+            var secondCanceled = WasCanceled(secondPreparation, timeout);
+            var secondStartCount = Volatile.Read(ref secondStarts);
+            check(
+                "superseded validation preparation is canceled before its worker starts",
+                secondCanceled && secondStartCount == 0 && !firstPreparation.IsCompleted,
+                $"secondCanceled={secondCanceled};secondStarts={secondStartCount};firstCompleted={firstPreparation.IsCompleted}");
+
+            var thirdStartedBeforeRelease = thirdStarted.Task.Wait(TimeSpan.FromMilliseconds(250));
+            releaseFirst.SetResult();
+            var firstCanceled = WasCanceled(firstPreparation, timeout);
+            var firstWasExitingWhenThirdStarted = thirdPreparation.WaitAsync(timeout).GetAwaiter().GetResult();
+            check(
+                "latest validation preparation waits for the canceled worker to exit",
+                !thirdStartedBeforeRelease && firstCanceled && firstWasExitingWhenThirdStarted,
+                $"thirdStartedBeforeRelease={thirdStartedBeforeRelease};firstCanceled={firstCanceled};firstWasExitingWhenThirdStarted={firstWasExitingWhenThirdStarted}");
+
+            using var failing = coordinator.Begin();
+            var failure = new InvalidOperationException("Validation preparation fixture failure.");
+            var propagated = false;
+            try
+            {
+                coordinator.PrepareValidationAsync<int>(failing, _ => throw failure).WaitAsync(timeout).GetAwaiter().GetResult();
+            }
+            catch (InvalidOperationException exception) when (ReferenceEquals(exception, failure))
+            {
+                propagated = true;
+            }
+
+            using var recovery = coordinator.Begin();
+            var recoveryResult = coordinator.PrepareValidationAsync(recovery, _ => 5).WaitAsync(timeout).GetAwaiter().GetResult();
+            check(
+                "failed validation preparation releases the worker for the next operation",
+                propagated && recoveryResult == 5,
+                $"failurePropagated={propagated};recoveryResult={recoveryResult}");
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+        }
+    }
+
+    private static bool WasCanceled(Task preparation, TimeSpan timeout)
+    {
+        try
+        {
+            preparation.WaitAsync(timeout).GetAwaiter().GetResult();
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            return true;
+        }
     }
 }

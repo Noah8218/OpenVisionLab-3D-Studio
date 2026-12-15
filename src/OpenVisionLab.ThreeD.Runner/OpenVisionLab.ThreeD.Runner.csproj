@@ -16,4 +16,20 @@
     <ProjectReference Include="..\OpenVisionLab.ThreeD.Tools\OpenVisionLab.ThreeD.Tools.csproj" />
   </ItemGroup>
 
+  <!-- Run records identify this build even when the recipe belongs to another repository. -->
+  <Target Name="StampRunnerSource" BeforeTargets="GetAssemblyAttributes"
+          DependsOnTargets="InitializeSourceControlInformation"
+          Condition="'$(DesignTimeBuild)' != 'true' and Exists('$(MSBuildProjectDirectory)/../../.git')">
+    <Exec Command="git --no-optional-locks status --porcelain" ConsoleToMSBuild="true"
+          StandardOutputImportance="Low" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" ItemName="_RunnerChanges" />
+      <Output TaskParameter="ExitCode" PropertyName="_RunnerGitExit" />
+    </Exec>
+    <ItemGroup Condition="'$(SourceRevisionId)' != ''">
+      <AssemblyMetadata Include="RunnerCommit" Value="$(SourceRevisionId)" />
+      <AssemblyMetadata Include="RunnerWorkingTree" Value="clean" Condition="'$(_RunnerGitExit)' == '0' and '@(_RunnerChanges->Count())' == '0'" />
+      <AssemblyMetadata Include="RunnerWorkingTree" Value="dirty" Condition="'$(_RunnerGitExit)' == '0' and '@(_RunnerChanges->Count())' != '0'" />
+    </ItemGroup>
+  </Target>
+
 </Project>

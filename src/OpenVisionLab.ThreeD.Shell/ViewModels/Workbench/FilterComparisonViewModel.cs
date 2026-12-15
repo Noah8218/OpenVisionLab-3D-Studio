@@ -30,6 +30,15 @@ internal sealed class FilterComparisonViewModel : BindableObject
         : savedForm ? Localize("입력표 열기", "Open form") : Localize("보고서 열기", "Open report");
     private bool isBusy;
 
+    public IReadOnlyList<string> Sources { get; private set; } = [];
+    public bool HasSources => Sources.Count > 0;
+    public string SourceNames => Sources.Count switch
+    {
+        0 => "",
+        1 => Path.GetFileName(Sources[0]),
+        _ => string.Format(System.Globalization.CultureInfo.CurrentCulture, Localize("{0}개 선택", "{0} files selected"), Sources.Count)
+    };
+    public string SourcePaths => string.Join(Environment.NewLine, Sources);
     public string RawRecipe => rawRecipe;
     public string FilterRecipe { get => filterRecipe; set => SetInput(ref filterRecipe, value); }
     public string OutlierRecipe { get => outlierRecipe; set => SetInput(ref outlierRecipe, value); }
@@ -111,6 +120,7 @@ internal sealed class FilterComparisonViewModel : BindableObject
         var records = RecordsFolder;
         var stepId = SelectedStepId;
         var manifest = compare ? Labels : null;
+        var sources = Sources;
         IsBusy = true;
         try
         {
@@ -138,7 +148,7 @@ internal sealed class FilterComparisonViewModel : BindableObject
                     || !document.RootElement.TryGetProperty("stepId", out var id) || id.ValueKind != JsonValueKind.String
                     || id.GetString() != stepId)
                     throw new InvalidDataException("Label step mismatch.");
-                return FilterPairReport.CompareWithSourcesAndHash(records, raw, filtered, outlier, manifest, [], destination);
+                return FilterPairReport.CompareWithSourcesAndHash(records, raw, filtered, outlier, manifest, sources, destination);
             });
             if (savedHash is null)
             {
@@ -154,6 +164,17 @@ internal sealed class FilterComparisonViewModel : BindableObject
         }
         catch (Exception ex) when (IsInputFailure(ex))
         {
+            if (ex.Data[typeof(FilterPairReport.SourceIssue)] is FilterPairReport.SourceIssue issue)
+            {
+                Status = issue switch
+                {
+                    FilterPairReport.SourceIssue.Duplicate => Localize("원본 C3D 중복", "Duplicate C3D source"),
+                    FilterPairReport.SourceIssue.Unmatched => Localize("검사 기록과 원본 C3D 불일치", "C3D source does not match the records"),
+                    FilterPairReport.SourceIssue.NoCell => Localize("Median 비교 · 라벨 좌표 없음", "Median comparison · no label coordinates"),
+                    _ => Localize("원본 C3D 확인 실패", "Cannot verify C3D source")
+                };
+                return false;
+            }
             Status = ex is IOException && Path.Exists(output)
                 ? Localize("파일 이름 중복 · 다른 이름 선택", "File already exists. Choose a different name.")
                 : ex is IOException or UnauthorizedAccessException
@@ -195,6 +216,7 @@ internal sealed class FilterComparisonViewModel : BindableObject
 
     private void SetSteps(string hash, IReadOnlyList<StepChoice> choices)
     {
+        ResetSources([]);
         rawHash = hash;
         Steps = choices;
         selectedStepId = choices.Count == 1 ? choices[0].Id : "";
@@ -204,8 +226,26 @@ internal sealed class FilterComparisonViewModel : BindableObject
 
     private void SetInput(ref string field, string? value, [CallerMemberName] string propertyName = "")
     {
-        if (!IsBusy && SetProperty(ref field, value ?? "", propertyName))
-            ClearOutput(NextAction());
+        if (IsBusy || !SetProperty(ref field, value ?? "", propertyName)) return;
+        ResetSources([]);
+        ClearOutput(NextAction());
+    }
+
+    public void SetSources(IReadOnlyList<string> paths)
+    {
+        if (IsBusy) return;
+        ResetSources(paths);
+        ClearOutput(NextAction());
+    }
+
+    private void ResetSources(IReadOnlyList<string> paths)
+    {
+        if (!HasSources && paths.Count == 0) return;
+        Sources = paths.Count == 0 ? [] : Array.AsReadOnly(paths.ToArray());
+        OnPropertyChanged(nameof(Sources));
+        OnPropertyChanged(nameof(HasSources));
+        OnPropertyChanged(nameof(SourceNames));
+        OnPropertyChanged(nameof(SourcePaths));
     }
 
     private void ClearOutput(string message)

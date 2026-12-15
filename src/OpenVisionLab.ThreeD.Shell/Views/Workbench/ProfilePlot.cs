@@ -92,6 +92,20 @@ public sealed class ProfileSurface : FrameworkElement
 public sealed class ProfilePlot : FrameworkElement
 {
     private Rect plot;
+    private double? dragStart;
+    private double dragEnd;
+    private int selectedRange;
+    internal int SelectedRange
+    {
+        get => selectedRange;
+        set
+        {
+            if (selectedRange == value) return;
+            CancelInterval();
+            selectedRange = value;
+            InvalidateVisual();
+        }
+    }
     private ProfileReviewViewModel? Model => DataContext as ProfileReviewViewModel;
 
     public ProfilePlot()
@@ -134,8 +148,35 @@ public sealed class ProfilePlot : FrameworkElement
             dc.DrawLine(guide, new Point(plot.Left, Y(z)), new Point(plot.Right, Y(z)));
             Label($"{z:G5}", plot.Left - 9, Y(z) - 7, true);
         }
-        Label("0", plot.Left, plot.Bottom + 6);
+        if (dragStart is null) Label("0", plot.Left, plot.Bottom + 6);
         Label($"{trace.TotalLength:G6} {vm.XYUnit}", plot.Right, plot.Bottom + 6, true);
+        if (vm.EditingStep || vm.HasStepResult)
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                double first, last;
+                if (i == selectedRange && dragStart is { } start)
+                {
+                    first = Math.Min(start, dragEnd) * trace.TotalLength;
+                    last = Math.Max(start, dragEnd) * trace.TotalLength;
+                    Label($"{first:0.###} – {last:0.###} {vm.XYUnit}", plot.Left + 10, plot.Bottom + 6);
+                }
+                else if (!vm.Step.TryGetRange(i, out first, out last) || last > trace.TotalLength) continue;
+                var brush = (Brush)FindResource(i switch
+                {
+                    0 => "ThreeD.WarningBrush", 1 => "ThreeD.InfoBrush", _ => "ThreeD.AccentBrush"
+                });
+                var rect = new Rect(X(first), plot.Top, X(last) - X(first), plot.Height);
+                var active = vm.EditingStep && i == selectedRange;
+                dc.PushOpacity(active ? 0.26 : 0.13);
+                dc.DrawRectangle(brush, null, rect);
+                dc.Pop();
+                dc.DrawLine(new Pen(brush, active ? 4 : 2), rect.TopLeft, rect.TopRight);
+                var edge = new Pen(brush, 1);
+                dc.DrawLine(edge, rect.TopLeft, rect.BottomLeft);
+                dc.DrawLine(edge, rect.TopRight, rect.BottomRight);
+            }
+        }
         var baseline = Y(result.Level);
         dc.DrawLine(new Pen(ink, 1) { DashStyle = DashStyles.Dash }, new Point(plot.Left, baseline), new Point(plot.Right, baseline));
 
@@ -174,6 +215,12 @@ public sealed class ProfilePlot : FrameworkElement
         dc.DrawLine(new Pen(ink, 1), new Point(cursor, plot.Top), new Point(cursor, plot.Bottom));
         Curve(trace, accent, false);
         if (result.Comparison is { } second) Curve(second, other, true);
+        if (vm.HasStepResult && trace.Feature is { Success: true } measured && double.IsFinite(measured.FirstDistance))
+        {
+            var crossing = new Point(X(measured.FirstDistance), baseline);
+            dc.DrawEllipse(null, new Pen(Brushes.Black, 4), crossing, 7, 7);
+            dc.DrawEllipse(null, new Pen((Brush)FindResource("ThreeD.WarningBrush"), 2), crossing, 7, 7);
+        }
     }
 
     private void Seek(Point p)
@@ -181,14 +228,88 @@ public sealed class ProfilePlot : FrameworkElement
         if (Model is { Primary.Samples.Count: > 1 } vm && plot.Width > 0)
             vm.SampleIndex = (int)Math.Round(Math.Clamp((p.X - plot.Left) / plot.Width, 0, 1) * (vm.Primary.Samples.Count - 1));
     }
+    private double Fraction(Point point) => Math.Clamp((point.X - plot.Left) / plot.Width, 0, 1);
+
+    internal bool SelectInterval(double fromFraction, double toFraction)
+    {
+        if (Model is not { EditingStep: true, Idle: true, Primary: { TotalLength: > 0 } trace } vm
+            || !double.IsFinite(fromFraction) || !double.IsFinite(toFraction)
+            || fromFraction == toFraction || selectedRange is < 0 or > 2) return false;
+        // Mouse input is coarser than numeric entry. Keep exact endpoints at the plot edges.
+        double Position(double fraction)
+        {
+            if (fraction <= 0) return 0;
+            if (fraction >= 1) return trace.TotalLength;
+            var position = fraction * trace.TotalLength;
+            return vm.XYUnit == "px" ? Math.Min(trace.TotalLength, Math.Round(position, 3)) : position;
+        }
+        var start = Position(fromFraction);
+        var end = Position(toFraction);
+        if (start == end) return false;
+        vm.Step.SetRange(selectedRange, start, end);
+        return true;
+    }
+
+    internal void BeginInterval(double fraction)
+    {
+        dragStart = dragEnd = fraction;
+        InvalidateVisual();
+    }
+
+    internal bool HandleIntervalKey(Key key)
+    {
+        if (key != Key.Escape || dragStart is null) return false;
+        CancelInterval();
+        return true;
+    }
+
+    internal void CancelInterval()
+    {
+        dragStart = null;
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        InvalidateVisual();
+    }
+
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
+        var point = e.GetPosition(this);
+        if (Model?.EditingStep == true)
+        {
+            if (plot.Width <= 0 || !plot.Contains(point) || !CaptureMouse()) return;
+            BeginInterval(Fraction(point));
+            e.Handled = true;
+            return;
+        }
         CaptureMouse();
-        Seek(e.GetPosition(this));
+        Seek(point);
     }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        if (IsMouseCaptured) Seek(e.GetPosition(this));
+        if (!IsMouseCaptured) return;
+        if (dragStart is null) Seek(e.GetPosition(this));
+        else
+        {
+            dragEnd = Fraction(e.GetPosition(this));
+            InvalidateVisual();
+        }
     }
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) => ReleaseMouseCapture();
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        if (dragStart is { } start && plot.Width > 0)
+        {
+            var end = Fraction(e.GetPosition(this));
+            if (Math.Abs(start - end) * plot.Width >= SystemParameters.MinimumHorizontalDragDistance)
+                SelectInterval(start, end);
+        }
+        CancelInterval();
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        dragStart = null;
+        InvalidateVisual();
+    }
 }

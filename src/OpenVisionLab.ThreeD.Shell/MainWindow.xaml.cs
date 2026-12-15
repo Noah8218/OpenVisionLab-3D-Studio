@@ -97,7 +97,13 @@ public partial class MainWindow : Window
             language => OpenVisionLanguageService.SetLanguage(language, save: false));
         OVLog.Write(LogCategory.System, LogLevel.Info, "OpenVisionLab 3D Studio starting.");
         _viewer = new OpenVisionThreeDViewerControl(
-            loadDefaultSamples: !_startupConfiguration.ShouldStartWithEmptyRecipeInput);
+            loadDefaultSamples: !_startupConfiguration.ShouldStartWithEmptyRecipeInput)
+        {
+            // Reserve the projection controls on the right and the teaching toolbar at the top.
+            WorkspaceFitInset = new Size(116, 48)
+        };
+        // Leave the first ISO view unobstructed. Restored layouts can still expand the legend.
+        _viewer.TryApplyHeightDisplayOptions(_viewer.HostState.Presentation.HeightDisplayOptions with { IsCollapsed = true });
         _nominalActualPreviewWaiter = new ShellNominalActualPreviewWaiter(
             () => _viewer.HostState.NominalActualState);
         InitializeComponent();
@@ -465,6 +471,7 @@ public partial class MainWindow : Window
             new ShellSmokeScenarioContext
             {
                 Window = this,
+                ValidationDisplayTask = () => _workbenchViewerDisplay.ValidationDisplayTask,
                 Viewer = _viewer,
                 ViewModel = _viewModel,
                 Workbench = ToolWorkbench,
@@ -799,6 +806,10 @@ public partial class MainWindow : Window
     private void OpenTrackingReviewRequested(object? sender, EventArgs args) => _evidenceDialogs.ShowTrackingReview();
 
     private void OpenPadReviewRequested(object? sender, EventArgs args) => _evidenceDialogs.ShowPadReview();
+
+    private void ExportRecipeSteps(object? sender, EventArgs args) => _evidenceDialogs.ShowRecipeChainTransfer(import: false);
+
+    private void ImportRecipeSteps(object? sender, EventArgs args) => _evidenceDialogs.ShowRecipeChainTransfer(import: true);
 
     private void OpenFilterComparisonRequested(object? sender, EventArgs args) => _evidenceDialogs.ShowFilterComparison();
 

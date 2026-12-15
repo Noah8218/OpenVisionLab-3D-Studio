@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -56,7 +55,7 @@ internal static class RunRecordWriter
             CreateArtifacts(options, runnerReportPath, viewerContractPath))
         {
             WorkflowKind = RunRecordWorkflowKind.Inspection,
-            ExecutionEnvironment = CreateExecutionEnvironment(recipePath),
+            ExecutionEnvironment = CreateExecutionEnvironment(),
             Step = step,
             Timing = CreateToolTiming(result.Elapsed.TotalMilliseconds),
             NominalActualAlignmentEvidence = nominalActualAlignmentEvidence
@@ -128,7 +127,7 @@ internal static class RunRecordWriter
             CreateArtifacts(options, runnerReportPath, viewerContractPath))
         {
             WorkflowKind = RunRecordWorkflowKind.Inspection,
-            ExecutionEnvironment = CreateExecutionEnvironment(recipePath),
+            ExecutionEnvironment = CreateExecutionEnvironment(),
             Steps = steps,
             SourceQualityEvidence =
                 InspectionRunSourceQualityEvidence.Unavailable(
@@ -156,7 +155,7 @@ internal static class RunRecordWriter
             execution,
             viewerContractPath is null ? "NotCompared" : "Matched",
             CreateArtifacts(options, runnerReportPath, viewerContractPath),
-            CreateExecutionEnvironment(recipePath));
+            CreateExecutionEnvironment());
 
         if (options.SectionEvidencePath is { } path)
         {
@@ -249,7 +248,7 @@ internal static class RunRecordWriter
             CreateArtifacts(options, runnerReportPath, viewerContractPath: null))
         {
             WorkflowKind = RunRecordWorkflowKind.Inspection,
-            ExecutionEnvironment = CreateExecutionEnvironment(recipePath),
+            ExecutionEnvironment = CreateExecutionEnvironment(),
             SourceQualityEvidence =
                 InspectionRunSourceQualityEvidence.Available(
                     runSource,
@@ -371,7 +370,7 @@ internal static class RunRecordWriter
         InspectionRunRecordJson.Write(path, record);
     }
 
-    private static InspectionRunEnvironment CreateExecutionEnvironment(string recipePath)
+    private static InspectionRunEnvironment CreateExecutionEnvironment()
     {
         var assembly = Assembly.GetEntryAssembly() ?? typeof(RunRecordWriter).Assembly;
         var metadata = assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
@@ -381,125 +380,16 @@ internal static class RunRecordWriter
             ?? assembly.GetName().Version?.ToString()
             ?? "unknown";
         var viewerHostApiVersion = metadata.GetValueOrDefault("OpenVisionLabViewerHostApiVersion") ?? "unknown";
-        var (gitCommit, gitWorkingTree) = ReadGitIdentity(recipePath);
 
         return new InspectionRunEnvironment(
             assembly.GetName().Name ?? "OpenVisionLab.ThreeD.Runner",
             applicationVersion,
             viewerHostApiVersion,
-            gitCommit,
-            gitWorkingTree,
+            metadata.GetValueOrDefault("RunnerCommit") ?? "unknown",
+            metadata.GetValueOrDefault("RunnerWorkingTree") ?? "unknown",
             RuntimeInformation.FrameworkDescription,
             RuntimeInformation.OSDescription,
             RuntimeInformation.ProcessArchitecture.ToString());
-    }
-
-    private static (string Commit, string WorkingTree) ReadGitIdentity(string recipePath)
-    {
-        var workingDirectory = FindGitWorkingDirectory(Path.GetDirectoryName(Path.GetFullPath(recipePath)))
-            ?? FindGitWorkingDirectory(Environment.CurrentDirectory);
-        if (workingDirectory is null)
-        {
-            return (Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "unknown", "unknown");
-        }
-
-        var commit = RunGit(workingDirectory, "rev-parse", "HEAD");
-        var status = RunGit(workingDirectory, "status", "--porcelain");
-        return (
-            string.IsNullOrWhiteSpace(commit) ? Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "unknown" : commit,
-            status is null ? "unknown" : string.IsNullOrWhiteSpace(status) ? "clean" : "dirty");
-    }
-
-    private static string? FindGitWorkingDirectory(string? startPath)
-    {
-        var directory = string.IsNullOrWhiteSpace(startPath) ? null : new DirectoryInfo(startPath);
-        while (directory is not null)
-        {
-            if (Directory.Exists(Path.Combine(directory.FullName, ".git"))
-                || File.Exists(Path.Combine(directory.FullName, ".git")))
-            {
-                return directory.FullName;
-            }
-
-            directory = directory.Parent;
-        }
-
-        return null;
-    }
-
-    private static string? RunGit(string workingDirectory, params string[] arguments)
-    {
-        var startInfo = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-        foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
-        return RunProcess(startInfo);
-    }
-
-    private static string? RunProcess(ProcessStartInfo startInfo)
-    {
-        using var process = new Process { StartInfo = startInfo };
-        using var cancellation = new CancellationTokenSource();
-        var started = false;
-        Task? completion = null;
-        try
-        {
-            if (!process.Start()) return null;
-            started = true;
-            cancellation.CancelAfter(3000);
-            var output = process.StandardOutput.ReadToEndAsync(cancellation.Token);
-            var error = process.StandardError.ReadToEndAsync(cancellation.Token);
-            completion = Task.WhenAll(output, error, process.WaitForExitAsync(cancellation.Token));
-            completion.WaitAsync(cancellation.Token).GetAwaiter().GetResult();
-            return process.ExitCode == 0 ? output.GetAwaiter().GetResult().Trim() : null;
-        }
-        catch (Exception exception) when (
-            exception is InvalidOperationException
-                or System.ComponentModel.Win32Exception
-                or IOException
-                or OperationCanceledException)
-        {
-            return null;
-        }
-        finally
-        {
-            cancellation.Cancel();
-            if (started)
-            {
-                try
-                {
-                    // The drain/completion deadline and cleanup wait are separate;
-                    // OS process start/termination calls are not a realtime guarantee.
-                    if (!process.HasExited) process.Kill(entireProcessTree: true);
-                    if (!process.WaitForExit(1000))
-                    {
-                        Console.Error.WriteLine("Run Record metadata process cleanup did not finish within its wait.");
-                    }
-                }
-                catch (Exception exception) when (
-                    exception is InvalidOperationException
-                        or System.ComponentModel.Win32Exception
-                        or NotSupportedException
-                        or AggregateException)
-                {
-                    Console.Error.WriteLine($"Run Record metadata process cleanup failed: {exception.Message}");
-                }
-            }
-
-            if (completion is not null)
-            {
-                _ = completion.ContinueWith(
-                    task => { _ = task.Exception; },
-                    CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default);
-            }
-        }
     }
 
     private static string HashFile(string path)

@@ -160,6 +160,71 @@ public sealed class CalibrationReviewTests : IDisposable
     }
 
     [Fact]
+    public void PinnedPreviousSdkHistoryKeepsVerdictsButCannotCreateANewManifest()
+    {
+        var files = PreviousSdkHistory();
+        var original = files.Records.Select(Hash).ToArray();
+        var result = CalibrationReview.Load(Manifest, files);
+        Assert.Collection(result.Rows,
+            first => Assert.True(first is { Step: ResultStatus.Pass, Mean: 9 }),
+            second => Assert.True(second is { Step: ResultStatus.Fail, Mean: 11 }));
+        CalibrationReview.Write(Manifest, files, Report);
+        Assert.Contains("NG", File.ReadAllText(Report));
+        Assert.Equal(original, files.Records.Select(Hash).ToArray());
+
+        var output = Path.Combine(_root, "new.json");
+        Assert.Throws<InvalidDataException>(() => CalibrationReview.WriteTemplate(Step, files, output));
+        Assert.False(File.Exists(output));
+        File.AppendAllText(files.Records[1], " ");
+        Assert.Throws<InvalidDataException>(() => CalibrationReview.Load(Manifest, files));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void PinnedHistoryRejectsMixedSdkOrWrongFingerprint(bool mixed, bool wrongFingerprint)
+    {
+        var files = PreviousSdkHistory(mixed, wrongFingerprint);
+        Assert.Throws<InvalidDataException>(() => CalibrationReview.Load(Manifest, files));
+        Assert.Throws<InvalidDataException>(() => CalibrationReview.Write(Manifest, files, Report));
+        Assert.False(File.Exists(Report));
+    }
+
+    private CalibrationReviewFiles PreviousSdkHistory(bool mixed = false, bool wrongFingerprint = false)
+    {
+        const string version = "3.6.0-dev.29";
+        var files = Fixture(archive: true);
+        CalibrationReview.WriteTemplate(Step, files, Manifest);
+        var manifest = JsonNode.Parse(File.ReadAllText(Manifest))!;
+        for (var i = 0; i < (mixed ? 1 : files.Records.Count); i++)
+        {
+            var path = files.Records[i];
+            var record = InspectionRunRecordJson.ReadEvidence(path);
+            var recipe = ToolRecipeDocumentStore.LoadForInspectionReview(files.Recipe, record, out _);
+            var step = Assert.Single(record.Steps!);
+            var fingerprint = wrongFingerprint ? step.SemanticFingerprint! :
+                ToolRecipeHeightMeasurementExecution.CalculateSemanticFingerprint(
+                    Assert.Single(recipe.Steps), record.Source.Sha256, record.Source.Unit,
+                    recipe.Source.FrameId, recipe.Selections!, sdkVersion: version);
+            var roi = Assert.IsType<InspectionAppliedMeasurementRoi>(step.AppliedMeasurementRoi);
+            var legacy = step with
+            {
+                AlgorithmEvidence = step.AlgorithmEvidence! with { SdkPackageVersion = version },
+                SemanticFingerprint = fingerprint,
+                AppliedMeasurementRoi = roi with
+                {
+                    EvidenceSha256 = roi.ComputeDigest(step.Id, step.ToolId, step.OutputEntityId, fingerprint)
+                }
+            };
+            InspectionRunRecordJson.Write(path, record with { Steps = [legacy] });
+            // Re-pin each edited record so the negative cases exercise the SDK checks, not a stale file hash.
+            manifest["records"]![i]!["recordSha256"] = Hash(path);
+        }
+        File.WriteAllText(Manifest, manifest.ToJsonString());
+        return files;
+    }
+
+    [Fact]
     public void ExpiredHistoryCanBeReviewedButCannotAuthorizeAnotherInspection()
     {
         var files = Fixture(archive: true);
@@ -381,6 +446,37 @@ public sealed class CalibrationReviewTests : IDisposable
         CalibrationReview.WriteTemplate(Step, files, Manifest);
         CalibrationReview.Write(Manifest, files, Report);
         return File.ReadAllText(Report);
+    }
+
+    [Theory]
+    [InlineData(9d)]
+    [InlineData(11d)]
+    public void PlannedReviewRejectsMeanOutsideRecordedExtremaAndRecovers(double changedMean)
+    {
+        var (plan, files) = PlanFixture();
+        var digest = CalibrationReview.FreezePlan(plan, files, Manifest);
+        var first = Acquire(files, "A1", 20);
+        var second = Acquire(files, "A2", 22);
+        var original = File.ReadAllBytes(first);
+        var record = InspectionRunRecordJson.ReadEvidence(first);
+        var step = Assert.Single(record.Steps!);
+        Assert.Equal(10d, step.Metrics.Single(m => m.Name == "Minimum").Value);
+        Assert.Equal(10d, step.Metrics.Single(m => m.Name == "Maximum").Value);
+        var changed = step with
+        {
+            Metrics = step.Metrics.Select(m => m.Name == "Mean" ? m with { Value = changedMean } : m).ToArray()
+        };
+        InspectionRunRecordJson.Write(first, record with { Steps = [changed] });
+        var inputs = files with { Records = [first, second] };
+        Assert.Throws<InvalidDataException>(() => CalibrationReview.LoadPlan(Manifest, digest, plan, inputs));
+        Assert.Throws<InvalidDataException>(() => CalibrationReview.WritePlanReview(Manifest, digest, plan, inputs, Report));
+        Assert.False(File.Exists(Report));
+
+        File.WriteAllBytes(first, original);
+        var restored = CalibrationReview.LoadPlan(Manifest, digest, plan, inputs);
+        Assert.Contains(restored.Rows, r => r is { Mean: 10, Step: ResultStatus.Pass });
+        Assert.Contains(restored.Rows, r => r is { Mean: 12, Step: ResultStatus.Fail });
+        Assert.Equal(digest, Hash(Manifest));
     }
 
     [Fact]

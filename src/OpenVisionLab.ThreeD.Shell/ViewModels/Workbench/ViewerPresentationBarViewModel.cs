@@ -59,7 +59,13 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
         nameof(IsBandedHeightColor), nameof(IsToleranceHeightColor), nameof(CanUseMeasurementColor), nameof(MeasurementColorGuidance), nameof(HeightBandCount), nameof(HeightBandInterval)
     ];
 
+    private static readonly PropertyChangedEventArgs[] BindingChanges =
+        Array.ConvertAll(BindingPropertyNames, name => new PropertyChangedEventArgs(name));
+
     private IOpenVisionThreeDViewerHost? viewerHost;
+    private ViewerHostState? notificationState;
+    private ViewerHostState? lastValidationState;
+    private ViewerHostState? BindingState => isDisposed ? null : notificationState ?? viewerHost?.HostState;
     private readonly HeightImageViewerViewModel? heightImage;
     private bool isHeightDisplaySettings;
     private bool isDisposed;
@@ -125,7 +131,7 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
             parameter => CanExecuteHostCommand() && parameter is ViewerHeightProfileCell && ProfileState.IsActive);
         rotateCommand = new RelayCommand(_ => Execute(host => host.TrySetSelectionMode("Point")), _ => CanNavigate());
         moveCommand = new RelayCommand(_ => Execute(host => host.TrySetSelectionMode("Move")), _ => CanNavigate());
-        measureCommand = new RelayCommand(_ => Execute(host => host.TryRequestHeightProfile(ViewerHeightProfileAction.Begin)), _ => CanExecuteHostCommand() && this.viewerHost?.HostState is { C3DSampleVisible: true, IsTeachingCaptureActive: false });
+        measureCommand = new RelayCommand(_ => Execute(host => host.TryRequestHeightProfile(ViewerHeightProfileAction.Begin)), _ => CanExecuteHostCommand() && BindingState is { C3DSampleVisible: true, IsTeachingCaptureActive: false });
         fitAllCommand = new RelayCommand(_ => Execute(host => { host.FitAll(); return true; }), _ => CanNavigate());
         cameraViewCommand = new RelayCommand(view => Execute(host =>
         {
@@ -164,7 +170,7 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public ViewerHostProfileState ProfileState => viewerHost?.HostState.Profile ?? ViewerHostProfileState.Empty;
+    public ViewerHostProfileState ProfileState => BindingState?.Profile ?? ViewerHostProfileState.Empty;
     public bool HasProfileEndpoints => ProfileState.HasEndpoints && !ProfileState.IsPicking;
     public ICommand ProfileActionCommand => profileActionCommand;
     public ICommand ProfilePickCommand => profilePickCommand;
@@ -173,20 +179,20 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
     public ICommand MeasureCommand => measureCommand;
     public ICommand FitAllCommand => fitAllCommand;
     public ICommand CameraViewCommand => cameraViewCommand;
-    public bool ShowC3DViewControls => !isHeightDisplaySettings && viewerHost?.HostState.C3DSampleVisible == true;
-    public bool IsRotateMode => viewerHost?.HostState.SelectionMode == "Point";
-    public bool IsMoveMode => viewerHost?.HostState.SelectionMode == "Move";
-    public bool IsProfileMode => viewerHost?.HostState.SelectionMode == "Profile";
-    public bool IsRoiMode => viewerHost?.HostState.IsTeachingCaptureActive == true;
-    private bool CanNavigate() => CanExecuteHostCommand() && viewerHost?.HostState is { } state && !state.IsTeachingCaptureActive && (state.C3DSampleVisible || state.GlbSampleVisible || state.LazSampleVisible);
+    public bool ShowC3DViewControls => !isHeightDisplaySettings && BindingState?.C3DSampleVisible == true;
+    public bool IsRotateMode => BindingState?.SelectionMode == "Point";
+    public bool IsMoveMode => BindingState?.SelectionMode == "Move";
+    public bool IsProfileMode => BindingState?.SelectionMode == "Profile";
+    public bool IsRoiMode => BindingState?.IsTeachingCaptureActive == true;
+    private bool CanNavigate() => CanExecuteHostCommand() && BindingState is { } state && !state.IsTeachingCaptureActive && (state.C3DSampleVisible || state.GlbSampleVisible || state.LazSampleVisible);
 
     private bool CanRequestProfile(ViewerHeightProfileAction action)
     {
-        if (!CanExecuteHostCommand() || viewerHost is not { } host) return false;
-        var profile = host.HostState.Profile;
+        if (BindingState is not { } state) return false;
+        var profile = state.Profile;
         return action switch
         {
-            ViewerHeightProfileAction.Begin or ViewerHeightProfileAction.Repick => host.HostState is { C3DSampleVisible: true, IsTeachingCaptureActive: false },
+            ViewerHeightProfileAction.Begin or ViewerHeightProfileAction.Repick => state is { C3DSampleVisible: true, IsTeachingCaptureActive: false },
             ViewerHeightProfileAction.Cancel => profile.IsPicking,
             ViewerHeightProfileAction.Clear or ViewerHeightProfileAction.ToggleCollapsed => profile.Visible,
             ViewerHeightProfileAction.Left or ViewerHeightProfileAction.Right or ViewerHeightProfileAction.Up or ViewerHeightProfileAction.Down => profile.IsActive && HasProfileEndpoints,
@@ -198,12 +204,12 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
         .OrderBy(value => value switch { "Height" => 0, "Grayscale" => 1, "Solid" => 2, _ => 3 }).ToArray();
 
     public IReadOnlyList<string> DisplayColorMaps { get; } = ["Height", "Grayscale", "Solid", "Thermal", "ColorVisionAssist", "Deviation"];
-    public bool CanSelectHeightColorMap => isHeightDisplaySettings ? heightImage?.HasImage == true : AvailableColorMaps.Contains("Height");
-    public bool CanSelectGrayscaleColorMap => isHeightDisplaySettings ? heightImage?.HasImage == true : AvailableColorMaps.Contains("Grayscale");
-    public bool CanSelectSolidColorMap => isHeightDisplaySettings ? heightImage?.HasImage == true : AvailableColorMaps.Contains("Solid");
-    public bool CanSelectThermalColorMap => isHeightDisplaySettings ? heightImage?.HasImage == true : AvailableColorMaps.Contains("Thermal");
-    public bool CanSelectColorVisionAssistColorMap => isHeightDisplaySettings ? heightImage?.HasImage == true : AvailableColorMaps.Contains("ColorVisionAssist");
-    public bool CanSelectDeviationColorMap => !isHeightDisplaySettings && AvailableColorMaps.Contains("Deviation");
+    public bool CanSelectHeightColorMap => isHeightDisplaySettings ? heightImage?.HasImage == true : Presentation.AvailableColorMaps.Contains("Height");
+    public bool CanSelectGrayscaleColorMap => isHeightDisplaySettings ? heightImage?.HasImage == true : Presentation.AvailableColorMaps.Contains("Grayscale");
+    public bool CanSelectSolidColorMap => isHeightDisplaySettings ? heightImage?.HasImage == true : Presentation.AvailableColorMaps.Contains("Solid");
+    public bool CanSelectThermalColorMap => isHeightDisplaySettings ? heightImage?.HasImage == true : Presentation.AvailableColorMaps.Contains("Thermal");
+    public bool CanSelectColorVisionAssistColorMap => isHeightDisplaySettings ? heightImage?.HasImage == true : Presentation.AvailableColorMaps.Contains("ColorVisionAssist");
+    public bool CanSelectDeviationColorMap => !isHeightDisplaySettings && Presentation.AvailableColorMaps.Contains("Deviation");
 
     public string DefaultHeightRangeSummary
     {
@@ -305,7 +311,7 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
 
     public bool SelectionOverlayVisible
     {
-        get => viewerHost?.HostState.SelectionOverlayVisible ?? false;
+        get => BindingState?.SelectionOverlayVisible ?? false;
         set => Execute(host => host.TrySetSelectionOverlayVisible(value));
     }
 
@@ -328,7 +334,7 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
     public int C3DHeightEmphasis => Presentation.C3DHeightEmphasis;
 
     public bool HasC3DHeightColorRange =>
-        viewerHost?.HostState.Presentation.C3DHeightDistributionVisible == true;
+        BindingState?.Presentation.C3DHeightDistributionVisible == true;
 
     public bool IsDisplaySettingsOpen
     {
@@ -396,10 +402,10 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
     public bool IsManualRange { get => DraftHeightRangeMode == "manual"; set { if (value) DraftHeightRangeMode = "manual"; } }
     public bool IsDistributionRange { get => DraftHeightRangeMode == "robust"; set { if (value) DraftHeightRangeMode = "robust"; } }
     public bool IsRegionRange { get => DraftHeightRangeMode == "roi"; set { if (value) DraftHeightRangeMode = "roi"; } }
-    public bool CanUseRegionRange => isHeightDisplaySettings ? heightImage?.HasHeightDisplayRegion == true : viewerHost?.HostState.Presentation.HasHeightDisplayRegion == true;
+    public bool CanUseRegionRange => isHeightDisplaySettings ? heightImage?.HasHeightDisplayRegion == true : BindingState?.Presentation.HasHeightDisplayRegion == true;
     public string RegionRangeUnavailableReason => CanUseRegionRange ? string.Empty : ThreeDLocalization.Shared.Resolve("ThreeD.Legend.NoRegion", "높이 범위를 구할 수 있는 선택 영역 없음", "No valid selected region.");
-    private HeightDisplayOptions CurrentHeightOptions => isHeightDisplaySettings ? heightImage?.HeightDisplayOptions ?? new() : viewerHost?.HostState.Presentation.HeightDisplayOptions ?? new();
-    private string HeightWorkspace => isHeightDisplaySettings ? heightImage?.HeightDisplayWorkspace ?? "teach" : viewerHost?.HostState.Presentation.HeightDisplayWorkspace ?? "teach";
+    private HeightDisplayOptions CurrentHeightOptions => isHeightDisplaySettings ? heightImage?.HeightDisplayOptions ?? new() : BindingState?.Presentation.HeightDisplayOptions ?? new();
+    private string HeightWorkspace => isHeightDisplaySettings ? heightImage?.HeightDisplayWorkspace ?? "teach" : BindingState?.Presentation.HeightDisplayWorkspace ?? "teach";
     public bool IsHeightRangeLinked { get => CurrentHeightOptions.IsLinked; set => ApplyHeightOptions(CurrentHeightOptions with { IsLinked = value }); }
     public bool HighlightOutsideRange { get => CurrentHeightOptions.HighlightOutside; set => ApplyHeightOptions(CurrentHeightOptions with { HighlightOutside = value }); }
     public bool KeepHeightRange
@@ -415,9 +421,9 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
     public bool IsContinuousHeightColor { get => CurrentHeightOptions.ColorStyle == "continuous"; set { if (value) ApplyHeightOptions(CurrentHeightOptions with { ColorStyle = "continuous" }); } }
     public bool IsBandedHeightColor { get => CurrentHeightOptions.ColorStyle == "bands"; set { if (value) ApplyHeightOptions(CurrentHeightOptions with { ColorStyle = "bands" }); } }
     public bool IsToleranceHeightColor { get => CurrentHeightOptions.ColorStyle == "tolerance"; set { if (value) ApplyHeightOptions(CurrentHeightOptions with { ColorStyle = "tolerance" }); } }
-    public bool CanUseMeasurementColor => isHeightDisplaySettings ? heightImage?.CanUseMeasurementColor == true : viewerHost?.HostState.Presentation.CanUseMeasurementColor == true;
+    public bool CanUseMeasurementColor => isHeightDisplaySettings ? heightImage?.CanUseMeasurementColor == true : BindingState?.Presentation.CanUseMeasurementColor == true;
     public string MeasurementColorGuidance => CanUseMeasurementColor
-        ? (isHeightDisplaySettings ? heightImage?.MeasurementColorSummary : viewerHost?.HostState.Presentation.MeasurementColorSummary) + ThreeDLocalization.Shared.Resolve(
+        ? (isHeightDisplaySettings ? heightImage?.MeasurementColorSummary : BindingState?.Presentation.MeasurementColorSummary) + ThreeDLocalization.Shared.Resolve(
             "ThreeD.Legend.MeasuredColor", " · 측정 영역의 실행 당시 허용 범위 · 판정 표시 아님", " · executed limits on the measured region · not a verdict")
         : ThreeDLocalization.Shared.Resolve("ThreeD.Legend.MeasurementRequired", "허용 범위 색 표시 조건 · 현재 맵의 두께 결과와 허용 범위", "Tolerance colors require a thickness result and limits for this map.");
     public IReadOnlyList<int> HeightBandCounts { get; } = [5, 8, 10, 16, 20];
@@ -426,8 +432,8 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
     {
         get
         {
-            var minimum = isHeightDisplaySettings ? heightImage?.HeightLegendMinimum : viewerHost?.HostState.Presentation.C3DHeightColorMinimumRaw;
-            var maximum = isHeightDisplaySettings ? heightImage?.HeightLegendMaximum : viewerHost?.HostState.Presentation.C3DHeightColorMaximumRaw;
+            var minimum = isHeightDisplaySettings ? heightImage?.HeightLegendMinimum : BindingState?.Presentation.C3DHeightColorMinimumRaw;
+            var maximum = isHeightDisplaySettings ? heightImage?.HeightLegendMaximum : BindingState?.Presentation.C3DHeightColorMaximumRaw;
             return minimum.HasValue && maximum.HasValue && double.IsFinite(minimum.Value) && double.IsFinite(maximum.Value)
                 ? $"{(maximum - minimum) / HeightBandCount:0.##} raw-height" : "—";
         }
@@ -590,6 +596,7 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
             host.HostStateChanged -= OnHostStateChanged;
         }
 
+        lastValidationState = null;
         viewerHost = null;
         if (heightImage is not null) heightImage.PropertyChanged -= OnHeightImageChanged;
         rotateCommand.RaiseCanExecuteChanged();
@@ -614,7 +621,7 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
     }
 
     private ViewerHostPresentationState Presentation =>
-        viewerHost?.HostState.Presentation ?? ViewerHostPresentationState.Empty;
+        BindingState?.Presentation ?? ViewerHostPresentationState.Empty;
 
     private bool CanExecuteHostCommand() => !isDisposed && viewerHost is not null;
 
@@ -757,12 +764,61 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
         RaiseBindingProperties();
     }
 
-    private void OnHostStateChanged(object? sender, ViewerHostStateChangedEventArgs args) =>
-        RaiseBindingProperties();
+    private void OnHostStateChanged(object? sender, ViewerHostStateChangedEventArgs args)
+    {
+        // These text-only updates do not affect the bar or command availability.
+        if (args.PropertyName is nameof(ViewerHostState.ViewerStatus) or nameof(ViewerHostState.PickCoordinate)
+            or nameof(ViewerHostState.MeasurementSummary) or nameof(ViewerHostState.ResultSummary)
+            or nameof(ViewerHostState.RecipeSummary)) return;
+        var state = args.State;
+        if (state.Presentation.HeightDisplayWorkspace == "validate")
+        {
+            if (lastValidationState is { } previous && SameBarState(previous, state)) return;
+            lastValidationState = state;
+        }
+        else lastValidationState = null;
 
-    private void OnHeightImageChanged(object? sender, PropertyChangedEventArgs args) => RaiseBindingProperties();
+        RaiseBindingProperties(state);
+    }
 
-    private void RaiseBindingProperties()
+    private static bool SameBarState(ViewerHostState previous, ViewerHostState current)
+    {
+        if (previous.C3DSampleVisible != current.C3DSampleVisible || previous.GlbSampleVisible != current.GlbSampleVisible
+            || previous.LazSampleVisible != current.LazSampleVisible || previous.IsTeachingCaptureActive != current.IsTeachingCaptureActive
+            || previous.SelectionMode != current.SelectionMode || previous.SelectionOverlayVisible != current.SelectionOverlayVisible
+            || previous.Profile != current.Profile) return false;
+
+        // Host projection copies these lists on every notification. Compare their ordered values.
+        var a = previous.Presentation;
+        var b = current.Presentation;
+        return a.AvailableColorMaps.SequenceEqual(b.AvailableColorMaps)
+            && a.AvailableGeometryStyles.SequenceEqual(b.AvailableGeometryStyles)
+            && a.DiagnosticChannelOptions.SequenceEqual(b.DiagnosticChannelOptions)
+            && a == b with
+            {
+                AvailableColorMaps = a.AvailableColorMaps,
+                AvailableGeometryStyles = a.AvailableGeometryStyles,
+                DiagnosticChannelOptions = a.DiagnosticChannelOptions
+            };
+    }
+
+    private void OnHeightImageChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (isHeightDisplaySettings || string.IsNullOrEmpty(args.PropertyName)
+            || args.PropertyName is nameof(HeightImageViewerViewModel.Frame) or nameof(HeightImageViewerViewModel.HasImage))
+            RaiseBindingProperties();
+    }
+
+    private void RaiseBindingProperties(ViewerHostState? state = null)
+    {
+        // A single host change can synchronously query every bound command and property.
+        // A nested change invalidates the older snapshot; never restore it on return.
+        notificationState = state ?? viewerHost?.HostState;
+        try { NotifyBindings(); }
+        finally { notificationState = null; }
+    }
+
+    private void NotifyBindings()
     {
         loadTextureCommand.RaiseCanExecuteChanged();
         clearTextureCommand.RaiseCanExecuteChanged();
@@ -774,9 +830,7 @@ public sealed class ViewerPresentationBarViewModel : INotifyPropertyChanged, IDi
         fitAllCommand.RaiseCanExecuteChanged();
         cameraViewCommand.RaiseCanExecuteChanged();
         openHeightDisplaySettingsCommand.RaiseCanExecuteChanged();
-        foreach (var propertyName in BindingPropertyNames)
-        {
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-        }
+        foreach (var change in BindingChanges)
+            PropertyChanged?.Invoke(this, change);
     }
 }

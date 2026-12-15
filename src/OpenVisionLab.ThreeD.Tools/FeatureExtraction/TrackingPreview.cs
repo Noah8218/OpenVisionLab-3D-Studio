@@ -44,8 +44,8 @@ public static class TrackingPreview
             if (fromRecord)
             {
                 review.Failure = "정렬 기록 불일치";
-                var data = ReadCheckedRecord(spec, recordPath!, expectedDigest!);
-                var history = ReadHistory(data, review, points.Length);
+                var data = ReadPinnedRecord(spec, recordPath!, expectedDigest!);
+                var history = ReadHistory(data, review, input);
                 return new(true, true, "", input.Reference, input.Moving,
                     anchor with { Pose = history.First }, check with { Pose = history.Second }, points, history.Points,
                     roi.Circle?.Radius, history.Agreement, roi.Id, history.Mean);
@@ -75,7 +75,7 @@ public static class TrackingPreview
     }
 
     private static (C3DHeightImageAlignmentPose First, C3DHeightImageAlignmentPose Second, TrackingPoint[] Points,
-        TrackingAgreement Agreement, double? Mean) ReadHistory(JsonElement data, Session review, int count)
+        TrackingAgreement Agreement, double? Mean) ReadHistory(JsonElement data, Session review, C3DHeightImageAlignmentInput input)
     {
         var roles = data.GetProperty("roles");
         var roi = review.Roi!;
@@ -92,7 +92,7 @@ public static class TrackingPreview
             || reference.ValidCount <= 0 || moving.ValidCount <= 0
             || roles.GetProperty("region").GetString() != roi.Id || roles.GetProperty("check").GetString() != review.Mark!.SelectionId
             || roles.GetProperty("operation").GetString() != (roi.MeasureHeight ? "Height" : "Map")
-            || first is null || second is null || corners is null || corners.Length != count
+            || first is null || second is null || corners is null || corners.Length != roi.ReferencePoints().Length
             || corners.Any(p => p is null || !double.IsFinite(p.X) || !double.IsFinite(p.Y)
                 || p.X < 0 || p.Y < 0 || p.X > moving.Width || p.Y > moving.Height)
             || a is null || !double.IsFinite(a.ReferenceBaselinePixels) || !double.IsFinite(a.DetectedBaselinePixels)
@@ -105,8 +105,25 @@ public static class TrackingPreview
             || a.FirstCoverage < policy.MinFiniteFraction || a.SecondCoverage < policy.MinFiniteFraction
             || height.ValueKind != (roi.MeasureHeight ? JsonValueKind.Object : JsonValueKind.Null))
             throw new InvalidDataException("Invalid tracking record.");
-        ValidatePose(first, review.Limits!.Value);
-        ValidatePose(second, review.Mark.Limits);
+        ValidatePose(first, review.Limits!.Value, input.TemplateSelection, moving);
+        ValidatePose(second, review.Mark.Limits, review.Mark.Selection, moving);
+
+        // Rebuild coordinates from the stored poses only. No search, resampling or height measurement.
+        var geometry = CompareMarkGeometry(input, roi, review.Mark, first, second);
+        if (!geometry.Success || geometry.ReferenceBaselinePixels != a.ReferenceBaselinePixels
+            || geometry.DetectedBaselinePixels != a.DetectedBaselinePixels
+            || geometry.FirstResidualPixels != a.FirstResidualPixels || geometry.SecondResidualPixels != a.SecondResidualPixels
+            || geometry.AngleDifferenceDegrees != a.AngleDifferenceDegrees
+            || geometry.RegionIntersectionOverUnion != a.RegionIntersectionOverUnion)
+            throw new InvalidDataException("Recorded agreement differs from the mark poses.");
+
+        if (!IncludesTargetCell(policy, geometry))
+            throw new InvalidDataException("Recorded ROI misses expectedTargetCell.");
+
+        var mapping = MapTrackedRoi(roi, input, first);
+        if (!JsonElement.DeepEquals(data.GetProperty("movingCorners"), JsonSerializer.SerializeToElement(mapping.TransformedPoints))
+            || !JsonElement.DeepEquals(data.GetProperty("inverseCorners"), JsonSerializer.SerializeToElement(mapping.InverseMappedPoints)))
+            throw new InvalidDataException("Recorded ROI coordinates disagree with the mark pose.");
         double? mean = null;
         if (roi.MeasureHeight)
         {
@@ -123,9 +140,11 @@ public static class TrackingPreview
         }
         return (first, second, corners, a, mean);
 
-        void ValidatePose(C3DHeightImageAlignmentPose pose, TranslationLimits limits)
+        static void ValidatePose(C3DHeightImageAlignmentPose pose, TranslationLimits limits, ToolRecipeGridRectangle selection, C3DHeightFieldSnapshot moving)
         {
+            var center = C3DHeightImageAlignmentAdapter.GetReferenceCenter(selection);
             if (pose.Scale != 1 || !double.IsFinite(pose.RotationDegrees)
+                || pose.CenterX - center.X != pose.TranslationX || pose.CenterY - center.Y != pose.TranslationY
                 || !double.IsFinite(pose.CenterX) || pose.CenterX < 0 || pose.CenterX >= moving.Width
                 || !double.IsFinite(pose.CenterY) || pose.CenterY < 0 || pose.CenterY >= moving.Height
                 || !double.IsFinite(pose.BoundingX) || !double.IsFinite(pose.BoundingY)
@@ -207,6 +226,11 @@ public static class TrackingPreview
         var moving = LoadSource(specification.Moving, "moving");
         review.Reference = reference;
         review.Moving = moving;
+        if (review.Policy?.ExpectedTargetCell is { } target
+            && (target.RoiId != trackedRoi!.Id
+                || !string.Equals(target.MovingSha256, specification.Moving.ContentSha256, StringComparison.OrdinalIgnoreCase)
+                || target.Row < 0 || target.Row >= moving.Height || target.Column < 0 || target.Column >= moving.Width))
+            throw new InvalidDataException("expectedTargetCell must match the ROI, moving file and grid bounds.");
         review.Failure = "마크 티칭 영역 오류";
         var selection = new ToolRecipeGridRectangle(
             specification.TemplateRow,
@@ -264,7 +288,7 @@ public static class TrackingPreview
         if (review.Policy is { } policy)
             VerifyPoseAgreement(input, trackedRoi!, output.Pose, review.Secondary!.Pose, policy, review, preview);
         review.Failure = "ROI 좌표 변환 실패";
-        if (trackedRoi is not null) MapTrackedRoi(trackedRoi, input, output.Pose, review);
+        if (trackedRoi is not null) review.Mapping = MapTrackedRoi(trackedRoi, input, output.Pose);
     }
 
     private static PoseAgreementPolicy? ReadPoseAgreement(C3DHeightImageAlignmentRunnerSpecification specification, JsonSerializerOptions options)
@@ -279,6 +303,9 @@ public static class TrackingPreview
             throw new InvalidDataException("poseAgreement requires verificationMark and trackedRoi.");
 
         var policy = value.Deserialize<PoseAgreementPolicy>(options)!;
+        if (policy.ExpectedTargetCell is null && value.EnumerateObject().Any(p =>
+            p.Name.Equals(nameof(policy.ExpectedTargetCell), StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("expectedTargetCell must be an object.");
         if (!double.IsFinite(policy.MaxResidualPixels) || policy.MaxResidualPixels < 0
             || !double.IsFinite(policy.MinBaselinePixels) || policy.MinBaselinePixels <= 0
             || policy.MaxAngleDifferenceDegrees is < 0 or >= 180
@@ -288,22 +315,18 @@ public static class TrackingPreview
         return policy;
     }
 
-    private static void VerifyPoseAgreement(C3DHeightImageAlignmentInput input, TrackedRoiSpecification roi,
-        C3DHeightImageAlignmentPose primary, C3DHeightImageAlignmentPose secondary, PoseAgreementPolicy policy, Session review, bool preview)
+    private static GridRigidPoseAgreementResult CompareMarkGeometry(C3DHeightImageAlignmentInput input,
+        TrackedRoiSpecification roi, VerificationMark mark, C3DHeightImageAlignmentPose primary, C3DHeightImageAlignmentPose secondary)
     {
-        review.Failure = "마크 배율 불일치";
-        if (primary.Scale != 1d || secondary.Scale != 1d)
-            throw new InvalidDataException("poseAgreement requires two unit-scale poses.");
-
         var first = C3DHeightImageAlignmentAdapter.GetReferenceCenter(input.TemplateSelection);
-        var second = C3DHeightImageAlignmentAdapter.GetReferenceCenter(review.Mark!.Selection);
+        var second = C3DHeightImageAlignmentAdapter.GetReferenceCenter(mark.Selection);
         var moving = input.Moving;
         var firstReference = new GridPoint(first.X, first.Y);
         var firstDetected = new GridPoint(primary.CenterX, primary.CenterY);
         var secondReference = new GridPoint(second.X, second.Y);
         var secondDetected = new GridPoint(secondary.CenterX, secondary.CenterY);
         var tool = new GridRigidPoseAgreementTool();
-        var result = roi switch
+        return roi switch
         {
             { Circle: { } circle } => tool.ExecuteCircle(new GridPoint(circle.X, circle.Y), circle.Radius,
                 firstReference, firstDetected, primary.RotationDegrees, secondReference, secondDetected, secondary.RotationDegrees,
@@ -315,6 +338,29 @@ public static class TrackingPreview
                 firstReference, firstDetected, primary.RotationDegrees, secondReference, secondDetected, secondary.RotationDegrees,
                 input.Reference.Width, input.Reference.Height, moving.Width, moving.Height)
         };
+    }
+
+    // The two poses may agree on the wrong repeat. Check an independently identified cell
+    // against both SDK masks before reading heights, including on record review.
+    private static bool IncludesTargetCell(PoseAgreementPolicy policy, GridRigidPoseAgreementResult result)
+    {
+        if (policy.ExpectedTargetCell is not { } cell) return true;
+        return Contains(result.FirstMask) && Contains(result.SecondMask);
+
+        bool Contains(HeightGridMask? mask) => mask is not null
+            && cell.Row < mask.RowCount && cell.Column < mask.ColumnCount
+            && mask.Foreground[checked(cell.Row * mask.ColumnCount + cell.Column)];
+    }
+
+    private static void VerifyPoseAgreement(C3DHeightImageAlignmentInput input, TrackedRoiSpecification roi,
+        C3DHeightImageAlignmentPose primary, C3DHeightImageAlignmentPose secondary, PoseAgreementPolicy policy, Session review, bool preview)
+    {
+        review.Failure = "마크 배율 불일치";
+        if (primary.Scale != 1d || secondary.Scale != 1d)
+            throw new InvalidDataException("poseAgreement requires two unit-scale poses.");
+
+        var moving = input.Moving;
+        var result = CompareMarkGeometry(input, roi, review.Mark!, primary, secondary);
         review.Agreement = result;
         review.Failure = "두 마크의 ROI 비교 실패";
         if (!result.Success || result.FirstMask is null || result.SecondMask is null)
@@ -327,6 +373,9 @@ public static class TrackingPreview
             Reject("마크 정렬 오차 초과", "Mark alignment error exceeds maxResidualPixels.");
         if (!(result.RegionIntersectionOverUnion >= policy.MinRegionIntersectionOverUnion))
             Reject("ROI 겹침 부족", "ROI overlap is below minRegionIntersectionOverUnion.");
+
+        if (!IncludesTargetCell(policy, result))
+            Reject("기준 셀 ROI 이탈", "Both ROI masks must include expectedTargetCell.");
 
         review.Failure = "ROI Coverage 확인 실패";
         var firstStats = ReadStatistics(roi, moving, result.FirstMask);
@@ -377,8 +426,8 @@ public static class TrackingPreview
         return roi;
     }
 
-    private static void MapTrackedRoi(
-        TrackedRoiSpecification roi, C3DHeightImageAlignmentInput input, C3DHeightImageAlignmentPose pose, Session review)
+    private static GridRigidTransformResult MapTrackedRoi(
+        TrackedRoiSpecification roi, C3DHeightImageAlignmentInput input, C3DHeightImageAlignmentPose pose)
     {
         if (pose.Scale != 1d) throw new InvalidDataException("trackedRoi requires a unit-scale pose.");
         var center = C3DHeightImageAlignmentAdapter.GetReferenceCenter(input.TemplateSelection);
@@ -388,7 +437,7 @@ public static class TrackingPreview
             input.Reference.Width, input.Reference.Height, input.Moving.Width, input.Moving.Height);
         if (!result.Success) throw new InvalidDataException($"trackedRoi '{roi.Id}' failed: {result.Status}.");
 
-        review.Mapping = result;
+        return result;
     }
 
     public static HeightMapRegionStatisticsResult ReadStatistics(TrackedRoiSpecification roi, C3DHeightFieldSnapshot moving, HeightGridMask mask)
@@ -545,6 +594,18 @@ public static class TrackingPreview
         public required double MinBaselinePixels { get; init; }
         public required double MinRegionIntersectionOverUnion { get; init; }
         public required double MinFiniteFraction { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public TargetCell? ExpectedTargetCell { get; init; }
+    }
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed class TargetCell
+    {
+        public required string RoiId { get; init; }
+        public required string MovingSha256 { get; init; }
+        public required int Column { get; init; }
+        public required int Row { get; init; }
     }
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -620,6 +681,22 @@ public static class TrackingPreview
     }
 
     public static JsonElement ReadCheckedRecord(C3DHeightImageAlignmentRunnerSpecification spec, string path, string expected)
+    {
+        var review = new Session { NewReportOnly = true };
+        var input = Prepare(spec, review);
+        try
+        {
+            var data = ReadPinnedRecord(spec, path, expected);
+            ReadHistory(data, review, input);
+            return data;
+        }
+        catch (Exception error) when (error is KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            throw new InvalidDataException("Invalid tracking record.", error);
+        }
+    }
+
+    private static JsonElement ReadPinnedRecord(C3DHeightImageAlignmentRunnerSpecification spec, string path, string expected)
     {
         var bytes = File.ReadAllBytes(path);
         var sha = Convert.ToHexString(SHA256.HashData(bytes));

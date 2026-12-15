@@ -104,6 +104,19 @@ internal sealed class ShellEvidenceDialogController
         window.Activate();
     }
 
+    public void ShowRecipeChainTransfer(bool import)
+    {
+        var window = owner.OwnedWindows.OfType<Views.Workbench.RecipeChainTransferWindow>()
+            .FirstOrDefault(candidate => candidate.Import == import);
+        if (window is null)
+        {
+            window = new Views.Workbench.RecipeChainTransferWindow(import) { Owner = owner };
+            window.Show();
+        }
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
+    }
+
     public void ShowFilterComparison()
     {
         var window = owner.OwnedWindows.OfType<Views.Workbench.FilterComparisonWindow>().FirstOrDefault();

@@ -112,8 +112,60 @@ public partial class ViewerPresentationBar : UserControl
     {
         ReleaseDisplaySettingsKeyboardOwner();
         displaySettingsKeyboardOwner = Window.GetWindow(this);
-        if (displaySettingsKeyboardOwner is not null) displaySettingsKeyboardOwner.PreviewKeyDown += OnDisplaySettingsPreviewKeyDown;
+        if (displaySettingsKeyboardOwner is { } owner)
+        {
+            owner.PreviewKeyDown += OnDisplaySettingsPreviewKeyDown;
+            PositionDisplaySettings(owner);
+        }
         Keyboard.Focus(ViewerHeightRangeAuto);
+    }
+
+    private void PositionDisplaySettings(Window owner)
+    {
+        var popup = ViewerDisplaySettingsPopup;
+        const double gap = 6;
+        popup.HorizontalOffset = 0;
+        popup.VerticalOffset = gap;
+        if (popup.PlacementTarget != ViewerDisplaySettingsButton || ViewerHost is not FrameworkElement { IsVisible: true }) return;
+
+        // Keep the workspace clear, including the other pane during a split comparison.
+        DependencyObject? ancestor = this;
+        while (ancestor is not null && ancestor is not ViewerWorkspaceView)
+            ancestor = System.Windows.Media.VisualTreeHelper.GetParent(ancestor);
+        if (ancestor is not ViewerWorkspaceView workspace) return;
+        var size = popup.Child.RenderSize;
+        var left = workspace.TranslatePoint(new Point(), owner).X - size.Width - gap;
+        if (left < gap || size.Width <= 0 || size.Height <= 0 || size.Height + 2 * gap > owner.ActualHeight) return;
+
+        var anchor = ViewerDisplaySettingsButton.TranslatePoint(new Point(0, ViewerDisplaySettingsButton.ActualHeight), owner);
+        popup.HorizontalOffset = left - anchor.X;
+        popup.VerticalOffset = Math.Min(gap, owner.ActualHeight - size.Height - gap - anchor.Y);
+    }
+
+    private void OnGeometryPreviewKeyDown(object sender, KeyEventArgs args)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None || args.OriginalSource is not RadioButton current
+            || sender is not StackPanel panel) return;
+
+        var direction = args.Key switch
+        {
+            Key.Left or Key.Up => -1,
+            Key.Right or Key.Down => 1,
+            _ => 0
+        };
+        if (direction == 0) return;
+
+        args.Handled = true;
+        var count = panel.Children.Count;
+        var index = panel.Children.IndexOf(current);
+        for (var offset = 1; offset < count; offset++)
+        {
+            index = (index + direction + count) % count;
+            if (panel.Children[index] is not RadioButton { IsEnabled: true, IsVisible: true } next) continue;
+            next.Focus();
+            next.SetCurrentValue(RadioButton.IsCheckedProperty, true);
+            break;
+        }
     }
 
     private void OnDisplaySettingsPreviewKeyDown(object sender, KeyEventArgs args)

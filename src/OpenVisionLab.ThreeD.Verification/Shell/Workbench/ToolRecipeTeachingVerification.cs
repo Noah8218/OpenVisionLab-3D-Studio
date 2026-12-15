@@ -1745,8 +1745,9 @@ internal static class ToolRecipeTeachingVerification
             var inputFallbackLanguage = OpenVisionLanguageService.CurrentLanguage;
             try
             {
-                var inputFallbackWorkspace = new SelectedToolWorkspaceViewModel(
-                    new InspectionWorkspaceSelectionSession());
+                var inputAvailable = false;
+                using var inputFallbackWorkspace = new SelectedToolWorkspaceViewModel(
+                    new InspectionWorkspaceSelectionSession(), isInputAvailable: _ => inputAvailable);
                 var inputFallbackTool = new ToolWorkbenchToolItem(
                     "Verification",
                     "Input fallback",
@@ -1775,7 +1776,7 @@ internal static class ToolRecipeTeachingVerification
                     inputFallbackStep,
                     "Source");
                 OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.English, save: false);
-                inputFallbackWorkspace.Refresh(new SelectedToolWorkspaceProjection(
+                var inputProjection = new SelectedToolWorkspaceProjection(
                     inputFallbackStep,
                     null,
                     false,
@@ -1794,8 +1795,38 @@ internal static class ToolRecipeTeachingVerification
                     string.Empty,
                     false,
                     false,
-                    workbench.Localization));
+                    workbench.Localization);
+                inputFallbackWorkspace.Refresh(inputProjection);
                 var englishInputs = inputFallbackWorkspace.Inputs.ToArray();
+                var dataInputs = inputFallbackWorkspace.DataInputs;
+                var originalOutput = inputFallbackWorkspace.CurrentOutput;
+                var projectionResets = 0;
+                inputFallbackWorkspace.Inputs.CollectionChanged += (_, _) => projectionResets++;
+                inputFallbackWorkspace.Regions.CollectionChanged += (_, _) => projectionResets++;
+                inputFallbackWorkspace.Outputs.CollectionChanged += (_, _) => projectionResets++;
+                inputFallbackWorkspace.Refresh(inputProjection with { Artifacts = [inputFallbackArtifact] });
+                Check("unchanged tool refresh retains bound rows and choices without resetting collections",
+                    projectionResets == 0 && ReferenceEquals(dataInputs, inputFallbackWorkspace.DataInputs)
+                    && ReferenceEquals(originalOutput, inputFallbackWorkspace.CurrentOutput)
+                    && ReferenceEquals(englishInputs[0], inputFallbackWorkspace.Inputs[0])
+                    && ReferenceEquals(englishInputs[0].Choices, inputFallbackWorkspace.Inputs[0].Choices)
+                    && !englishInputs[0].Choices.Single().IsAvailable,
+                    $"collection changes={projectionResets}");
+                inputAvailable = true;
+                inputFallbackWorkspace.Refresh(inputProjection);
+                var availableInput = inputFallbackWorkspace.Inputs[0];
+                inputFallbackWorkspace.Selection.SelectInput(inputFallbackArtifact.Id);
+                inputFallbackWorkspace.Refresh(inputProjection);
+                Check("input availability and selection refresh independently on the same step",
+                    availableInput.Choices.Single().IsAvailable && !availableInput.IsSelected
+                    && inputFallbackWorkspace.Inputs[0].IsSelected
+                    && ReferenceEquals(availableInput.Choices, inputFallbackWorkspace.Inputs[0].Choices)
+                    && ReferenceEquals(dataInputs.First(), inputFallbackWorkspace.Inputs[0])
+                    && ReferenceEquals(englishInputs[1], inputFallbackWorkspace.Inputs[1])
+                    && ReferenceEquals(availableInput.Choices.Single().Port.Step, inputFallbackStep),
+                    $"available={availableInput.Choices.Single().IsAvailable}; selected={inputFallbackWorkspace.Inputs[0].IsSelected}");
+                inputAvailable = false;
+                inputFallbackWorkspace.Selection.SelectInput(null);
                 var englishInputContractExpected = string.Format(
                     workbench.Localization.SelectedToolInputFormat,
                     2);

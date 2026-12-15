@@ -42,7 +42,7 @@ internal static class C3DSourceLoadPreparation
         var fullPath = GetExistingPath(path);
         var gridProgress = progress is null
             ? null
-            : new ForwardingProgress(value => progress.Report(value * 0.82));
+            : new GridProgress(progress);
         var prepared = await Task.Run(
             () =>
             {
@@ -51,7 +51,8 @@ internal static class C3DSourceLoadPreparation
                     fullPath,
                     maxRenderedPoints,
                     cancellationToken,
-                    gridProgress);
+                    gridProgress,
+                    out var verifiedHitMilliseconds);
                 cancellationToken.ThrowIfCancellationRequested();
                 progress?.Report(84.0);
                 var topologyStart = Stopwatch.GetTimestamp();
@@ -65,6 +66,10 @@ internal static class C3DSourceLoadPreparation
                 return new C3DSourceLoadPreparationResult(
                     fullPath,
                     grid,
+                    verifiedHitMilliseconds is { } hashMs
+                        ? new C3DHeightGridLoadPerformance(0, 0, 0, hashMs, Stopwatch.GetElapsedTime(workerStart, topologyStart).TotalMilliseconds)
+                        : grid.LoadPerformance,
+                    verifiedHitMilliseconds.HasValue,
                     renderProxy,
                     positions,
                     topologyMilliseconds,
@@ -77,15 +82,30 @@ internal static class C3DSourceLoadPreparation
         return prepared;
     }
 
-    private sealed class ForwardingProgress(Action<double> callback) : IProgress<double>
+    // One worker per load. Limit intermediate reports before Progress<T> queues UI callbacks.
+    // Reading, hashing and cancellation checks still run for every block.
+    internal sealed class GridProgress(IProgress<double> target) : IProgress<double>
     {
-        public void Report(double value) => callback(value);
+        private long? lastReport;
+
+        public void Report(double value) => Report(value, Stopwatch.GetTimestamp());
+
+        internal void Report(double value, long timestamp)
+        {
+            if (value < 100 && lastReport is { } last && Stopwatch.GetElapsedTime(last, timestamp).TotalMilliseconds < 16)
+                return;
+
+            lastReport = timestamp;
+            target.Report(value * 0.82);
+        }
     }
 }
 
 internal sealed record C3DSourceLoadPreparationResult(
     string FullPath,
     C3DHeightGrid Grid,
+    C3DHeightGridLoadPerformance GridPerformance,
+    bool ReusedGrid,
     C3DHeightGridRenderProxy RenderProxy,
     Vector3[] Positions,
     double TopologyMilliseconds,

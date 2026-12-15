@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -22,18 +23,56 @@ internal static class C3DSourceLoadCache
     private const long MaximumCachedFileBytes = 96L * 1024 * 1024;
 
     private static readonly object Gate = new();
+    // Keep identities only, never additional grids. A short cyclic scan must not evict every upcoming hit.
+    private static readonly List<Key> RecentlyEvicted = [];
     private static readonly List<(Key Key, C3DHeightGrid Grid)> Entries = [];
     private static readonly ConditionalWeakTable<C3DHeightGrid, C3DHeightGridRenderProxy> Proxies = new();
     private static readonly ConditionalWeakTable<C3DHeightGridRenderProxy, Vector3[]> Positions = new();
 
     private readonly record struct Key(string Path, long Length, long LastWriteTicksUtc, int MaximumRenderedPoints);
 
+    // The loader already owns a worker. Avoid queueing an async read for every small block
+    // of a synchronous file, while preserving the full digest and bounded cancellation checks.
+    private static byte[] HashSource(FileStream stream, CancellationToken cancellationToken)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        try
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var count = stream.Read(buffer, 0, buffer.Length);
+                if (count == 0) return hash.GetHashAndReset();
+                hash.AppendData(buffer, 0, count);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    internal static (int GridCount, long SampleBytes) CaptureSampleMemoryForSmoke()
+    {
+        lock (Gate)
+        {
+            var sampleBytes = Entries.Sum(entry => (long)entry.Grid.Width * entry.Grid.Height * sizeof(float));
+            return (Entries.Count, sampleBytes);
+        }
+    }
+
     public static C3DHeightGrid GetOrLoad(
         string fullPath,
         int maximumRenderedPoints,
         CancellationToken cancellationToken = default,
-        IProgress<double>? progress = null)
+        IProgress<double>? progress = null) =>
+        GetOrLoad(fullPath, maximumRenderedPoints, cancellationToken, progress, out _);
+
+    internal static C3DHeightGrid GetOrLoad(string fullPath, int maximumRenderedPoints,
+        CancellationToken cancellationToken, IProgress<double>? progress, out double? verifiedHitMilliseconds)
     {
+        verifiedHitMilliseconds = null;
         cancellationToken.ThrowIfCancellationRequested();
         var info = new FileInfo(fullPath);
         if (!info.Exists || info.Length > MaximumCachedFileBytes)
@@ -58,11 +97,13 @@ internal static class C3DSourceLoadCache
 
         if (candidate is not null)
         {
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
             using var stream = File.OpenRead(fullPath);
-            var hash = SHA256.HashDataAsync(stream, cancellationToken).GetAwaiter().GetResult();
+            var hash = HashSource(stream, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (string.Equals(Convert.ToHexString(hash), candidate.ContentSha256, StringComparison.OrdinalIgnoreCase))
             {
+                verifiedHitMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
                 progress?.Report(100.0);
                 return candidate;
             }
@@ -71,9 +112,18 @@ internal static class C3DSourceLoadCache
         var grid = C3DHeightGrid.Load(fullPath, maximumRenderedPoints, cancellationToken, progress);
         lock (Gate)
         {
+            // A refault gets one uncached read. A consecutive request can be admitted normally.
+            // Never bypass replacement of a same-key entry whose content failed verification.
+            if (RecentlyEvicted.Remove(key) && candidate is null && Entries.Count == Capacity
+                && !Entries.Any(entry => entry.Key == key)) return grid;
             Entries.RemoveAll(entry => entry.Key == key);
             Entries.Insert(0, (key, grid));
-            while (Entries.Count > Capacity) Entries.RemoveAt(Entries.Count - 1);
+            if (Entries.Count > Capacity)
+            {
+                RecentlyEvicted.Add(Entries[^1].Key);
+                if (RecentlyEvicted.Count > Capacity) RecentlyEvicted.RemoveAt(0);
+                Entries.RemoveAt(Entries.Count - 1);
+            }
         }
 
         return grid;
@@ -102,6 +152,10 @@ internal static class C3DSourceLoadCache
     /// <summary>검증이 파일을 바꿔 쓴 뒤 오래된 격자를 다시 쓰지 않도록 비운다.</summary>
     public static void Clear()
     {
-        lock (Gate) Entries.Clear();
+        lock (Gate)
+        {
+            Entries.Clear();
+            RecentlyEvicted.Clear();
+        }
     }
 }

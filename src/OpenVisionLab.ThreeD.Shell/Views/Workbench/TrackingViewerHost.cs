@@ -8,11 +8,12 @@ using OpenVisionLab.ThreeD.Viewer;
 namespace OpenVisionLab.ThreeD.Shell.Views.Workbench;
 
 /// <summary>Owns an isolated, read-only projection of a verified tracking result or pad.</summary>
-internal sealed class TrackingViewerHost(ContentControl host, ContentControl? menuHost = null) : IDisposable
+internal sealed class TrackingViewerHost(ContentControl host, ContentControl? menuHost = null, bool padReview = false) : IDisposable
 {
     private OpenVisionThreeDViewerControl? viewer;
     private CancellationTokenSource? pending;
     private bool disposed;
+    private bool legendCollapsed = true;
 
     public Task<bool> ShowAsync(TrackingPreviewResult result, bool reference)
     {
@@ -85,7 +86,7 @@ internal sealed class TrackingViewerHost(ContentControl host, ContentControl? me
         {
             viewer.SetAppliedTeachingSelections(overlays);
             viewer.SetSelectedTeachingSelection(overlays[0].Id);
-            viewer.FitRoi();
+            FitRoi();
             return true;
         }
         Clear();
@@ -103,6 +104,8 @@ internal sealed class TrackingViewerHost(ContentControl host, ContentControl? me
                 return false;
 
             candidate.TrySetHudDetailsVisible(false);
+            if (padReview)
+                candidate.TryApplyHeightDisplayOptions(candidate.HostState.Presentation.HeightDisplayOptions with { IsCollapsed = legendCollapsed });
             candidate.SetAppliedTeachingSelections(overlays);
             candidate.TrySetSelectionOverlayVisible(true);
             candidate.UseTopView();
@@ -117,7 +120,7 @@ internal sealed class TrackingViewerHost(ContentControl host, ContentControl? me
             if (focusPad)
             {
                 host.UpdateLayout();
-                viewer.FitRoi();
+                FitRoi();
             }
             return true;
         }
@@ -185,13 +188,25 @@ internal sealed class TrackingViewerHost(ContentControl host, ContentControl? me
         }
     }
 
-    public void FitRoi() => viewer?.FitRoi();
+    public void FitRoi()
+    {
+        if (viewer is null) return;
+        viewer.FitRoi();
+        if (!padReview) return;
+
+        // Keep the fitted pad clear of the projection controls in the compact viewport.
+        var camera = viewer.CaptureCameraState();
+        viewer.TryApplyCameraState(camera with { OrthographicHeight = camera.OrthographicHeight * 1.4 });
+    }
+
     public void FitAll() => viewer?.FitAll();
 
     public void Clear()
     {
         pending?.Cancel();
         pending = null;
+        if (padReview && viewer is not null)
+            legendCollapsed = viewer.HostState.Presentation.HeightDisplayOptions.IsCollapsed;
         host.Content = null;
         viewer?.Dispose();
         viewer = null;

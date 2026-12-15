@@ -295,12 +295,13 @@ public sealed partial class OpenVisionThreeDViewerControl
             }
 
             LastC3DSourceLoadPerformance = new C3DSourceLoadPerformance(
-                prepared.Grid.LoadPerformance,
+                prepared.GridPerformance,
                 prepared.TopologyMilliseconds,
                 prepared.PositionsMilliseconds,
                 prepared.WorkerMilliseconds,
                 applyMilliseconds)
             {
+                ReusedGrid = prepared.ReusedGrid,
                 ApplyDetail = LastC3DSourceApplyPerformance
             };
             operationProgress?.Report(100.0);
@@ -473,30 +474,97 @@ public sealed partial class OpenVisionThreeDViewerControl
         {
             var fullPath = Path.GetFullPath(path);
             var loaded = C3DSourceLoadPreparation.LoadSynchronously(fullPath, viewModel.C3DMaxRenderedPoints);
-            return sourceLoadOperations.TryApply(
-                operation,
-                () =>
-                {
-                    var preserveCamera = HasAdjustedCameraFor(loaded);
-                    c3dSample = loaded;
-                    SetC3DSampleStatus();
-                    viewModel.UseC3DSmokeScene(resetCamera: false);
-                    viewModel.SetC3DAlignment(ModelTransform.Identity, "C3D grid-index scalar frame", label);
-                    if (!preserveCamera) FitNewC3DSource();
-                    viewModel.ViewerStatus = $"Workbench display: {label}";
-                    RenderNow();
-                });
+            return sourceLoadOperations.TryApply(operation, () => ApplyC3DWorkbenchResult(loaded, label, HasAdjustedCameraFor(loaded)));
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            if (operation.IsCurrent)
-            {
-                viewModel.ViewerStatus = $"Workbench result display failed: {exception.Message}";
-                RenderNow();
-            }
-
+            if (operation.IsCurrent) ShowWorkbenchResultError(exception);
             return false;
         }
+    }
+
+    /// <summary>Displays validation evidence. A cancelled or superseded request returns null.</summary>
+    public async Task<bool?> ShowC3DWorkbenchResultAsync(string path, string label, CancellationToken cancellationToken)
+    {
+        VerifyHostDispatcherAccess(nameof(ShowC3DWorkbenchResultAsync));
+        if (cancellationToken.IsCancellationRequested) return null;
+
+        using var operation = sourceLoadOperations.Begin(cancellationToken);
+        CancelPendingSourceAutoFit();
+        var previousPath = viewModel.C3DSampleVisible ? c3dSample?.SourcePath : null;
+        var previousHash = c3dSample?.ContentSha256;
+        var maximumRenderedPoints = viewModel.C3DMaxRenderedPoints;
+        // Detach picking immediately. Let a ready replacement skip the intermediate empty scene.
+        c3dSample = null;
+        try
+        {
+            // Collapse changes from the same selection event before starting file I/O.
+            await Dispatcher.Yield(DispatcherPriority.DataBind);
+            if (!operation.IsCurrent || operation.IsCancellationRequested) return null;
+            var prepareStart = FrameTimingForSmoke is null ? 0 : Stopwatch.GetTimestamp();
+            var load = sourceLoadOperations.PrepareValidationAsync(operation, token =>
+            {
+                var grid = C3DSourceLoadCache.GetOrLoad(Path.GetFullPath(path), maximumRenderedPoints, token);
+                token.ThrowIfCancellationRequested();
+                var start = prepareStart == 0 ? 0 : Stopwatch.GetTimestamp();
+                var proxy = C3DSourceLoadCache.GetOrCreateRenderProxy(grid, token);
+                return (grid, proxy, start, end: start == 0 ? 0 : Stopwatch.GetTimestamp());
+            });
+            await Dispatcher.Yield(DispatcherPriority.DataBind);
+            if (!load.IsCompleted && operation.IsCurrent && !operation.IsCancellationRequested)
+            {
+                using var pendingBatch = BeginRenderBatch();
+                viewModel.SetWorkbenchResultScene(standaloneReferenceDisplay: true);
+                SetC3DSampleStatus();
+                viewModel.ViewerStatus = Path.GetFileName(path);
+                RenderNow();
+            }
+            var (loaded, preparedProxy, topologyStart, topologyEnd) = await load;
+            var applyStart = FrameTimingForSmoke is null ? 0 : Stopwatch.GetTimestamp();
+            bool applied;
+            using (BeginRenderBatch())
+            {
+                applied = sourceLoadOperations.TryApply(operation, () =>
+                {
+                    c3dRenderProxyCache.Set(loaded, preparedProxy);
+                    ApplyC3DWorkbenchResult(loaded, label, HasAdjustedCameraFor(loaded, previousPath, previousHash));
+                });
+            }
+            if (prepareStart != 0 && applyStart != 0 && operation.IsCurrent)
+            {
+                FrameTimingForSmoke?.Invoke("validationTopology", topologyStart, topologyEnd);
+                FrameTimingForSmoke?.Invoke("prepareUntilResume", prepareStart, applyStart);
+                FrameTimingForSmoke?.Invoke("apply", applyStart, Stopwatch.GetTimestamp());
+            }
+            return applied && operation.IsCurrent ? true : null;
+        }
+        catch (OperationCanceledException) when (operation.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            if (!operation.IsCurrent || operation.IsCancellationRequested) return null;
+            ShowWorkbenchResultError(exception);
+            return false;
+        }
+    }
+
+    private void ApplyC3DWorkbenchResult(C3DHeightGrid loaded, string label, bool preserveCamera)
+    {
+        c3dSample = loaded;
+        SetC3DSampleStatus();
+        viewModel.UseC3DSmokeScene(resetCamera: false);
+        viewModel.SetC3DAlignment(ModelTransform.Identity, "C3D grid-index scalar frame", label);
+        if (!preserveCamera) FitNewC3DSource();
+        viewModel.ViewerStatus = $"Workbench display: {label}";
+        RenderNow();
+    }
+
+    private void ShowWorkbenchResultError(Exception exception)
+    {
+        viewModel.ViewerStatus = $"Workbench result display failed: {exception.Message}";
+        RenderNow();
     }
 
     /// <summary>Shows an already-executed signed map without encoding it as C3D or changing the recipe input.</summary>
@@ -529,8 +597,11 @@ public sealed partial class OpenVisionThreeDViewerControl
 
     private bool HasAdjustedCameraFor(C3DHeightGrid loaded) =>
         viewModel.C3DSampleVisible && c3dSample is { } current
-        && string.Equals(current.SourcePath, loaded.SourcePath, StringComparison.OrdinalIgnoreCase)
-        && current.ContentSha256 == loaded.ContentSha256
+        && HasAdjustedCameraFor(loaded, current.SourcePath, current.ContentSha256);
+
+    private bool HasAdjustedCameraFor(C3DHeightGrid loaded, string? previousPath, string? previousHash) =>
+        string.Equals(previousPath, loaded.SourcePath, StringComparison.OrdinalIgnoreCase)
+        && previousHash == loaded.ContentSha256
         && CaptureCameraState() != lastSourceAutoFit;
 
     private void FitNewC3DSource()
@@ -1262,6 +1333,7 @@ public sealed record C3DSourceLoadPerformance(
     double WorkerMilliseconds,
     double ApplyMilliseconds)
 {
+    public bool ReusedGrid { get; init; }
     public C3DSourceApplyPerformance? ApplyDetail { get; init; }
 }
 

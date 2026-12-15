@@ -94,9 +94,11 @@ internal static class TrackingReviewVerification
         Check("menu", requested == 1 && entry.IsEnabled, $"{parent.Header} > {entry.Header}, requests={requested}");
 
         string spec = "rotated.json", receipt = "saved.txt";
+        var cancelPick = false;
         var picks = new List<string>();
         var window = new TrackingReviewWindow(field =>
         {
+            if (cancelPick) return null;
             picks.Add(field);
             return Input(field switch
             {
@@ -181,13 +183,23 @@ internal static class TrackingReviewVerification
                 var visible = string.Join(" | ", messages.Where(Painted).Select(t => t.Text));
                 string[] technical = ["Alignment translation", "outside the inclusive limits", "PoseAgreement", "System.", "Exception",
                     "inspectionExecuted", "raw-height", "TrackingRecord", ".json", fixture, "유효", "결측", "교정"];
-                Check(state + " display", (state == "empty" || !string.IsNullOrWhiteSpace(Text("StatusText")))
+                Check(state + " display", (state is "empty" or "selected" || !string.IsNullOrWhiteSpace(Text("StatusText")))
                     && technical.All(t => !visible.Contains(t, StringComparison.OrdinalIgnoreCase)), visible);
             }
 
             await Capture("empty");
+            var prompt = Find<TextBlock>("EmptyText");
+            Check("setup prompt initially visible", Painted(prompt), prompt.Visibility.ToString());
             Check("idle", !preview.IsEnabled && !history.IsEnabled && !vm.Accepted && vm.Result is null && picks.Count == 0, Details());
             await Click("SpecBrowse");
+            await Capture("selected");
+            Check("setup prompt hidden before preview", !Painted(prompt), prompt.Visibility.ToString());
+            var selectedSpec = vm.Spec;
+            cancelPick = true;
+            await Click("SpecBrowse");
+            cancelPick = false;
+            Check("cancel preserves the selection without a preview",
+                vm.Spec == selectedSpec && !Painted(prompt) && vm.Result is null && preview.IsEnabled, Details());
             Check("spec selection is passive", picks.SequenceEqual(["Spec"]) && preview.IsEnabled && !history.IsEnabled
                 && !vm.Accepted && vm.Result is null, Details());
             await Click("Preview");
@@ -344,6 +356,38 @@ internal static class TrackingReviewVerification
             Check("A limit is not attributed to B", Text("LimitA").Contains("5 ~ 9") && Text("LimitB").Length == 0
                 && !Button("ThreeDView").IsEnabled, Details());
             await Capture("pitch");
+            var markReason = lang == "ko" ? "마크 오차 초과" : "Mark residual above limit";
+            var cellReason = lang == "ko" ? "기준 셀 ROI 이탈" : "Target cell outside ROI";
+            foreach (var (name, limit, column, reason) in new[]
+            {
+                ("residual", 0.1, 81, markReason),
+                ("target", 2.0, 77, cellReason),
+                ("both", 0.1, 0, markReason),
+                ("other-mask", 2.0, 85, cellReason),
+                ("recovered", 2.0, 81, "")
+            })
+            {
+                var setup = JsonNode.Parse(File.ReadAllBytes(Input("rotated.json")))!;
+                var policy = setup["PoseAgreement"]!;
+                policy["maxResidualPixels"] = limit;
+                policy["expectedTargetCell"] = new JsonObject
+                {
+                    ["roiId"] = setup["TrackedRoi"]!["id"]!.GetValue<string>(),
+                    ["column"] = column, ["row"] = column == 85 ? 35 : 34,
+                    ["movingSha256"] = setup["Moving"]!["ContentSha256"]!.GetValue<string>()
+                };
+                spec = Path.Combine(probe, name + ".json");
+                File.WriteAllText(spec, setup.ToJsonString());
+                await Click("SpecBrowse");
+                await Click("Preview");
+                Check(name + " cause", vm.Result is { } review && !vm.HasMean
+                    && (reason.Length == 0
+                        ? vm.Accepted && review.MovingPoints.Count == 4 && !Text("StatusText").Contains(cellReason, StringComparison.Ordinal)
+                        : !vm.Accepted && review.MovingPoints.Count == 0 && Text("StatusText").EndsWith(reason, StringComparison.Ordinal)),
+                    Details());
+                if (name is "residual" or "target" or "recovered") await Capture(name);
+            }
+
             var invalid = JsonNode.Parse(File.ReadAllBytes(Input("rotated.json")))!;
             var roi = invalid["TrackedRoi"]!.AsObject();
             roi.Remove("corners");

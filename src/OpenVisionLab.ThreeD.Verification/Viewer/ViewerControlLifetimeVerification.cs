@@ -968,7 +968,11 @@ internal static class ViewerControlLifetimeVerification
         var recipePath = Path.Combine(root, "detached-source-fit36.ov3d-recipe.json");
         ToolRecipeDocumentStore.Save(recipePath, new ToolRecipeDocument(ToolRecipeDocument.CurrentSchemaVersion, "Detached fit fixture", recipeSource, [], [step], [reference, measurement]));
         using (var workbench = new OpenVisionLab.ThreeD.Shell.ViewModels.Workbench.ToolWorkbenchViewModel(Path.Combine(root, "detached-fit-recent36.json")))
-        using (var detachedViewer = new OpenVisionThreeDViewerControl(loadDefaultSamples: false) { SidePanelsVisible = false })
+        using (var detachedViewer = new OpenVisionThreeDViewerControl(loadDefaultSamples: false)
+        {
+            SidePanelsVisible = false,
+            WorkspaceFitInset = new System.Windows.Size(116, 48)
+        })
         {
             check("Shell fit fixture opens source without execution", workbench.TryOpenTeachingRecipe(recipePath, out var openMessage)
                 && !workbench.IsValidationSetRunning, openMessage);
@@ -1013,6 +1017,15 @@ internal static class ViewerControlLifetimeVerification
             workbench.CapturePlaneFlatnessReferenceRoiCommand.Execute(null);
             check("U09 grid teaching temporarily uses Top", detachedViewer.TeachingCaptureSnapshot.IsActive
                 && detachedViewer.HostState.Inspection.IsTopOrthographicView, detachedViewer.CaptureCameraState().ToString());
+            var top = detachedViewer.CaptureCameraState();
+            var pixelsPerUnit = detachedViewport.ActualHeight / top.OrthographicHeight;
+            var spanX = (positions.Max(p => p.X) - positions.Min(p => p.X)) * pixelsPerUnit;
+            var spanY = (positions.Max(p => p.Z) - positions.Min(p => p.Z)) * pixelsPerUnit;
+            check("U09 Top fit leaves room for viewer controls without shrinking a narrow pane below 60%",
+                spanX <= Math.Max(detachedViewport.ActualWidth * 0.6, detachedViewport.ActualWidth - 232) + 0.01
+                && spanY <= Math.Max(detachedViewport.ActualHeight * 0.6, detachedViewport.ActualHeight - 96) + 0.01
+                && Math.Max(spanX / detachedViewport.ActualWidth, spanY / detachedViewport.ActualHeight) >= 0.5999,
+                $"viewport={detachedViewport.RenderSize};projected={spanX:R}x{spanY:R}");
             workbench.CancelTeachingSelectionCaptureCommand.Execute(null);
             check("U09 Cancel restores the exact zoomed ISO camera", !detachedViewer.TeachingCaptureSnapshot.IsActive
                 && detachedViewer.CaptureCameraState() == adjusted && !workbench.IsDirty, detachedViewer.CaptureCameraState().ToString());
@@ -1068,6 +1081,19 @@ internal static class ViewerControlLifetimeVerification
         var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
         png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(render));
         using (var stream = File.Create(Path.Combine(root, "viewer-active-context21.png"))) png.Save(stream);
+        control.SetHeightDisplayContext("validate", "source", "A");
+        var validationTimerStopped = viewport.RenderTrigger == SharpGL.RenderTrigger.Manual && !timer.IsEnabled;
+        loaded.Invoke(control, [control, new System.Windows.RoutedEventArgs(System.Windows.FrameworkElement.LoadedEvent)]);
+        PumpRenderDispatcher();
+        check("Validate keeps automatic rendering stopped after the loaded callback", validationTimerStopped
+            && viewport.RenderTrigger == SharpGL.RenderTrigger.Manual && !timer.IsEnabled,
+            $"stopped on entry={validationTimerStopped};trigger={viewport.RenderTrigger};timer={timer.IsEnabled}");
+        var beforeTeach = draws;
+        control.SetHeightDisplayContext("teach", "source", "A");
+        PumpRenderDispatcher();
+        check("Teach restores automatic rendering on the loaded Viewer", viewport.RenderTrigger == SharpGL.RenderTrigger.TimerBased
+            && timer.IsEnabled && draws > beforeTeach,
+            $"before={beforeTeach};after={draws};timer={timer.IsEnabled}");
         unloaded.Invoke(control, [control, new System.Windows.RoutedEventArgs(System.Windows.FrameworkElement.UnloadedEvent)]);
         var beforeUnload = draws;
         PumpRenderDispatcher();

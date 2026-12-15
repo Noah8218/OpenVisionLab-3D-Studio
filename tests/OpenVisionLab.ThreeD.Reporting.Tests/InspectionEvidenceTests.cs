@@ -37,10 +37,10 @@ public sealed class InspectionEvidenceTests : IDisposable
         Assert.Contains("RMS</td><td>2.0000004 mm</td><td>상한 2</td><td class=\"fault\">상한 초과", html);
         Assert.Contains("불량 지점 미기록", html);
         Assert.DoesNotContain("최소 X", html);
-        Assert.Contains("href=\"#step-2\">같은 입력의 단면", html);
-        Assert.DoesNotContain("href=\"#step-3\">같은 입력의 단면", html);
-        Assert.Contains("단면 · Y 12", html);
-        Assert.Contains("단면 폭</td><td>9 mm", html);
+        Assert.Contains("href=\"#step-2\">같은 입력의 Profile", html);
+        Assert.DoesNotContain("href=\"#step-3\">같은 입력의 Profile", html);
+        Assert.Contains("Profile · Y 12", html);
+        Assert.Contains("Profile 폭</td><td>9 mm", html);
         Assert.DoesNotContain("private", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("OV3D", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("json", html, StringComparison.OrdinalIgnoreCase);
@@ -167,7 +167,7 @@ public sealed class InspectionEvidenceTests : IDisposable
             OutputContentSha256 = new string('D', 64)
         };
         var record = Record(producer, consumer) with { Status = ResultStatus.Pass };
-        Assert.Contains("제외 마스크 · 단면 이미지 미기록", Export(record));
+        Assert.Contains("제외 마스크 · Profile 이미지 미기록", Export(record));
         Assert.Throws<InvalidDataException>(() => Export(record with { Source = record.Source with { Sha256 = new string('C', 64) } }, domain));
         Assert.Throws<InvalidDataException>(() => Export(record with { Source = record.Source with { FrameId = "other" } }, domain));
         Assert.Throws<InvalidDataException>(() => Export(Record(producer with { OutputContentSha256 = Hash }, consumer), domain));
@@ -182,7 +182,7 @@ public sealed class InspectionEvidenceTests : IDisposable
         Assert.Contains("M0 0H2v1H0ZM3 0H4v1H3ZM4 2H5v1H4Z", html);
         Assert.Contains("href=\"#step-1\">마스크 포함 영역</a> · 1단계", html);
         Assert.Contains("마스크 제외 셀 수 · 18", html);
-        Assert.Contains("제외 위치 및 단면 이미지 미기록", html);
+        Assert.Contains("제외 위치 및 Profile 이미지 미기록", html);
         Assert.DoesNotContain("private", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(domain.ContentSha256, html);
     }
@@ -232,7 +232,7 @@ public sealed class InspectionEvidenceTests : IDisposable
         Assert.DoesNotContain("마스크 제외 셀 수", html);
         Assert.Contains("aria-label=\"마스크 제외\" d=\"M2 0H3v1H2ZM0 1H1v1H0Z\"", html);
         Assert.Contains("aria-label=\"원본 값 없음\" d=\"M0 0H1v1H0ZM2 1H3v1H2Z\"", html);
-        Assert.DoesNotContain("제외 위치 및 단면 이미지 미기록", html);
+        Assert.DoesNotContain("제외 위치 및 Profile 이미지 미기록", html);
         Assert.DoesNotContain("private", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(source.ContentSha256, html);
     }
@@ -275,7 +275,7 @@ public sealed class InspectionEvidenceTests : IDisposable
             report, record, recipe, section.InputSha256, sectionEvidence: evidence));
         InspectionRunRecordReports.WriteInspectionEvidence(report, record, recipe, record.Recipe.Sha256, sectionEvidence: evidence);
         var html = File.ReadAllText(report);
-        Assert.Contains("단면 폭</td><td>8 mm</td><td>기준 7.75 ± 0.5 mm</td><td>OK", html);
+        Assert.Contains("Profile 폭</td><td>8 mm</td><td>기준 7.75 ± 0.5 mm</td><td>OK", html);
         Assert.Contains("최대 높이</td><td title=\"9.0000000001\">9 mm", html);
         Assert.Contains("높이 범위</td><td>8.0000000001 mm</td><td>기준 7 ± 1 mm</td><td class=\"fault\">공차 초과", html);
         Assert.DoesNotContain("불량 지점 미기록", html);

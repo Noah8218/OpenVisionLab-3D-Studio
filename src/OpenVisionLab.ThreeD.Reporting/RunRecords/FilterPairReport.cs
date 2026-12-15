@@ -13,6 +13,12 @@ namespace OpenVisionLab.ThreeD.Reporting.RunRecords;
 /// <summary>Pair immutable step results by original source, allowing only a direct Median or outlier filter to differ.</summary>
 public static class FilterPairReport
 {
+    // Preserve the Runner's InvalidDataException contract without parsing its English diagnostics in Studio.
+    public enum SourceIssue { Duplicate, Unmatched, NoCell }
+
+    private static InvalidDataException SourceError(SourceIssue issue, string message) =>
+        new(message) { Data = { [typeof(SourceIssue)] = issue } };
+
     private static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true, AllowDuplicateProperties = false,
@@ -102,11 +108,11 @@ public static class FilterPairReport
             pairs[i] = new(label, pairs[i].Runs);
         }
 
-        var locations = new Dictionary<int, string>();
+        var locations = new Dictionary<int, Location>();
         foreach (var path in sources)
         {
             var (row, cells) = Locate(path, routes, pairs);
-            if (!locations.TryAdd(row, cells)) throw new InvalidDataException("Duplicate filter source.");
+            if (!locations.TryAdd(row, cells)) throw SourceError(SourceIssue.Duplicate, "Duplicate filter source.");
         }
         return WriteNew(output, ".html", Render(routes, pairs, locations, plan.DetectionStudy));
     }
@@ -232,35 +238,75 @@ public static class FilterPairReport
         return new(hash, record.Source, step.Status, value, count, output);
     }
 
-    // Optional original supplied on the command line. No source path in any saved document is followed.
-    private static (int Row, string Cells) Locate(string path, Route[] routes, Pair[] pairs)
+    private sealed record Location(string?[] CellValues, string? ExcludedCells);
+
+    // Only read explicitly supplied originals. Never resolve a path from the record or label.
+    private static (int Row, Location Cells) Locate(string path, Route[] routes, Pair[] pairs)
     {
-        var index = Array.FindIndex(routes, r => r.Filter?.ToolId == "remove-outlier-pixels");
-        if (index < 0) throw new InvalidDataException("No outlier removal route.");
         using var stream = File.OpenRead(path);
         var hash = Convert.ToHexString(SHA256.HashData(stream));
         var row = Array.FindIndex(pairs, p => p.Label.SourceSha256 == hash);
-        if (row < 0) throw new InvalidDataException("Original source not in this comparison.");
-        var recorded = pairs[row].Runs[index];
-        var recipe = routes[index].Recipe;
-        var filter = routes[index].Filter!;
-        var original = recipe.Source with { Path = Path.GetFullPath(path), ContentSha256 = hash, ByteLength = recorded.Source.ByteLength };
-        var preparation = recipe with { Source = original, Steps = [filter], Selections = [], References = [] };
-        var evaluation = ToolRecipeRemoveOutlierPixelsExecution.Execute(preparation, filter.Id);
-        if (evaluation.Output?.ContentSha256 != recorded.FilterOutput || evaluation.OutlierMask is not { } mask
-            || mask.OutlierCellCount != recorded.ChangeCount)
-            throw new InvalidDataException("Reconstructed mask does not match the recorded filter output.");
-        var coordinates = new StringBuilder();
-        for (var y = 0; y < mask.Height; y++)
-        for (var x = 0; x < mask.Width; x++)
+        if (row < 0) throw SourceError(SourceIssue.Unmatched, "Original source not in this comparison.");
+        var pair = pairs[row];
+        var cell = pair.Label.Size;
+        var values = new string?[routes.Length];
+        string? excludedCells = null;
+        if (cell is not null)
         {
-            if (mask.TryIsOutlier(x, y, out var excluded) && excluded)
-                coordinates.Append(CultureInfo.InvariantCulture, $"({x}, {y}) ");
+            var source = routes[0].Recipe.Source;
+            values[0] = HeightAt(C3DHeightFieldSnapshot.LoadVerified(path, source.Id, source.Unit, source.FrameId,
+                pair.Runs[0].Source.ByteLength, hash, source.GridWidth!.Value, source.GridHeight!.Value), cell);
         }
-        return (row, $"<details><summary>제외 {mask.OutlierCellCount}셀 · X 열, Y 행 (0부터)</summary><p>{coordinates}</p></details>");
+
+        for (var i = 1; i < routes.Length; i++)
+        {
+            var recorded = pair.Runs[i];
+            var recipe = routes[i].Recipe;
+            var filter = routes[i].Filter!;
+            var original = recipe.Source with { Path = Path.GetFullPath(path), ContentSha256 = hash, ByteLength = recorded.Source.ByteLength };
+            var preparation = recipe with { Source = original, Steps = [filter], Selections = [], References = [] };
+            if (filter.ToolId == "filter")
+            {
+                if (cell is null) continue;
+                var median = ToolRecipeFilterExecution.Execute(preparation, filter.Id);
+                if (median.Output is not { } output || output.ContentSha256 != recorded.FilterOutput
+                    || median.Result.Metrics.Single(m => m.Name == "Changed sample count").Value != recorded.ChangeCount)
+                    throw new InvalidDataException("Reconstructed Median output differs from the record.");
+                values[i] = HeightAt(output, cell);
+                continue;
+            }
+
+            var removal = ToolRecipeRemoveOutlierPixelsExecution.Execute(preparation, filter.Id);
+            if (removal.Output is not { } cleaned || cleaned.ContentSha256 != recorded.FilterOutput
+                || removal.OutlierMask is not { } mask || mask.OutlierCellCount != recorded.ChangeCount)
+                throw new InvalidDataException("Reconstructed mask does not match the recorded filter output.");
+            if (cell is not null)
+            {
+                if (!mask.TryIsOutlier(cell.Column, cell.Row, out var removed))
+                    throw new InvalidDataException("Label outside the reconstructed mask.");
+                values[i] = removed ? "라벨 셀 제외" : HeightAt(cleaned, cell);
+            }
+            var coordinates = new StringBuilder();
+            for (var y = 0; y < mask.Height; y++)
+            for (var x = 0; x < mask.Width; x++)
+            {
+                if (mask.TryIsOutlier(x, y, out var excluded) && excluded)
+                    coordinates.Append(CultureInfo.InvariantCulture, $"({x}, {y}) ");
+            }
+            excludedCells = $"<details><summary>제외 {mask.OutlierCellCount}셀 · X 열, Y 행 (0부터)</summary><p>{coordinates}</p></details>";
+        }
+        if (cell is null && excludedCells is null)
+            throw SourceError(SourceIssue.NoCell, "Median comparison requires a labeled cell to locate.");
+        return (row, new Location(values, excludedCells));
+
+        static string HeightAt(C3DHeightFieldSnapshot field, Size size)
+        {
+            var height = field.Values.Span[checked(size.Row * field.Width + size.Column)];
+            return double.IsFinite(height) ? $"Z {N(height)}" : "값 없음";
+        }
     }
 
-    private static string Render(Route[] routes, Pair[] pairs, IReadOnlyDictionary<int, string> locations, DetectionStudy? study)
+    private static string Render(Route[] routes, Pair[] pairs, IReadOnlyDictionary<int, Location> locations, DetectionStudy? study)
     {
         var unit = routes[0].Recipe.Source.Unit switch
         {
@@ -268,7 +314,7 @@ public static class FilterPairReport
             _ => "원본 단위"
         };
         var measurement = routes[0].Step.ToolId == "warpage" ? "휨 · PV" : "두께 · 평균";
-        var origin = pairs[0].Label.LabelOrigin == "synthetic" ? "합성" : "사용자 확인";
+        var origin = pairs[0].Label.LabelOrigin == "synthetic" ? "예제" : "사용자 확인";
         var lots = pairs.Select(p => p.Label.Lot.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         var html = new StringBuilder($$"""
             <!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -279,6 +325,7 @@ public static class FilterPairReport
             th:first-child{text-align:left}thead{background:#eaf2f3}details{margin:1em 0}summary{cursor:pointer}div{overflow:auto}
             small{color:#45616a}a{display:inline-block;color:#055f76;padding:.15em .32em}tr:target,nav:target{background:#fff1bf}
             :focus-visible{outline:2px solid #086a99;outline-offset:-2px}td.cells{text-align:left;overflow-wrap:anywhere}
+            tr[id^="sample-"] td{vertical-align:top}td small,td strong{white-space:nowrap}
             @media(max-width:600px){body{font-size:14px}td,th{padding:.4em .18em;font-size:13px} }
             </style><main><h1>필터 전후 비교</h1>
             <p>{{measurement}} ({{unit}}) · {{origin}} 라벨 · 시편 {{pairs.Length}}개 · 로트 {{lots}}개</p>
@@ -291,15 +338,7 @@ public static class FilterPairReport
         var issues = new List<(string Route, string Reason, string Links)>();
         for (var i = 0; i < routes.Length; i++)
         {
-            string? Reason(Pair p) => (p.Label.Expected, p.Runs[i].Status) switch
-            {
-                ("OK", ResultStatus.Fail) => "과검",
-                ("NG", ResultStatus.Pass) when p.Runs[0].Status == ResultStatus.Fail => "필터 후 미검",
-                ("NG", ResultStatus.Pass) => "미검",
-                _ when p.Runs[i].Value is null => "판정 불가",
-                _ => null
-            };
-            foreach (var set in indexed.GroupBy(x => Reason(x.pair)))
+            foreach (var set in indexed.GroupBy(x => Issue(x.pair, i)))
             {
                 if (set.Key is null) continue;
                 var links = string.Join(", ", set.Select(x => $"<a href=\"#sample-{x.index + 1}\">{x.index + 1}</a>"));
@@ -324,13 +363,17 @@ public static class FilterPairReport
             html.Append("</details>");
         }
         html.Append("<p>현장 검출 한계와 불확실성 미확정</p><h2>시편별 판정과 측정값</h2>");
+        if (locations.Values.Any(location => location.CellValues[0] is not null))
+            html.Append($"<p>라벨 위치 · X 열 / Y 행 (0부터) · Z 높이 ({unit})</p>");
         html.Append("<div><table><thead><tr><th>시편 · 정답</th>");
         foreach (var r in routes) html.Append($"<th>{Name(r)}</th>");
         html.Append("</tr></thead><tbody>");
         for (var i = 0; i < pairs.Length; i++)
         {
             var pair = pairs[i];
-            var sizeLabel = pair.Label.Size is { } size ? $"<br><small>{Shape(size.Type)} {size.WidthCells}셀</small>" : "";
+            locations.TryGetValue(i, out var location);
+            var sizeLabel = pair.Label.Size is { } size
+                ? $"<br><small>{Shape(size.Type)} {size.WidthCells}셀<br>X {size.Column}, Y {size.Row}</small>" : "";
             html.Append($"<tr id=\"sample-{i + 1}\" tabindex=\"-1\"><th>{i + 1} · {pair.Label.Expected}{sizeLabel}"
                 + $"<br><a href=\"#summary\" aria-label=\"시편 {i + 1}에서 요약으로\">요약</a></th>");
             for (var j = 0; j < routes.Length; j++)
@@ -341,14 +384,19 @@ public static class FilterPairReport
                     ResultStatus.Pass => "OK", ResultStatus.Fail => "NG", ResultStatus.Warning => "경고",
                     ResultStatus.Error => "오류", _ => "미측정"
                 };
-                if (reading.Value.HasValue && status != pair.Label.Expected) status = $"<strong>{status}</strong>";
-                html.Append($"<td>{status} · {N(reading.Value)}");
+                var reason = reading.Value.HasValue ? Issue(pair, j) : null;
+                html.Append(reason is null ? $"<td>{status} · {N(reading.Value)}"
+                    : $"<td><strong>{status}</strong> · {N(reading.Value)}");
+                if (location?.CellValues[j] is { } cellValue)
+                    html.Append($"<br><small>{cellValue}</small>");
+                if (reason is not null)
+                    html.Append($"<br><strong>{reason}</strong>");
                 if (reading.ChangeCount is { } count)
                     html.Append($"<br><small>{(routes[j].Filter!.ToolId == "filter" ? "변경" : "제외")} {count}셀</small>");
                 html.Append("</td>");
             }
             html.Append("</tr>");
-            if (locations.TryGetValue(i, out var cells))
+            if (location?.ExcludedCells is { } cells)
                 html.Append($"<tr><td class=\"cells\" colspan=\"{routes.Length + 1}\">{cells}</td></tr>");
         }
         html.Append("</tbody></table></div>");
@@ -356,6 +404,15 @@ public static class FilterPairReport
             html.Append($"<p>제외 좌표 대조 · {locations.Count} / {pairs.Length}개 시편</p>");
         return html.Append("</main></html>").ToString();
     }
+
+    private static string? Issue(Pair pair, int index) => (pair.Label.Expected, pair.Runs[index].Status) switch
+    {
+        ("OK", ResultStatus.Fail) => "과검",
+        ("NG", ResultStatus.Pass) when pair.Runs[0].Status == ResultStatus.Fail => "필터 후 미검",
+        ("NG", ResultStatus.Pass) => "미검",
+        _ when pair.Runs[index].Value is null => "판정 불가",
+        _ => null
+    };
 
     private static string StudyMetric(Route route) => route.Step.ToolId == "warpage" ? "PeakToValley" : "Mean";
 

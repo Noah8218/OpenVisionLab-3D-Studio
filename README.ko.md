@@ -5,7 +5,7 @@
 3D 스캔 데이터에서 높이, 단차, 평탄도, 휨을 측정합니다.
 
 기준 시편의 C3D 파일에서 검사 영역(ROI)과 허용 범위를 지정하고 레시피를 저장합니다.
-같은 레시피로 여러 파일을 일괄 검사한 뒤 NG 항목을 선택하면 3D 화면과 단면에서 측정 위치를 볼 수 있습니다.
+같은 레시피로 여러 파일을 일괄 검사합니다. NG 항목을 선택하면 측정값과 허용 범위를 비교하고 3D 화면에서 측정 위치를 확인할 수 있습니다.
 
 [![CI](https://github.com/Noah8218/OpenVisionLab-3D-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/Noah8218/OpenVisionLab-3D-Studio/actions/workflows/ci.yml)
 ![Windows](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4) ![.NET](https://img.shields.io/badge/.NET-10-512BD4) [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
@@ -30,14 +30,14 @@ PCB-A03의 휨(PV)은 **608.48**로 상한 **296**을 넘었습니다. 결과표
 
 - **티칭** — Tool 입력을 연결하고 ROI를 지정합니다. 전처리 결과는 원본과 별도로 저장됩니다.
 - **측정** — 기준면 대비 높이 차이, 표면의 평탄도와 휨, 두 면 사이의 Gap과 Flush, 체적을 측정합니다.
-- **Viewer** — 3D·높이·단면을 전환하거나 Split에서 같은 위치를 비교합니다.
+- **Viewer** — 3D·높이·Profile을 전환하거나 Split에서 같은 위치를 비교합니다.
 - **검사 기록** — Run Record에서 파일별 판정, 측정값, 허용 범위를 다시 볼 수 있습니다.
 
 | 검증 메뉴 | 주요 결과 |
 | --- | --- |
 | [패드 검증](#패드-검증) | 패드별 과검·미검, 3D 위치 |
 | [패키지 검사](#패키지-검사) | 범프 높이·직경·Pitch·Bridge |
-| [단면 검사](#단면-검사) | A–B 단면과 3D 좌표 |
+| [Profile](#profile) | A–B Profile과 3D 좌표 |
 | [위치 추종](#위치-추종) | 마크 오차, 이동량, 회전각 |
 | [필터 비교](#필터-비교) | 필터 전후 과검·미검 |
 | [측정 이력](#측정-이력) | 교정 기간·GR&R·공정능력 |
@@ -101,7 +101,7 @@ PCB-A03의 휨(PV)은 **608.48**로 상한 **296**을 넘었습니다. 결과표
 | 입력 | C3D 불러오기·취소, Source Quality, 센서 방향 설정 |
 | 전처리 | Median, 노이즈 제거, Leveling, ROI Crop. 원본을 유지하고 처리한 높이 맵을 다음 Tool로 전달 |
 | 높이 | Thickness, Warpage, Plane Flatness, Height Deviation, Gap/Flush, Volume, 영역별 통계 |
-| 형상 | 두 점 사이 거리, 단면, 직선, 평면, Edge, Landmark, Nominal/Actual Mesh 비교, 저장된 Surface Match 결과 |
+| 형상 | 두 점 사이 거리, Profile, 직선, 평면, Edge, Landmark, Nominal/Actual Mesh 비교, 저장된 Surface Match 결과 |
 | 티칭 | 3D와 원본 해상도 높이 이미지에서 사각형·원·다각형 ROI 편집, 미리보기, 적용, 취소, 삭제 |
 | 검증 | 기준 판정과 검사 결과 비교, NG 원인 분석, 임계값 조정, Test 시편 재검사 |
 | 결과 | ROI 오버레이, 측정값, 보고서, 출력 비교, 매칭 결과, Runner 기록, 개인정보를 제외한 지원 ZIP |
@@ -130,11 +130,11 @@ P3에서는 범프를 찾지 못했고, P6에서는 후보 2개가 검출됐습�
 
 P1과 P2의 높이는 각각 12와 16입니다. 두 범프 모두 직경은 11.97 px이고 중심 간 Pitch는 48 px입니다.
 
-#### 단면 검사
+#### Profile
 
-기준 시편과 비교 시편의 A–B 단면을 겹쳐 봅니다. **다음 제외 구간**을 누르면 높이값이 없는 지점으로 이동합니다.
+기준 시편과 비교 시편의 A–B Profile을 겹쳐 봅니다. **다음 제외 구간**을 누르면 높이값이 없는 지점으로 이동합니다.
 
-![A–B 단면 121개 지점 중 33번은 비교 시편만, 59~63번은 두 시편 모두 높이값이 없는 구간](docs/assets/openvisionlab-3d-profile-comparison.png)
+![A–B Profile 121개 지점 중 33번은 비교 시편만, 59~63번은 두 시편 모두 높이값이 없는 구간](docs/assets/openvisionlab-3d-profile-comparison.png)
 
 32번 지점의 높이는 기준 93.29, 비교 96.29로 차이는 **+3.00**입니다.
 33번은 비교 시편에서만, 59~63번은 두 시편 모두에서 높이값이 없어 그래프가 끊깁니다.
@@ -207,7 +207,8 @@ PCB 예제에서 기판 두께는 테이블을 기준으로, IC 높이는 IC 옆
 
 ## 3D Viewer와 텍스처
 
-3D·높이·단면에서 원본과 Tool 결과를 비교합니다. 회전, 이동, 화면 맞춤, 좌표 표시, ROI 오버레이를 지원합니다.
+3D·높이·Profile에서 원본과 Tool 결과를 비교합니다. 회전, 이동, 화면 맞춤, 좌표 표시, ROI 오버레이를 지원합니다.
+Split에서 높이 맵의 한 점을 우클릭하고 **기준점 고정**을 선택합니다. **X**와 **Y**를 전환하면 그 점을 지나는 행과 열의 높이를 비교할 수 있습니다. 높이값이 없는 구간에서는 그래프가 끊깁니다.
 결과표는 소수점 둘째 자리까지 표시하며 계산값과 저장값의 정밀도는 유지됩니다.
 
 C3D를 연 뒤 **색상·높이 표시 → 영상 선택…** 메뉴에서 높이 맵에 정렬된 이미지를 지정합니다.
@@ -308,7 +309,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-windows-app.
 - [샘플 출처·고지](3D/PublicSamples/README.md)
 - [Source Quality 및 지원 ZIP 내보내기](docs/README.md)
 
-현재 버전: `v0.9.1` · [변경 이력](CHANGELOG.md)
+현재 버전: `v0.10.0` · [변경 이력](CHANGELOG.md)
+
+## 0.10.0 주요 변경 사항
+
+- **티칭** — 저장한 검사 단계를 내보낸 뒤 다른 레시피의 ROI에 연결하고 새 파일로 저장합니다.
+- **기록** — Thickness나 Warpage에서 NG가 발생한 경우 검사 기록에 저장된 측정 ROI를 원본 C3D에서 확인합니다.
+- **Profile** — **Step Height**를 선택하고 A–B 그래프에서 검색 구간과 양쪽 피팅 구간을 드래그합니다. 조건은 A–B 위치와 방향에 맞춰 저장합니다.
+- **위치 추종** — 마크 오차로 정렬이 멈췄는지, 기준 셀이 ROI를 벗어났는지 확인합니다.
+- **필터 비교** — 원본 C3D에서 라벨 위치의 높이값을 확인하고 필터별로 제외된 지점을 비교합니다.
+- **패드 검증** — 검사 결과를 가린 상태에서 패드별 기준 라벨을 작성합니다. 임시 저장한 뒤 이어서 작성할 수 있습니다.
 
 ## 사용 시 제한 사항
 

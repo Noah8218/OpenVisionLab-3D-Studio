@@ -244,13 +244,13 @@ public static class C3DLineProfileReport
         var above = result.LengthAboveLevel is { } length ? $"{Number(length)} {xy}" : "—";
         writer.Write($$"""
             <!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <title>A–B 단면</title><style>
+            <title>A–B Profile</title><style>
             body{margin:2rem auto;padding:0 1rem;max-width:60rem;color:#183348;font:1rem/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
             h1{font-size:1.6rem}h2{font-size:1.2rem}p{margin:.4rem 0}details{margin:1rem 0;color:#425d6d}
             table{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
             th,td{padding:.45rem;text-align:right;border-bottom:1px solid #c8d6de}th{background:#e1eaef}strong{color:#913808}
             @media(max-width:38rem){td,th{padding:.3rem .12rem;font-size:.85rem} }
-            </style><h1>A–B 단면 · {{state}}</h1>
+            </style><h1>A–B Profile · {{state}}</h1>
             <p>A ({{Number(plan.StartX)}}, {{Number(plan.StartY)}}) → B ({{Number(plan.EndX)}}, {{Number(plan.EndY)}}) {{xy}}</p>
             <p>사용 샘플 {{result.ValidSampleCount}} / {{result.Samples.Count}} · 측정 구간 {{result.ValidSegmentCount}} / {{result.SupportedSegments.Count}}</p>
             <p>측정 길이 {{Number(result.CoveredLength)}} / {{Number(result.TotalLength)}} {{xy}} · 기준 높이 {{Number(plan.Level)}} {{z}} · 기준 초과 길이 {{above}}</p>
@@ -262,7 +262,7 @@ public static class C3DLineProfileReport
             """);
         if (band is not null && plan.Band is { } spec)
         {
-            writer.Write($"<h2>띠 단면 평균</h2><p>폭 {Number(spec.Width)} {xy} · 측정선 {spec.OffsetCount}개 · 최소 {spec.MinimumSupport}개</p>"
+            writer.Write($"<h2>평균 Profile</h2><p>폭 {Number(spec.Width)} {xy} · 측정선 {spec.OffsetCount}개 · 최소 {spec.MinimumSupport}개</p>"
                 + $"<p>중심선 오프셋 ({xy}) · {string.Join(", ", band.Offsets.Select(Number))}</p>"
                 + "<p>평균에 사용한 측정선이 바뀌거나 중간에 값이 없으면 해당 구간을 연결하지 않습니다.</p>");
         }

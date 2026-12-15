@@ -10,6 +10,10 @@ namespace OpenVisionLab.ThreeD.Data;
 public sealed class C3DHeightFieldSnapshot
 {
     private readonly double[] values;
+    private readonly Lazy<C3DInvalidCellMap> invalidCells;
+
+    // Source quality and the height preview consume the same immutable native grid.
+    internal C3DInvalidCellMap InvalidCells => invalidCells.Value;
 
     private C3DHeightFieldSnapshot(
         string entityId,
@@ -48,7 +52,7 @@ public sealed class C3DHeightFieldSnapshot
             values,
             new HeightDistributionStatisticsOptions
             {
-                BinCount = 1,
+                BinCount = C3DHeightDistribution.DefaultBinCount,
                 ZeroIsMissing = false
             }, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
@@ -56,13 +60,17 @@ public sealed class C3DHeightFieldSnapshot
         {
             throw new InvalidDataException(summary.Message);
         }
+        // Compute the default histogram in the SDK pass that already supplies the snapshot statistics.
+        Distribution = summary;
         ValidCount = summary.ValidSampleCount;
         MissingCount = summary.MissingSampleCount;
         Minimum = summary.Minimum;
         Maximum = summary.Maximum;
         Mean = summary.Mean;
+        invalidCells = new(() => C3DInvalidCellMap.CreateScalarMap(Width, Height, this.values, MissingCount));
     }
 
+    internal HeightDistributionStatisticsResult Distribution { get; }
     public string EntityId { get; }
     public string SourcePath { get; }
     public string Unit { get; }

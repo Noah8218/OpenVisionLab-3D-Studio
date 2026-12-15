@@ -106,7 +106,7 @@ public static class CalibrationReview
     {
         var saved = ReadFile<Manifest>(manifestPath, out _)
             ?? throw new InvalidDataException("Empty review manifest.");
-        var study = Read(saved.StepId, files);
+        var study = Read(saved.StepId, files, reviewingManifest: true);
         var current = study.Manifest;
         if (saved with { Records = current.Records } != current || !saved.Records.SequenceEqual(current.Records))
             throw new InvalidDataException("The original evidence has changed.");
@@ -239,7 +239,8 @@ public static class CalibrationReview
         return (definition, rois, certificate, certificateHash);
     }
 
-    private static Study Read(string stepId, CalibrationReviewFiles files, Plan? plan = null, DateTimeOffset frozen = default)
+    private static Study Read(string stepId, CalibrationReviewFiles files, Plan? plan = null, DateTimeOffset frozen = default,
+        bool reviewingManifest = false)
     {
         if (files.Records.Count == 0) throw new InvalidDataException("Missing inspection record.");
         var now = DateTimeOffset.UtcNow;
@@ -275,6 +276,8 @@ public static class CalibrationReview
             || (budget.Correlation, budget.Covariances) is not (("independent", null) or ("correlated", not null))))
             throw new InvalidDataException("Incompatible uncertainty budget.");
 
+        // Only a saved manifest pins the complete record set. New templates and plans require the installed SDK.
+        string? studySdk = null;
         var readings = new List<Reading>();
         var runs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var inputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -295,12 +298,16 @@ public static class CalibrationReview
                 || quality.IsDerived || quality.Source.Format != "C3D" || !SameHash(actual.Sha256, quality.Source.ContentSha256)
                 || quality.Grid.Width != source.GridWidth || quality.Grid.Height != source.GridHeight
                 || step.AlgorithmEvidence is not { AlgorithmDefinitionVersion: ToolRecipeHeightMeasurementExecution.SemanticFingerprintAlgorithmVersion,
-                    SdkPackageId: VisionSdkHeightMapInspection.PackageId, SdkPackageVersion: VisionSdkHeightMapInspection.PackageVersion }
+                    SdkPackageId: VisionSdkHeightMapInspection.PackageId, SdkPackageVersion: { } recordedSdk }
+                || (recordedSdk != VisionSdkHeightMapInspection.PackageVersion
+                    && !(reviewingManifest && recordedSdk == "3.6.0-dev.29"))
+                || (studySdk is not null && recordedSdk != studySdk)
                 || !ToolRecipeValidationSampleDefinition.IsValidSourceSha256(step.OutputContentSha256)
                 || step.SemanticFingerprint != ToolRecipeHeightMeasurementExecution.CalculateSemanticFingerprint(
-                    definition, actual.Sha256, actual.Unit, source.FrameId, rois))
+                    definition, actual.Sha256, actual.Unit, source.FrameId, rois, sdkVersion: recordedSdk))
                 throw new InvalidDataException("Missing or incompatible inspection measurement.");
 
+            studySdk ??= recordedSdk;
             var pin = new Pin(hash, actual.Sha256, record.SourceQualityEvidence.SourceQualitySha256);
             string? position = null;
             string? plannedFile = null;
@@ -326,7 +333,7 @@ public static class CalibrationReview
             var maximum = Metric(step, "Maximum", source.Unit);
             var lower = Metric(step, "LowerLimit", source.Unit);
             var upper = Metric(step, "UpperLimit", source.Unit);
-            if (minimum > maximum || lower > upper
+            if (minimum > mean || mean > maximum || lower > upper
                 || !MatchesLimit(definition, "MinimumThickness", lower) || !MatchesLimit(definition, "MaximumThickness", upper)
                 || certificate is not null && !Covers(certificate.ValidFromUtc, certificate.ExpiresAtUtc, record.RecordedAtUtc)
                 || reference is not null && !Covers(reference.ValidFromUtc, reference.ExpiresAtUtc, record.RecordedAtUtc)

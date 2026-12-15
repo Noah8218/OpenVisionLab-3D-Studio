@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
@@ -38,9 +39,22 @@ public sealed partial class ToolWorkbenchViewModel
         && teachingResultComparisons.TryGetValue(step.Id, out var comparison)
         ? $"{comparison.Previous} → {comparison.Value} {comparison.Unit} · {comparison.Status}"
             + (SelectedTeachingResult?.IsCurrent == false ? " · " + Localize("다시 실행 필요", "Run again") : string.Empty) : Localize("변경 전 결과 없음", "No earlier result");
-    public IReadOnlyList<TeachingResultSummaryItem> TeachingResultSummary => TeachingResults.Where(row => !row.IsSecondaryOutput).GroupBy(row => row.State)
-        .Select(group => new TeachingResultSummaryItem(group.Key, group.First().StatusText, group.First().StatusIcon,
-            group.Select(row => row.Step.Id).Distinct(StringComparer.Ordinal).Count())).ToArray();
+    private IReadOnlyList<TeachingResultSummaryItem> teachingResultSummary = [];
+
+    public IReadOnlyList<TeachingResultSummaryItem> TeachingResultSummary
+    {
+        get
+        {
+            var rows = TeachingResults.Where(row => !row.IsSecondaryOutput).GroupBy(row => row.State)
+                .Select(group => new TeachingResultSummaryItem(group.Key, group.First().StatusText, group.First().StatusIcon,
+                    group.Select(row => row.Step.Id).Distinct(StringComparer.Ordinal).Count())).ToArray();
+            if (!teachingResultSummary.SequenceEqual(rows))
+                teachingResultSummary = new ReadOnlyObservableCollection<TeachingResultSummaryItem>(
+                    new ObservableCollection<TeachingResultSummaryItem>(rows));
+            return teachingResultSummary;
+        }
+    }
+
     public TeachingMeasurementResultItem? SelectedTeachingResult
     {
         get => TeachingResults.FirstOrDefault(item => ReferenceEquals(item.Step, SelectedPipelineStep));

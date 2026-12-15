@@ -117,6 +117,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
     private int workspaceProjectionUpdateDepth;
     private bool workspaceProjectionPending;
     private bool batchingSourceRefresh;
+    private bool applyingRecipeDocument;
     private bool isRecipeInfoEditorVisible;
     private string recipeInfoCategoryDraft = string.Empty;
     private string recipeInfoInspectionTargetDraft = string.Empty;
@@ -124,6 +125,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
     private string recipeInfoEditError = string.Empty;
     private string? pendingFlowOutputEntityId;
     private FlowConnectionFeedback flowConnectionFeedback;
+    private (bool CanEdit, bool Pending, string? Message) lastFlowConnectionState;
     private int selectedReviewTabIndex;
     private (ToolRecipeStep Step, ToolWorkbenchToolItem Tool, int Index, ToolRecipeSelection[] Selections)? lastRemovedStep;
 
@@ -902,6 +904,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
     public void Dispose()
     {
         if (lifetimeCoordinator?.IsDisposed == true) return;
+        ClearValidationHeights();
         lastRemovedStep = null;
         appliedStepParameters.Clear();
         teachingResultComparisons.Clear();
@@ -1817,7 +1820,7 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
         OnPropertyChanged(nameof(SelectedToolTitle));
         OnPropertyChanged(nameof(SelectedPipelineStepTitle));
         OnPropertyChanged(nameof(ValidationSummary));
-        OnPropertyChanged(nameof(FlowConnectionMessage));
+        RefreshFlowConnectionCommands();
         OnPropertyChanged(nameof(PipelineEmptyHint));
         OnPropertyChanged(nameof(SourceContextSummary));
         OnPropertyChanged(nameof(AlignmentStatusSummary));
@@ -3191,12 +3194,18 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
 
     private void RefreshFlowConnectionCommands()
     {
-        OnPropertyChanged(nameof(CanEditFlowConnection));
-        OnPropertyChanged(nameof(HasPendingFlowConnection));
-        OnPropertyChanged(nameof(FlowConnectionMessage));
-        beginFlowConnectionCommand?.RaiseCanExecuteChanged();
-        connectFlowOutputCommand?.RaiseCanExecuteChanged();
-        cancelFlowConnectionCommand?.RaiseCanExecuteChanged();
+        if (beginFlowConnectionCommand is null) return;
+        var previous = lastFlowConnectionState;
+        var current = (CanEdit: CanEditFlowConnection, Pending: HasPendingFlowConnection, Message: FlowConnectionMessage);
+        lastFlowConnectionState = current;
+        if (previous.CanEdit != current.CanEdit) OnPropertyChanged(nameof(CanEditFlowConnection));
+        if (previous.Pending != current.Pending) OnPropertyChanged(nameof(HasPendingFlowConnection));
+        if (previous.Message != current.Message) OnPropertyChanged(nameof(FlowConnectionMessage));
+
+        // While enabled, the available outputs and input slots can change with the graph.
+        if (previous.CanEdit || current.CanEdit) beginFlowConnectionCommand.RaiseCanExecuteChanged();
+        if ((previous.CanEdit && previous.Pending) || (current.CanEdit && current.Pending)) connectFlowOutputCommand.RaiseCanExecuteChanged();
+        if (previous.Pending != current.Pending) cancelFlowConnectionCommand.RaiseCanExecuteChanged();
     }
 
     internal ToolWorkbenchStepRemovalRequestEventArgs? CreateSelectedStepRemovalRequest()
@@ -3668,6 +3677,8 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
     {
         if (HasPendingOrderedRunRecordSave) return;
         workspaceProjectionUpdateDepth++;
+        var outerApply = applyingRecipeDocument;
+        applyingRecipeDocument = true;
         try
         {
             if (captureOpenedSourceIdentity) EndStepRemovalHistory();
@@ -3764,7 +3775,9 @@ public sealed partial class ToolWorkbenchViewModel : INotifyPropertyChanged, IDi
         }
         finally
         {
+            applyingRecipeDocument = outerApply;
             CompleteWorkspaceProjectionUpdate();
+            RefreshFilterCommands();
         }
     }
 

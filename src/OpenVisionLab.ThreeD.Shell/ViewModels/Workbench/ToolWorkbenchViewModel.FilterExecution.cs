@@ -634,7 +634,8 @@ public sealed partial class ToolWorkbenchViewModel
 
     private void RefreshFilterCommands()
     {
-        if (batchingSourceRefresh || selectedStepExecutionOwner is null)
+        // Clearing previews while replacing a recipe must not re-read the outgoing C3D for each command.
+        if (batchingSourceRefresh || applyingRecipeDocument || selectedStepExecutionOwner is null)
         {
             return;
         }

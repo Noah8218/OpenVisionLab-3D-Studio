@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
-    <Version>0.9.1</Version>
-    <OpenVisionLabProductVersion>0.9.1</OpenVisionLabProductVersion>
+    <Version>0.10.0</Version>
+    <OpenVisionLabProductVersion>0.10.0</OpenVisionLabProductVersion>
     <OpenVisionLabViewerHostApiVersion>1.2</OpenVisionLabViewerHostApiVersion>
     <CopyDebugSymbolFilesFromPackages>true</CopyDebugSymbolFilesFromPackages>
   </PropertyGroup>

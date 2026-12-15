@@ -14,14 +14,16 @@ public partial class PadReviewWindow : Window
     private int request;
     internal Task ViewerLoad { get; private set; } = Task.CompletedTask;
     private readonly Func<string, string[]?> pick;
+    private readonly Func<PadReviewWindow, string?> editLabels;
 
     public PadReviewWindow() : this(null) { }
 
-    internal PadReviewWindow(Func<string, string[]?>? pick)
+    internal PadReviewWindow(Func<string, string[]?>? pick, Func<PadReviewWindow, string?>? editLabels = null)
     {
         this.pick = pick ?? Choose;
+        this.editLabels = editLabels ?? (owner => owner.ShowLabelEditor());
         InitializeComponent();
-        viewer = new TrackingViewerHost(ViewerSlot, ViewerMenu);
+        viewer = new TrackingViewerHost(ViewerSlot, ViewerMenu, padReview: true);
         DataContext = session;
     }
 
@@ -48,6 +50,36 @@ public partial class PadReviewWindow : Window
     {
         if (!session.Busy && sender is FrameworkElement { Tag: string field } && pick(field) is { Length: > 0 } paths)
             session.SetInput(field, paths);
+    }
+
+    private void EditLabels_Click(object sender, RoutedEventArgs e)
+    {
+        if (!session.CanEditLabels || session.InViewer) return;
+        var content = (UIElement)Content;
+        content.Visibility = Visibility.Hidden;
+        try
+        {
+            if (editLabels(this) is { Length: > 0 } path) session.SetInput("Labels", [path]);
+        }
+        finally
+        {
+            content.Visibility = Visibility.Visible;
+            EditLabels.Focus();
+        }
+    }
+
+    private string ShowLabelEditor()
+    {
+        var editor = new PadLabelEditorWindow { Owner = this };
+        editor.Loaded += Initialize;
+        editor.ShowDialog();
+        return editor.Session.FinalPath;
+
+        async void Initialize(object sender, RoutedEventArgs args)
+        {
+            editor.Loaded -= Initialize;
+            await editor.Session.InitializeAsync(session.Recipe, session.Paths);
+        }
     }
 
     private void Clear_Click(object sender, RoutedEventArgs e) => session.SetInput("Records", []);

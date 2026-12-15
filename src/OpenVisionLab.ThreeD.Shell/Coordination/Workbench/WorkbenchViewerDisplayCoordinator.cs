@@ -19,6 +19,8 @@ internal sealed class WorkbenchViewerDisplayCoordinator : IDisposable
     private readonly OpenVisionDockWorkspaceView expertView;
     private readonly WorkbenchViewerTeachingCoordinator teaching;
     private string? displayedEvidenceSamplePath;
+    private CancellationTokenSource? validationDisplay;
+    private ValidationSetSampleRow? loadingSample;
     private bool isInspectionDisplayActive;
     private bool disposed;
     private bool orderedRunWasRunning;
@@ -66,10 +68,13 @@ internal sealed class WorkbenchViewerDisplayCoordinator : IDisposable
         RefreshTeachingResultLabels();
     }
 
+    internal Task ValidationDisplayTask { get; private set; } = Task.CompletedTask;
+
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
+        validationDisplay?.Cancel();
         shell.ResultsWorkspace.PropertyChanged -= OnResultsWorkspacePropertyChanged;
         workbench.FilterDisplayRequested -= OnFilterDisplayRequested;
         workbench.ViewerArtifactDisplayRequested -= OnArtifactDisplayRequested;
@@ -166,6 +171,8 @@ internal sealed class WorkbenchViewerDisplayCoordinator : IDisposable
     {
         if (args.PropertyName == nameof(ShellMainWindowViewModel.IsAuthoringWorkspaceSelected)) SyncTeachingResultLabels();
         if (args.PropertyName != nameof(ShellMainWindowViewModel.IsInspectionWorkspaceSelected)) return;
+        validationDisplay?.Cancel();
+        if (shell.IsStartPageSelected) return;
         if (shell.IsInspectWorkspaceSelected)
         {
             isInspectionDisplayActive = true;
@@ -276,13 +283,21 @@ internal sealed class WorkbenchViewerDisplayCoordinator : IDisposable
 
     private void ShowSelectedValidationEvidence()
     {
-        if (!shell.IsValidateWorkspaceSelected && !shell.IsResultsWorkspaceSelected) return;
+        if (disposed || shell.IsStartPageSelected || (!shell.IsValidateWorkspaceSelected && !shell.IsResultsWorkspaceSelected)) return;
 
         var sample = workbench.SelectedValidationSetSample;
+        // The review owner publishes the selected step and then the sample for the same row.
+        if (shell.IsValidateWorkspaceSelected && validationDisplay is { IsCancellationRequested: false }
+            && ReferenceEquals(sample, loadingSample)) return;
+
+        validationDisplay?.Cancel();
         if (shell.IsValidateWorkspaceSelected)
         {
             isInspectionDisplayActive = true;
             shell.ClearCurrentRunEvidenceForRecipeContext();
+            // A hidden XY projection must not keep a previous sample or finish after the selection changes.
+            if (workbench.IsValidationThreeDOnly && (workbench.HeightImageViewer.IsLoading || workbench.HeightImageViewer.HasImage))
+                workbench.HeightImageViewer.ClearSource();
             workbench.RefreshValidationSampleView();
             if (sample is null || !File.Exists(sample.SourcePath))
             {
@@ -293,7 +308,7 @@ internal sealed class WorkbenchViewerDisplayCoordinator : IDisposable
                 return;
             }
         }
-        if (sample is null || !File.Exists(sample.SourcePath)) return;
+        if (sample is null || (!shell.IsValidateWorkspaceSelected && !File.Exists(sample.SourcePath))) return;
 
         var fullPath = Path.GetFullPath(sample.SourcePath);
         if (string.Equals(
@@ -308,8 +323,50 @@ internal sealed class WorkbenchViewerDisplayCoordinator : IDisposable
         var label = step is null
             ? $"Evidence | {sample.Status} | {sample.FileName}"
             : $"Evidence | {sample.Status} | {sample.FileName} | {step.ToolName}";
+        if (shell.IsValidateWorkspaceSelected)
+        {
+            displayedEvidenceSamplePath = null;
+            var request = new CancellationTokenSource();
+            validationDisplay = request;
+            loadingSample = sample;
+            ValidationDisplayTask = DisplayValidationSampleAsync(sample, fullPath, label, request);
+            return;
+        }
+
         workbench.BeginHeightImageSourceLoad();
-        if (!viewer.ShowC3DWorkbenchResult(fullPath, label))
+        FinishEvidenceDisplay(sample, fullPath, viewer.ShowC3DWorkbenchResult(fullPath, label));
+    }
+
+    private async Task DisplayValidationSampleAsync(
+        ValidationSetSampleRow sample, string fullPath, string label, CancellationTokenSource request)
+    {
+        try
+        {
+            var display = viewer.ShowC3DWorkbenchResultAsync(fullPath, label, request.Token);
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.DataBind);
+            if (!request.IsCancellationRequested && ReferenceEquals(sample, workbench.SelectedValidationSetSample)
+                && !workbench.IsValidationThreeDOnly)
+                workbench.BeginHeightImageSourceLoad();
+            var result = await display;
+            if (result is null || request.IsCancellationRequested || disposed || !shell.IsValidateWorkspaceSelected
+                || !ReferenceEquals(sample, workbench.SelectedValidationSetSample)) return;
+
+            FinishEvidenceDisplay(sample, fullPath, result.Value);
+        }
+        finally
+        {
+            if (ReferenceEquals(validationDisplay, request))
+            {
+                validationDisplay = null;
+                loadingSample = null;
+            }
+            request.Dispose();
+        }
+    }
+
+    private void FinishEvidenceDisplay(ValidationSetSampleRow sample, string fullPath, bool displayed)
+    {
+        if (!displayed)
         {
             displayedEvidenceSamplePath = null;
             viewer.ClearC3DTeachingSource(workbench.Localization.SourceUnreadable);

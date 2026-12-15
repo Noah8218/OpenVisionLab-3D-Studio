@@ -59,6 +59,7 @@ public sealed partial class OpenVisionThreeDViewerControl
         }
 
         ConfigureProjection(args.OpenGL);
+        if (viewModel.HeightDisplayWorkspace == "validate" && IsLoaded) RequestVisibleFrame();
         BeginInteractionWireframeLod();
         ScheduleInteractionWireframeLodRestore();
     }

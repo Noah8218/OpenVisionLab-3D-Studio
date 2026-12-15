@@ -1,7 +1,10 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using OpenVisionLab.ThreeD.Core;
+using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.Vision3D.FeatureExtraction;
 using OpenVisionLab.ThreeD.Viewer.Hosting;
 using OpenVisionLab;
@@ -26,6 +29,8 @@ public sealed class ResultsWorkspaceViewModel : INotifyPropertyChanged, IDisposa
     private bool refreshingMeasurementOptions;
     private IReadOnlyList<RunRecordRecentItem> history = [];
     private ResultsRunSnapshot? openedRecord;
+    private string? verifiedFailurePath;
+    private int failureRequest;
     private readonly HashSet<string> hiddenTeachingResultLabels = new(StringComparer.Ordinal);
     private readonly RelayCommand toggleTeachingResultLabelCommand;
     private IReadOnlyList<TeachingMeasurementResultItem> teachingResultRows = [];
@@ -92,6 +97,11 @@ public sealed class ResultsWorkspaceViewModel : INotifyPropertyChanged, IDisposa
     public IReadOnlyList<ResultsTrendPoint> TrendPoints { get; private set; } = [];
     public IReadOnlyList<ResultsMeasurementStatistics> MeasurementStatistics { get; private set; } = [];
     public ResultsRunSnapshot? OpenedRecord => openedRecord;
+    public ResultsStoredFailure? SelectedFailure { get; private set; }
+    public ResultsStoredFailure? PreviousFailure { get; private set; }
+    public ResultsStoredFailure? NextFailure { get; private set; }
+    public C3DHeightImageDisplayFrame? FailureFrame { get; private set; }
+    public bool FailureSourceUnavailable { get; private set; }
     public bool HasOpenedRecord => openedRecord is not null;
     public bool HasTrendPoints => TrendPoints.Count > 0;
     public bool HasFailures => openedRecord?.Failures.Count > 0;
@@ -157,7 +167,7 @@ public sealed class ResultsWorkspaceViewModel : INotifyPropertyChanged, IDisposa
 
     private void RefreshMeasurementOptions()
     {
-        Measurements = history.Where(item => item.Snapshot is not null)
+        var options = history.Where(item => item.Snapshot is not null)
             .SelectMany(item => item.Snapshot!.Metrics)
             .Where(metric => metric.IsFinite)
             .DistinctBy(metric => metric.Key)
@@ -166,13 +176,20 @@ public sealed class ResultsWorkspaceViewModel : INotifyPropertyChanged, IDisposa
                 MetricIdentity = metric.MetricIdentity
             })
             .ToArray();
-        var selection = Measurements.FirstOrDefault(item => item.Key == selectedMeasurement?.Key)
-            ?? Measurements.FirstOrDefault();
+        var sameOptions = Measurements.SequenceEqual(options);
+        if (sameOptions && (selectedMeasurement is not null || options.Length == 0)) return;
+        var items = sameOptions ? Measurements : options;
+        var selection = items.FirstOrDefault(item => item.Key == selectedMeasurement?.Key)
+            ?? items.FirstOrDefault();
         // Publish new items before restoring selection; ignore their transient two-way clear.
         refreshingMeasurementOptions = true;
         try
         {
-            OnPropertyChanged(nameof(Measurements));
+            if (!sameOptions)
+            {
+                Measurements = items;
+                OnPropertyChanged(nameof(Measurements));
+            }
             selectedMeasurement = selection;
             OnPropertyChanged(nameof(SelectedMeasurement));
         }
@@ -184,30 +201,79 @@ public sealed class ResultsWorkspaceViewModel : INotifyPropertyChanged, IDisposa
 
     public void SetOpenedRecord(InspectionRunRecord? record)
     {
+        CloseFailure();
+        verifiedFailurePath = null;
         openedRecord = record is null ? null : ResultsRunSnapshot.FromRecord(record);
         OnPropertyChanged(nameof(OpenedRecord));
         OnPropertyChanged(nameof(HasOpenedRecord));
         OnPropertyChanged(nameof(HasFailures));
+    }
+
+    public async Task ShowFailureAsync(ResultsStoredFailure failure, string? replacementPath = null)
+    {
+        if (disposed || openedRecord is not { } snapshot) return;
+        int index = 0;
+        while (index < snapshot.Failures.Count && !ReferenceEquals(snapshot.Failures[index], failure)) index++;
+        if (index == snapshot.Failures.Count) return;
+
+        PreviousFailure = index > 0 ? snapshot.Failures[index - 1] : null;
+        NextFailure = index + 1 < snapshot.Failures.Count ? snapshot.Failures[index + 1] : null;
+        int request = ++failureRequest;
         InputPreview.ClearSource();
-        if (openedRecord is not { } snapshot || disposed) return;
-        InputPreview.StartObservedLoad(async () =>
+        SetFailure(failure, null, false);
+        if (failure.Roi is not { } roi || request != failureRequest) return;
+
+        var path = replacementPath ?? verifiedFailurePath ?? snapshot.SourcePath;
+        try
         {
-            await InputPreview.EnsureSourceAsync(snapshot.SourcePath, snapshot.SourceEntityId, snapshot.Unit, snapshot.FrameId);
-            if (!ReferenceEquals(openedRecord, snapshot)) return;
-            if (InputPreview.Frame is { } frame
-                && !string.Equals(frame.SourceContentSha256, snapshot.SourceSha256, StringComparison.OrdinalIgnoreCase))
-            {
-                InputPreview.ReportSourceFailure((OpenVisionLanguageService.CurrentLanguage == OpenVisionLanguage.Korean)
-                    ? "입력 파일이 실행 당시 기록과 다릅니다."
-                    : "The input file differs from the saved run.");
-            }
-        }, exception => InputPreview.ReportSourceFailure(exception.Message));
+            // Verify original or relocated bytes before showing any image.
+            await InputPreview.EnsureSourceAsync(path, snapshot.SourceEntityId, snapshot.Unit, snapshot.FrameId,
+                token => Task.Run(() => C3DHeightFieldSnapshot.LoadVerified(path, snapshot.SourceEntityId,
+                    snapshot.Unit, snapshot.FrameId, 8L + 4L * roi.GridWidth * roi.GridHeight,
+                    snapshot.SourceSha256, roi.GridWidth, roi.GridHeight, token), token));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // File metadata can disappear before the background reader starts.
+            if (request == failureRequest) InputPreview.ClearSource();
+        }
+
+        if (request != failureRequest) return;
+        if (InputPreview.DisplayFrame is { } frame)
+        {
+            verifiedFailurePath = path;
+            SetFailure(failure, frame, false);
+        }
+        else SetFailure(failure, null, true);
+    }
+
+    public void CloseFailure()
+    {
+        ++failureRequest;
+        PreviousFailure = NextFailure = null;
+        InputPreview.ClearSource();
+        SetFailure(null, null, false);
+    }
+
+    private void SetFailure(ResultsStoredFailure? failure, C3DHeightImageDisplayFrame? frame, bool unavailable)
+    {
+        var selectionChanged = !ReferenceEquals(SelectedFailure, failure);
+        SelectedFailure = failure;
+        FailureFrame = frame;
+        FailureSourceUnavailable = unavailable;
+        OnPropertyChanged(nameof(FailureFrame));
+        OnPropertyChanged(nameof(FailureSourceUnavailable));
+        if (!selectionChanged) return;
+        OnPropertyChanged(nameof(SelectedFailure));
+        OnPropertyChanged(nameof(PreviousFailure));
+        OnPropertyChanged(nameof(NextFailure));
     }
 
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
+        CloseFailure();
         teachingResultRows = [];
         hiddenTeachingResultLabels.Clear();
         toggleTeachingResultLabelCommand.RaiseCanExecuteChanged();
@@ -235,7 +301,10 @@ public sealed class ResultsWorkspaceViewModel : INotifyPropertyChanged, IDisposa
             .Select((point, index) => point with { TrendIndex = index })
             .Where(point => point.Metric.Key == measurement.Key)
             .ToArray();
-        TrendPoints = candidates.Where(point => point.Metric.IsMeasured).ToArray();
+        // The plot needs a new snapshot to invalidate its hit targets. Observable sources
+        // also avoid WPF's retention of inactive view tables for ordinary arrays.
+        TrendPoints = new ReadOnlyObservableCollection<ResultsTrendPoint>(
+            new ObservableCollection<ResultsTrendPoint>(candidates.Where(point => point.Metric.IsMeasured)));
         var groups = candidates.GroupBy(point => (point.ComparisonGroup,
             SeparateRun: point.HasComparableIdentity ? null : point.Snapshot.RunId)).ToArray();
         var settingsWithMultipleFrames = groups.GroupBy(group => group.Key.ComparisonGroup.SettingsIdentity)
@@ -283,7 +352,8 @@ public sealed class ResultsWorkspaceViewModel : INotifyPropertyChanged, IDisposa
             duplicatedLabels[originalLabel] = labelNumber;
             statistics[index] = numberedRow;
         }
-        MeasurementStatistics = statistics;
+        MeasurementStatistics = new ReadOnlyObservableCollection<ResultsMeasurementStatistics>(
+            new ObservableCollection<ResultsMeasurementStatistics>(statistics));
         OnPropertyChanged(nameof(MeasurementStatistics));
         OnPropertyChanged(nameof(TrendPoints));
         OnPropertyChanged(nameof(HasTrendPoints));
@@ -293,6 +363,7 @@ public sealed class ResultsWorkspaceViewModel : INotifyPropertyChanged, IDisposa
     private void SelectHistorySection(object? value)
     {
         if (!Enum.TryParse<ResultsHistorySection>(value?.ToString(), true, out var section) || !Enum.IsDefined(section)) return;
+        if (section != ResultsHistorySection.Failures) CloseFailure();
         historySection = section;
         OnPropertyChanged(nameof(HistorySection));
         OnPropertyChanged(nameof(IsTrendSelected));

@@ -55,21 +55,27 @@ public static class ProfileReview
     }
 
     public static ProfileReviewResult Load(string recipe, string plan, string? comparison = null,
-        string? feature = null, string? expectedHash = null)
+        string? feature = null, string? expectedHash = null) =>
+        Load(recipe, plan, comparison, feature, expectedHash, null);
+
+    public static ProfileReviewResult Load(string recipe, string plan, string? comparison, string? feature,
+        string? expectedHash, string? expectedFeatureHash)
     {
         var (line, hash) = ReadPlan(plan, expectedHash);
         var (map, _, source) = BindMap(recipe, line.RecipeSha256, line.SourceSha256, GridOf(line));
-        return Review(line, hash, map, source, comparison, feature);
+        return Review(line, hash, map, source, comparison, feature, expectedFeatureHash);
     }
 
     private static ProfileReviewResult Review(Plan line, string hash, HeightMap3D map, C3DHeightFieldSnapshot source,
-        string? comparison, string? feature)
+        string? comparison, string? feature, string? expectedFeatureHash = null)
     {
         var grid = GridOf(line);
         ProfileFeatureOptions? options = null;
         if (feature is not null)
         {
             var settings = ProfileFeatureReport.ReadSettings(feature);
+            if (expectedFeatureHash is not null && !settings.Hash.Equals(expectedFeatureHash, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Feature settings changed.");
             if (!hash.Equals(settings.Plan.LinePlanSha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Feature settings refer to a different line.");
             options = settings.Options;

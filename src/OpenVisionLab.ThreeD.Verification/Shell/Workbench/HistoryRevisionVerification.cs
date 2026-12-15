@@ -118,7 +118,8 @@ internal static class HistoryRevisionVerification
             var missing = rev7 with
             {
                 RunId = "missing-limits", Metrics = [mean],
-                Steps = [step with { Metrics = [mean], SemanticFingerprint = null, AlgorithmEvidence = null }],
+                // Legacy rows predate both the fingerprint and the ROI digest that depends on it.
+                Steps = [step with { Metrics = [mean], SemanticFingerprint = null, AlgorithmEvidence = null, AppliedMeasurementRoi = null }],
                 Recipe = rev7.Recipe with { Sha256 = string.Empty }
             };
             var missingPath = Path.Combine(root, "legacy.json");

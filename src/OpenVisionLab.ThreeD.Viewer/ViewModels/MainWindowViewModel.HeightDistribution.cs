@@ -391,6 +391,13 @@ public sealed partial class MainWindowViewModel
     public void SetHeightDisplayContext(string workspace, string mapId, string mapName)
     {
         if (heightDisplayWorkspace == workspace && heightDisplayMapId == mapId && heightDisplayMapName == mapName) return;
+        // The sample caption changes before its data arrives. Restore the range on the new data only.
+        if (workspace == "validate" && heightDisplayWorkspace == workspace && heightDisplayMapId == mapId
+            && c3DHeightLegendEditStart is null && !IsHeightSliceActive && C3DHeightLegendError.Length == 0 && !heightDisplayOptions.IsRangeDragActive)
+        {
+            heightDisplayMapName = mapName;
+            return;
+        }
         RememberHeightDisplayRange();
         c3DHeightLegendEditStart = null;
         heightLegendOptionsAtStart = null;

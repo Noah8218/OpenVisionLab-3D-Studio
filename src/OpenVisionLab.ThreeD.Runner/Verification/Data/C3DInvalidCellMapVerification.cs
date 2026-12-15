@@ -32,6 +32,35 @@ internal static class C3DInvalidCellMapVerification
         var cases = new[]
         {
             Check(
+                "same-snapshot-shared-pixels",
+                () =>
+                {
+                    var frames = new C3DHeightImageFrame[8];
+                    Parallel.For(0, frames.Length, i => frames[i] = C3DHeightImageFrame.GetOrCreate(source, CancellationToken.None));
+                    try
+                    {
+                        C3DHeightImageFrame.GetOrCreate(source, new CancellationToken(true));
+                        return false;
+                    }
+                    catch (OperationCanceledException) { }
+                    return frames.All(item => ReferenceEquals(item, frames[0])) && frames[0].PixelSha256 == heightImage.PixelSha256
+                        && !ReferenceEquals(frames[0], C3DHeightImageFrame.GetOrCreate(reshapedSource, CancellationToken.None));
+                }, "Concurrent readers, cancellation on hit, independent native dimensions"),
+            Check(
+                "shared-default-distribution",
+                () => quality.Height.Distribution is { } distribution
+                    && distribution.Bins.Count == C3DHeightDistribution.DefaultBinCount
+                    && distribution.Bins.SequenceEqual(heightImage.DisplayHistogramBins.Select(count => (long)count))
+                    && distribution.Bins.Sum() == source.ValidCount
+                    && C3DSourceQualityAnalyzer.Create(source, 4).Height.Distribution?.Bins.Count == 4,
+                "Default bins agree across quality and display; custom bin count is independent"),
+            Check(
+                "one-mask-per-snapshot",
+                () => ReferenceEquals(map, heightImage.InvalidCellMap)
+                      && ReferenceEquals(map, C3DInvalidCellMap.Create(source))
+                      && !ReferenceEquals(map, C3DInvalidCellMap.Create(reshapedSource)),
+                "Reuse within a snapshot, never across different native grids"),
+            Check(
                 "native-grid-metadata",
                 () => map.Width == 5
                       && map.Height == 3

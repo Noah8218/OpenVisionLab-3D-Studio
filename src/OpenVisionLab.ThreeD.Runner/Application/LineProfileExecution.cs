@@ -21,7 +21,7 @@ internal static class LineProfileExecution
         try
         {
             var status = C3DLineProfileReport.Write(plan, recipe, output);
-            Console.WriteLine($"A–B 단면 보고서 저장 완료 · {status}");
+            Console.WriteLine($"A–B Profile 보고서 저장 완료 · {status}");
             return 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
@@ -30,10 +30,10 @@ internal static class LineProfileExecution
             Console.Error.WriteLine(ex switch
             {
                 IOException or UnauthorizedAccessException => "입력 읽기 또는 새 CSV·HTML 저장 실패",
-                JsonException => "단면 계획 또는 레시피 형식 오류",
-                ArgumentException { ParamName: "band" } => "띠 폭·측정선 수·최소 개수와 단면 좌표 확인 필요",
-                ArgumentException => "단면 좌표·피치·샘플 수·기준 높이 확인 필요",
-                _ => "레시피·원본·단면 계획 불일치"
+                JsonException => "Profile 또는 레시피 형식 오류",
+                ArgumentException { ParamName: "band" } => "띠 폭·측정선 수·최소 개수와 Profile 좌표 확인 필요",
+                ArgumentException => "Profile 좌표·피치·샘플 수·기준 높이 확인 필요",
+                _ => "레시피·원본·Profile 불일치"
             });
             return 1;
         }

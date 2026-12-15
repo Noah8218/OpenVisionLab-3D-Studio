@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-15
+
+### Added
+
+- Export saved inspection steps and import them into another recipe. Assign the target ROIs and save a new recipe file.
+- Open the original C3D scan at the recorded measurement ROI for a failed Thickness or Warpage step in Records.
+- Set the search and fitting ranges for Step Height directly on an A–B profile and save them with the line direction.
+- Link original C3D scans to filter comparisons to review source heights and excluded cells at labeled locations.
+- Create pad labels with inspection results hidden and resume a saved draft.
+
+### Changed
+
+- Distinguish alignment failures caused by mark errors from those caused by a target cell outside the tracked ROI.
+- Use Profile for the A–B view and validation menu in both languages. Adjust the initial 3D view and height range controls for small windows.
+- Reduce repeated C3D reads when switching validation samples and memory use during repeated inspections.
+
+### Fixed
+
+- Hide the alignment setup prompt once a file is selected. Canceling the file dialog keeps the previous selection.
+- Press Esc during a Step Height drag to cancel the drag and keep the current settings.
+- Record the Runner build commit and working tree state independently of the recipe location.
+- Restore focus to the height map after pinning a point from the context menu so Esc releases the pin.
+- Center isolated readings on their original X or Y index in pinned profiles.
+
 ## [0.9.1] - 2026-12-14
 
 ### Fixed

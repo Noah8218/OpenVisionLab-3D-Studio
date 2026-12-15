@@ -46,6 +46,8 @@ internal sealed class ViewerWorkspaceViewModel : INotifyPropertyChanged, IDispos
     private readonly RelayCommand setViewerRoiScopeCommand;
     private readonly RelayCommand toggleViewerHelpCommand;
     private readonly RelayCommand toggleViewerPaneMaximizedCommand;
+    private IReadOnlyList<ViewerWorkspaceCandidateItem> workspaceCandidates = [];
+    private IReadOnlyList<ViewerWorkspaceCandidateItem> mainCandidates = [];
     private bool hasExplicitMainViewerChoice;
     private string maximizedViewerSlotId = string.Empty;
     private string viewerRoiScope = "all";
@@ -194,7 +196,7 @@ internal sealed class ViewerWorkspaceViewModel : INotifyPropertyChanged, IDispos
                     candidates.Add(new("inspection.input", Path.GetFileName(inspection.Path), ViewerWorkspaceCandidateKind.ThreeDArtifact, inspection.Path, "C3D", localization.Resolve("ThreeD.Inspection.Input", "검사 입력", "Inspection input"), false));
                     candidates.Add(new(HeightImageViewerContentId, localization.HeightImage, ViewerWorkspaceCandidateKind.HeightImage, inspection.Path, "C3D", localization.Resolve("ThreeD.Inspection.Input", "검사 입력", "Inspection input"), false));
                 }
-                return candidates;
+                return PublishCandidates(candidates);
             }
             var source = getSource();
             if (source.IsReady && File.Exists(source.Path) || HasEffectiveSignedDeltaOutput)
@@ -222,14 +224,18 @@ internal sealed class ViewerWorkspaceViewModel : INotifyPropertyChanged, IDispos
                         target.Contract,
                         target.State,
                         target.IsSource)));
-            return candidates;
+            return PublishCandidates(candidates);
         }
     }
 
-    public IReadOnlyList<ViewerWorkspaceCandidateItem> MainViewerCandidates =>
-        ViewerWorkspaceCandidates
-            .Where(candidate => candidate.Kind == ViewerWorkspaceCandidateKind.ThreeDArtifact)
-            .ToArray();
+    public IReadOnlyList<ViewerWorkspaceCandidateItem> MainViewerCandidates
+    {
+        get
+        {
+            _ = ViewerWorkspaceCandidates;
+            return mainCandidates;
+        }
+    }
 
     public bool IsViewerCameraLinked => !isOutputCompareViewerActive
         && inspectionDataView == ViewerInspectionDataView.Input
@@ -468,6 +474,31 @@ internal sealed class ViewerWorkspaceViewModel : INotifyPropertyChanged, IDispos
         SectionPane.Dispose();
         HeightPane.Dispose();
         ownedInputHeightImage?.Dispose();
+    }
+
+    // WPF creates a collection view for each distinct ItemsSource. Keep both projections stable independently.
+    private IReadOnlyList<ViewerWorkspaceCandidateItem> PublishCandidates(List<ViewerWorkspaceCandidateItem> candidates)
+    {
+        if (SameCandidates(workspaceCandidates, candidates)) return workspaceCandidates;
+
+        var main = candidates.Where(item => item.Kind == ViewerWorkspaceCandidateKind.ThreeDArtifact).ToArray();
+        if (!SameCandidates(mainCandidates, main)) mainCandidates = main;
+        workspaceCandidates = candidates;
+        return workspaceCandidates;
+    }
+
+    private static bool SameCandidates(IReadOnlyList<ViewerWorkspaceCandidateItem> previous, IReadOnlyList<ViewerWorkspaceCandidateItem> next)
+    {
+        // Candidate equality is ID-only for selection. A binding also needs fresh labels, paths and state.
+        if (previous.Count != next.Count) return false;
+        for (var i = 0; i < previous.Count; i++)
+        {
+            var a = previous[i];
+            var b = next[i];
+            if (a.Id != b.Id || a.DisplayName != b.DisplayName || a.Kind != b.Kind || a.SourcePath != b.SourcePath
+                || a.Contract != b.Contract || a.State != b.State || a.IsSource != b.IsSource) return false;
+        }
+        return true;
     }
 
     private void SetInspectionDataView(ViewerInspectionDataView next)

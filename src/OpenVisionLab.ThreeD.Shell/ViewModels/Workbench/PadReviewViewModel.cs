@@ -57,9 +57,10 @@ internal sealed class PadReviewViewModel : BindableObject
     public string RecordNames => string.Join(Environment.NewLine, records.Take(8)) + (records.Length > 8 ? "…" : "");
     public bool CanClear => !Busy && records.Length != 0;
     public string RecordCount => records.Length == 0 ? "" : $"{records.Length}";
-    public bool Busy { get => busy; private set { SetProperty(ref busy, value); Notify(nameof(Ready), nameof(CanBrowse), nameof(CanClear)); } }
+    public bool Busy { get => busy; private set { SetProperty(ref busy, value); Notify(nameof(Ready), nameof(CanBrowse), nameof(CanClear), nameof(CanEditLabels)); } }
     public bool CanBrowse => !Busy;
-    public bool Ready => !Busy && Recipe.Length > 0 && labels.Length > 0 && records.Length > 0;
+    public bool CanEditLabels => !Busy && Recipe.Length > 0 && records.Length > 0;
+    public bool Ready => CanEditLabels && labels.Length > 0;
     public bool Loaded => review is not null;
     public string Status { get => status; private set => SetProperty(ref status, value); }
     public int Scope { get => scope; set { if (value >= 0 && SetProperty(ref scope, value)) Filter(); } }
@@ -136,7 +137,7 @@ internal sealed class PadReviewViewModel : BindableObject
             case "Records": records = paths.Length == 0 ? [] : records.Concat(paths).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(); break;
             default: throw new ArgumentException(nameof(field));
         }
-        Notify(nameof(Recipe), nameof(RecipeName), nameof(LabelName), nameof(LabelPath), nameof(Paths), nameof(CanClear), nameof(RecordNames), nameof(RecordCount), nameof(Ready));
+        Notify(nameof(Recipe), nameof(RecipeName), nameof(LabelName), nameof(LabelPath), nameof(Paths), nameof(CanClear), nameof(RecordNames), nameof(RecordCount), nameof(Ready), nameof(CanEditLabels));
         SetReview(null);
     }
 
@@ -150,7 +151,7 @@ internal sealed class PadReviewViewModel : BindableObject
         {
             var result = await Task.Run(() => ObjectValidationReport.Review(labels, Recipe, records));
             SetReview(result);
-            var source = result.Origin == "synthetic" ? L("합성 라벨", "Synthetic labels") : L("기준 라벨", "Reference labels");
+            var source = result.Origin == "synthetic" ? L("예제 라벨", "Example labels") : L("기준 라벨", "Reference labels");
             Status = result.Withheld is null ? source : source + "  ·  " + L(result.Withheld, result.Withheld switch
             {
                 "Tuning 시편 미등록" => "No Tuning samples",

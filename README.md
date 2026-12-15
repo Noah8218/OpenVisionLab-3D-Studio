@@ -5,7 +5,7 @@ English | [한국어](README.ko.md)
 Measure height, flatness, warpage and step height from 3D scans.
 
 Set regions of interest (ROIs) and limits on a reference C3D scan and save the recipe.
-Run it on a batch of files, then select a failed step to see the measurement location in 3D and in cross section.
+Run the recipe on a batch of files. Select a failed step to compare the reading with its limits and locate the measurement in 3D.
 
 [![CI](https://github.com/Noah8218/OpenVisionLab-3D-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/Noah8218/OpenVisionLab-3D-Studio/actions/workflows/ci.yml)
 ![Windows](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4) ![.NET](https://img.shields.io/badge/.NET-10-512BD4) [![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
@@ -30,14 +30,14 @@ The [Windows package](docs/OPENVISIONLAB_3D_WINDOWS_PACKAGE_QUICK_START.md) incl
 
 - **Teaching** — Connect tool inputs and set ROIs. Each preparation step keeps the original height map intact.
 - **Measurement** — Measure height relative to a reference plane, flatness, warpage, gap, flush and volume.
-- **Viewer** — Switch between 3D, Height and Section, or use Split to compare the same location in two views.
+- **Viewer** — Switch between 3D, Height and Profile, or use Split to compare the same location in two views.
 - **Run Records** — Reopen a run to review each file’s verdict, measurements and limits.
 
 | Validate menu | Results |
 | --- | --- |
 | [Pad validation](#pad-validation) | False rejects, escapes and 3D location |
 | [Package inspection](#package-inspection) | Bump height, diameter, pitch, bridges |
-| [Profile inspection](#profile-inspection) | A–B profiles and 3D coordinates |
+| [Profile](#profile) | A–B profiles and 3D coordinates |
 | [ROI tracking](#roi-tracking) | Mark errors, translation, rotation |
 | [Filter comparison](#filter-comparison) | False rejects and escapes by filter |
 | [Measurement history](#measurement-history) | Calibration periods, GR&R and process capability |
@@ -101,7 +101,7 @@ Available tools depend on the input format and ROIs. Use C3D for height measurem
 | Input | Load C3D files, cancel loading, review Source Quality and set the sensor direction |
 | Preparation | Filter, level or crop a height map. Each step produces a new map for the next tool |
 | Height | Thickness, Warpage, Plane Flatness, Height Deviation, Gap/Flush, Volume and region statistics |
-| Geometry | Point-to-point distance, sections, lines, planes, edges, landmarks, nominal vs. actual meshes and saved Surface Match results |
+| Geometry | Point-to-point distance, profiles, lines, planes, edges, landmarks, nominal vs. actual meshes and saved Surface Match results |
 | Teaching | Preview, apply, cancel or delete rectangular, circular and polygonal ROIs in 3D and on the full-resolution height image |
 | Validation | Compare results with reference labels, investigate failures, tune thresholds and rerun test samples |
 | Results | ROI overlays, measurements, reports, output comparisons, match results, Runner records and a support ZIP that excludes personal data |
@@ -130,7 +130,7 @@ P3 has no detected bump. P6 has two candidates.
 
 P1 and P2 have heights of 12 and 16, respectively. Both diameters are 11.97 px. The center-to-center pitch is 48 px.
 
-#### Profile inspection
+#### Profile
 
 Overlay the reference and comparison profiles along A–B. Select **Next gap** to jump to a missing reading.
 
@@ -208,7 +208,8 @@ Select **NG items only** to show failed steps. The first row of each step shows 
 
 ## 3D viewing and textures
 
-Compare the input and tool results in 3D, Height or Section. The Viewer supports orbit, pan, fit, coordinate readouts and ROI overlays.
+Compare the input and tool results in 3D, Height or Profile. Orbit, pan or fit the view to check coordinates and ROI overlays.
+In Split, right-click the height map and select **Pin point**. Switch between **X** and **Y** to compare the row and column through that point. Gaps mark missing readings.
 The results table shows up to two decimal places. Calculations and saved values retain full precision.
 
 For a C3D scan, choose **Color and height display → Choose image…** and select an image aligned with the height map.
@@ -309,7 +310,16 @@ It contains the app, .NET runtime, samples, recipes, user documentation, license
 - [Sample data and attribution](3D/PublicSamples/README.md)
 - [Source Quality and support ZIP export](docs/README.md)
 
-Current version: `v0.9.1` · [Changelog](CHANGELOG.md)
+Current version: `v0.10.0` · [Changelog](CHANGELOG.md)
+
+## What’s new in 0.10.0
+
+- **Teaching** — Export saved inspection steps, map their ROIs to another recipe and save a new copy.
+- **Records** — For a failed Thickness or Warpage step, locate the recorded measurement ROI in the original C3D scan.
+- **Profile** — Choose **Step Height** and drag the search range and the two fitting ranges on the A–B profile. Save the settings for that line and direction.
+- **ROI tracking** — Check whether alignment stopped because of a mark error or because the target cell fell outside the ROI.
+- **Filter comparison** — Select the original C3D files to check the height and filter exclusions at each labeled location.
+- **Pad validation** — Label pads with the inspection results hidden. Save a draft and resume it later.
 
 ## Status and limitations
 

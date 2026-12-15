@@ -208,6 +208,17 @@ internal static class HeightLegendPolicyVerification
             sliceView.ClearC3DHeightDistribution();
             Check("no map has no slice action", !sliceView.CanStartHeightSlice && !sliceView.IsHeightSliceActive);
 
+            var review = new MainWindowViewModel { C3DSampleVisible = true };
+            review.SetHeightDisplayContext("validate", "source", "first");
+            review.SetC3DHeightDistribution(first.HeightDistribution, first.ContentSha256, first.ReadHeightMapValues(), 100, 10);
+            var priorRevision = review.C3DHeightColorRangeRevision;
+            review.SetHeightDisplayContext("validate", "source", "second");
+            Check("validation caption updates the contract without rendering the outgoing grid",
+                review.C3DHeightColorRangeRevision == priorRevision && review.CreateHeightRangeContractLine().Contains("mapName=second"));
+            review.SetC3DHeightDistribution(second.HeightDistribution, second.ContentSha256, second.ReadHeightMapValues(), 100, 10);
+            Check("replacement validation grid restores its own bounds",
+                review.C3DHeightColorRangeRevision != priorRevision && review.C3DHeightColorMinimumRaw == 1001 && review.C3DHeightColorMaximumRaw == 2000);
+
             var renderRange = (threeD.HeightColorRenderMinimum, threeD.HeightColorRenderMaximum);
             threeD.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Begin));
             threeD.C3DHeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Upper, 800));
@@ -274,6 +285,11 @@ internal static class HeightLegendPolicyVerification
             image.HeightLegendEditCommand.Execute(new HeightLegendEditRequest(HeightLegendEditKind.Commit));
             Check("valid direct input recovers after invalid input", !image.HasRangeError && image.HeightLegendMaximum == 800);
             image.EnsureSourceAsync(secondPath, "source", "raw-height", "frame.c3d-grid-index").GetAwaiter().GetResult();
+            var pinnedRevision = image.DisplayRangeRevision;
+            var pinnedPixels = image.DisplayFrame;
+            image.SetHeightDisplayContext("validate", "source", "new caption");
+            Check("validation caption preserves the pinned 2D pixels and revision",
+                image.DisplayRangeRevision == pinnedRevision && ReferenceEquals(image.DisplayFrame, pinnedPixels));
             Check("2D validation pin survives file replacement", image.HeightLegendMinimum == 4 && image.HeightLegendMaximum == 800);
             image.TryApplyHeightDisplayOptions(image.HeightDisplayOptions with { KeepValidationRange = false });
             Check("2D unpin returns to the current full range", image.IsAutoRange && image.HeightLegendMinimum == 1001 && image.HeightLegendMaximum == 2000);

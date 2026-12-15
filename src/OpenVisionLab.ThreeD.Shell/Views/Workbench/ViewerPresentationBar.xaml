@@ -225,6 +225,13 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
         </Style>
+        <Style x:Key="ViewerTextureMessageStyle" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="FontSize" Value="12" />
+            <Style.Triggers>
+                <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="ViewerDisplaySegmentGroupStyle" TargetType="Border">
             <Setter Property="Padding" Value="2" /><Setter Property="BorderThickness" Value="1" />
             <Setter Property="BorderBrush" Value="#464646" /><Setter Property="Background" Value="#191919" />
@@ -300,7 +307,7 @@
                 <ToggleButton Style="{StaticResource ViewportToolToggleStyle}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.Move, Korean='이동', English='Move'}" IsChecked="{Binding Presentation.IsMoveMode, ElementName=Root, Mode=OneWay}" Command="{Binding Presentation.MoveCommand, ElementName=Root}" AutomationProperties.AutomationId="ViewerMove" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Viewer.Move, Korean='이동', English='Move'}"><ui:SymbolIcon Symbol="ArrowMove24" FontSize="16" /></ToggleButton>
                 <Border Width="1" Margin="3,4,5,4" Background="#464646" />
                 <ToggleButton Style="{StaticResource ViewerRoiToggleStyle}" IsChecked="{Binding Presentation.IsRoiMode, ElementName=Root, Mode=OneWay}" Command="{Binding RoiCaptureCommand, ElementName=Root}" ToolTipService.ShowOnDisabled="True" ToolTip="{views:ThreeDText Key=ThreeD.Workbench.Roi.CaptureSelectedToolAccessible, Korean='선택 Tool ROI 그리기 또는 교체', English='Draw or replace selected tool ROI'}" AutomationProperties.AutomationId="ViewerRoiCapture" AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}"><ui:SymbolIcon Symbol="SelectAllOff24" FontSize="16" /></ToggleButton>
-                <ToggleButton Style="{StaticResource ViewportToolToggleStyle}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.ProfileTool, Korean='단면 A-B 지정', English='Section A-B'}" IsChecked="{Binding Presentation.IsProfileMode, ElementName=Root, Mode=OneWay}" Command="{Binding Presentation.MeasureCommand, ElementName=Root}" AutomationProperties.AutomationId="ViewerMeasure" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Viewer.ProfileTool, Korean='단면 A-B 지정', English='Section A-B'}"><ui:SymbolIcon Symbol="Line24" FontSize="16" /></ToggleButton>
+                <ToggleButton Style="{StaticResource ViewportToolToggleStyle}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.ProfileTool, Korean='Profile A–B 지정', English='Set Profile A–B'}" IsChecked="{Binding Presentation.IsProfileMode, ElementName=Root, Mode=OneWay}" Command="{Binding Presentation.MeasureCommand, ElementName=Root}" AutomationProperties.AutomationId="ViewerMeasure" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Viewer.ProfileTool, Korean='Profile A–B 지정', English='Set Profile A–B'}"><ui:SymbolIcon Symbol="Line24" FontSize="16" /></ToggleButton>
                 <Border Width="1" Margin="3,4,5,4" Background="#464646" />
                 <Button Style="{StaticResource ViewportToolButtonStyle}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.FitAll, Korean='전체 맞춤', English='Fit all'}" Command="{Binding Presentation.FitAllCommand, ElementName=Root}" AutomationProperties.AutomationId="ViewerFit" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Viewer.FitAll, Korean='전체 맞춤', English='Fit all'}"><ui:SymbolIcon Symbol="FullScreenMaximize24" FontSize="16" /></Button>
                 <Button Style="{StaticResource ViewportToolButtonStyle}" ToolTip="{views:ThreeDText Key=ThreeD.Viewer.FitRoi, Korean='ROI 맞춤', English='Fit ROI'}" Command="{Binding FitRoiCommand, ElementName=Root}" ToolTipService.ShowOnDisabled="True" AutomationProperties.AutomationId="ViewerFitRoiDirect" AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}"><ui:SymbolIcon Symbol="Target24" FontSize="16" /></Button>
@@ -323,12 +330,10 @@
                    AllowsTransparency="True"
                    Opened="OnViewerDisplaySettingsPopupOpened"
                    Closed="OnViewerDisplaySettingsPopupClosed"
-                   FocusManager.IsFocusScope="True"
                    KeyboardNavigation.TabNavigation="Cycle"
                    AutomationProperties.AutomationId="ViewerDisplaySettingsPopup">
                 <Popup.Style><Style TargetType="Popup"><Setter Property="PlacementTarget" Value="{Binding ElementName=ViewerDisplaySettingsButton}" /><Style.Triggers><DataTrigger Binding="{Binding DialogPlacementTarget.IsVisible, ElementName=Root}" Value="True"><Setter Property="PlacementTarget" Value="{Binding DialogPlacementTarget, ElementName=Root}" /></DataTrigger></Style.Triggers></Style></Popup.Style>
                 <Grid Width="300"
-                      FocusManager.IsFocusScope="True"
                       KeyboardNavigation.TabNavigation="Cycle"
                       PreviewKeyDown="OnDisplaySettingsPreviewKeyDown"
                       AutomationProperties.Name="{views:ThreeDText Key=ThreeD.R19.ViewerDisplaySettings, Korean='표시 설정', English='Display settings'}">
@@ -379,8 +384,8 @@
                                         <Button Style="{StaticResource ViewerPresentationButtonStyle}" Margin="0" Command="{Binding ClearTextureCommand}" Content="{views:ThreeDText Key=ThreeD.Texture.Remove, Korean='제거', English='Remove'}" FocusVisualStyle="{StaticResource ViewportToolFocusVisualStyle}" AutomationProperties.AutomationId="ViewerClearTexture" />
                                     </WrapPanel>
                                     <CheckBox Margin="0,8,0,4" IsChecked="{Binding TextureVisible, Mode=TwoWay}" IsEnabled="{Binding HasTexture}" Content="{views:ThreeDText Key=ThreeD.Texture.Visible, Korean='텍스처 표시', English='Show texture'}" AutomationProperties.AutomationId="ViewerTextureVisible" />
-                                    <TextBlock Text="{Binding TextureName}" TextWrapping="Wrap" FontSize="12" AutomationProperties.AutomationId="ViewerTextureName" />
-                                    <TextBlock Text="{Binding TextureError}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.WarningBrush}" FontSize="12" AutomationProperties.AutomationId="ViewerTextureError" />
+                                    <TextBlock Text="{Binding TextureName}" Style="{StaticResource ViewerTextureMessageStyle}" AutomationProperties.AutomationId="ViewerTextureName" />
+                                    <TextBlock Text="{Binding TextureError}" Style="{StaticResource ViewerTextureMessageStyle}" Foreground="{DynamicResource ThreeD.WarningBrush}" AutomationProperties.AutomationId="ViewerTextureError" />
                                 </StackPanel>
                                 <TextBlock Margin="0,0,0,5" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Viewer.Color, Korean='색상', English='Color'}" />
                                 <ListBox x:Name="PaletteSelector" Margin="0,0,12,0" Background="Transparent" BorderThickness="0" Padding="0"
@@ -404,15 +409,18 @@
                                         </Border>
                                         <TextBlock HorizontalAlignment="Center" TextWrapping="Wrap"><TextBlock.Style><Style TargetType="TextBlock">
                                             <Setter Property="Text"><Setter.Value><MultiBinding Converter="{StaticResource ViewerRuntimeTextConverter}"><Binding /><Binding Path="Revision" Source="{x:Static viewerLocalization:ViewerLocalization.Shared}" /></MultiBinding></Setter.Value></Setter>
-                                            <Style.Triggers><DataTrigger Binding="{Binding}" Value="Thermal"><Setter Property="FontSize" Value="11" /></DataTrigger><DataTrigger Binding="{Binding}" Value="ColorVisionAssist"><Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Viewer.ColorVisionAssist, Korean='색각 보조', English='Color vision assist'}" /></DataTrigger><DataTrigger Binding="{Binding}" Value="Solid"><Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Viewer.MonochromeShading, Korean='단색', English='Solid'}" /></DataTrigger></Style.Triggers>
+                                            <Style.Triggers><DataTrigger Binding="{Binding}" Value="Thermal"><Setter Property="FontSize" Value="11" /></DataTrigger><DataTrigger Binding="{Binding}" Value="ColorVisionAssist"><Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Viewer.ColorVisionAssist, Korean='색각 보조', English='Color vision assist'}" /></DataTrigger><DataTrigger Binding="{Binding}" Value="Solid"><Setter Property="Text" Value="{views:ThreeDText Key=ThreeD.Viewer.MonochromeShading, Korean='단색', English='Solid'}" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding}" Value="Height"><Setter Property="Text" Value="Height" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding}" Value="Grayscale"><Setter Property="Text" Value="Gray" /></DataTrigger>
+                                            </Style.Triggers>
                                         </Style></TextBlock.Style></TextBlock>
                                     </StackPanel></DataTemplate></ListBox.ItemTemplate>
                                 </ListBox>
-                                <TextBlock Margin="0,12,0,5" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Viewer.GeometryStyle, Korean='표현', English='Geometry'}" />
-                                <Border Style="{StaticResource ViewerDisplaySegmentGroupStyle}"><StackPanel Orientation="Horizontal">
-                                    <RadioButton Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Viewer.Surface, Korean='면', English='Surface'}" IsChecked="{Binding IsSurfaceStyle, Mode=TwoWay}" IsEnabled="{Binding CanSelectSurfaceStyle}" AutomationProperties.AutomationId="ViewerGeometrySurface" />
-                                    <RadioButton Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Viewer.SurfaceGrid, Korean='Surface + Edges', English='Surface + Edges'}" IsChecked="{Binding IsSurfaceWithEdgesStyle, Mode=TwoWay}" IsEnabled="{Binding CanSelectSurfaceWithEdgesStyle}" Visibility="{Binding ShowC3DViewControls, Converter={StaticResource BoolToVisibilityConverter}}" AutomationProperties.AutomationId="ViewerGeometryEdges" />
-                                    <RadioButton Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Viewer.Points, Korean='점', English='Points'}" IsChecked="{Binding IsPointsStyle, Mode=TwoWay}" IsEnabled="{Binding CanSelectPointsStyle}" AutomationProperties.AutomationId="ViewerGeometryPoints" />
+                                <TextBlock Margin="0,12,0,5" FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Viewer.GeometryStyle, Korean='Geometry', English='Geometry'}" />
+                                <Border Style="{StaticResource ViewerDisplaySegmentGroupStyle}"><StackPanel Orientation="Horizontal" PreviewKeyDown="OnGeometryPreviewKeyDown">
+                                    <RadioButton MinWidth="68" Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Viewer.Surface, Korean='Surface', English='Surface'}" IsChecked="{Binding IsSurfaceStyle, Mode=TwoWay}" IsEnabled="{Binding CanSelectSurfaceStyle}" AutomationProperties.AutomationId="ViewerGeometrySurface" />
+                                    <RadioButton MinWidth="108" Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Viewer.SurfaceGrid, Korean='Surface + Edges', English='Surface + Edges'}" IsChecked="{Binding IsSurfaceWithEdgesStyle, Mode=TwoWay}" IsEnabled="{Binding CanSelectSurfaceWithEdgesStyle}" Visibility="{Binding ShowC3DViewControls, Converter={StaticResource BoolToVisibilityConverter}}" AutomationProperties.AutomationId="ViewerGeometryEdges" />
+                                    <RadioButton MinWidth="68" Style="{StaticResource ViewerDisplaySegmentStyle}" Content="{views:ThreeDText Key=ThreeD.Viewer.Points, Korean='Points', English='Points'}" IsChecked="{Binding IsPointsStyle, Mode=TwoWay}" IsEnabled="{Binding CanSelectPointsStyle}" AutomationProperties.AutomationId="ViewerGeometryPoints" />
                                 </StackPanel></Border>
                         <TextBlock Margin="0,12,0,5"
                                    FontSize="12"

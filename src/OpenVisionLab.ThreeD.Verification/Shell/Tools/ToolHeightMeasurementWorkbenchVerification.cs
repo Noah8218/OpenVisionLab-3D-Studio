@@ -660,9 +660,9 @@ internal static class ToolHeightMeasurementWorkbenchVerification
             OpenVisionLanguageService.SetLanguage(OpenVisionLanguage.Korean, save: false);
             var koreanCrossSectionTitle = crossSectionWorkbench.SelectedStepSelectionRequirement?.Name;
             OpenVisionLanguageService.SetLanguage(originalLanguage, save: false);
-            Check("Cross-section row selection is localized independently in English and Korean",
-                englishCrossSectionTitle == "Cross-section row segment"
-                && koreanCrossSectionTitle == "\uB2E8\uBA74 \uD589 \uAD6C\uAC04",
+            Check("Cross-section ROI uses the same name in both languages",
+                englishCrossSectionTitle == "Cross-section ROI"
+                && koreanCrossSectionTitle == "Cross-section ROI",
                 $"en={englishCrossSectionTitle}; ko={koreanCrossSectionTitle}");
 
             var completenessWorkbench = new ToolWorkbenchViewModel(

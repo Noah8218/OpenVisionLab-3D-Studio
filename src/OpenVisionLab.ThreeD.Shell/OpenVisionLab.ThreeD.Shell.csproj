@@ -16,6 +16,8 @@
 
   <ItemGroup>
     <Resource Include="$(ApplicationIcon)" />
+    <!-- Let WPF service deferred binding cleanup even when repeated runs keep the dispatcher busy. -->
+    <RuntimeHostConfigurationOption Include="Switch.MS.Internal.EnableCleanupSchedulingImprovements" Value="true" />
   </ItemGroup>
 
   <!-- Give only the native launcher a display name. The DLL, pack URIs and runtime manifest use AssemblyName. -->

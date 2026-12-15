@@ -65,6 +65,8 @@
 
         <shellViews:StudioHeaderView Grid.Row="0"
                                     RecipeManagerRequested="OpenRecipeManagerRequested"
+                                    RecipeChainExportRequested="ExportRecipeSteps"
+                                    RecipeChainImportRequested="ImportRecipeSteps"
                                     MeasurementReviewRequested="OpenMeasurementReviewRequested"
                                     ProfileReviewRequested="OpenProfileReviewRequested"
                                     PackageReviewRequested="OpenPackageReviewRequested"
@@ -636,7 +638,7 @@
                                                TextWrapping="Wrap"
                                                Visibility="{Binding VolumeVisible, Converter={StaticResource BoolToVisibilityConverter}}"
                                                Text="{Binding VolumeDetails, Converter={StaticResource ViewerRuntimeTextConverter}}" />
-                                    <TextBlock Margin="0,12,0,4" FontWeight="SemiBold" Text="{views:ThreeDText Key=ThreeD.Expert.CrossSectionDimensions, Korean='단면 치수', English='Cross-section Dimensions'}" />
+                                    <TextBlock Margin="0,12,0,4" FontWeight="SemiBold" Text="{views:ThreeDText Key=ThreeD.Expert.CrossSectionDimensions, Korean='Cross-section Dimensions', English='Cross-section Dimensions'}" />
                                     <WrapPanel>
                                         <StackPanel Width="58" Margin="0,0,6,6">
                                             <TextBlock FontSize="12" Foreground="{DynamicResource ThreeD.MutedTextBrush}" Text="{views:ThreeDText Key=ThreeD.Field.Row, Korean='행', English='Row'}" />
@@ -670,7 +672,7 @@
                                         </StackPanel>
                                     </WrapPanel>
                                     <WrapPanel>
-                                        <Button Margin="0,0,6,0" Content="{views:ThreeDText Key=ThreeD.Command.PreviewCrossSection, Korean='단면 미리보기', English='Preview Cross-section'}" Command="{Binding PreviewCrossSectionCommand}" />
+                                        <Button Margin="0,0,6,0" Content="{views:ThreeDText Key=ThreeD.Command.PreviewCrossSection, Korean='Cross-section 미리보기', English='Preview Cross-section'}" Command="{Binding PreviewCrossSectionCommand}" />
                                         <Button Content="{views:ThreeDText Key=ThreeD.Command.PublishResult, Korean='결과 적용', English='Publish Result'}" Command="{Binding PublishResultCommand}" />
                                     </WrapPanel>
                                     <TextBlock Margin="0,6,0,0" TextWrapping="Wrap"

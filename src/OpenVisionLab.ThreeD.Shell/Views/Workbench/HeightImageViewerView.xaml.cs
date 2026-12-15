@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -51,6 +52,7 @@ public partial class HeightImageViewerView : UserControl
     private double panHorizontalOffset;
     private double panVerticalOffset;
     private DispatcherOperation? fitImageOperation;
+    private static readonly ConditionalWeakTable<C3DHeightImageFrame, BitmapSource> MissingMasks = new();
     private C3DInvalidCellMap? displayedMissingMap;
 
     public HeightImageViewerView()
@@ -295,22 +297,35 @@ public partial class HeightImageViewerView : UserControl
         HeightImage.Source = HeightImageFrameConverter.CreateBitmap(displayFrame);
         if (viewModel.Frame is { } sourceFrame && !ReferenceEquals(displayedMissingMap, sourceFrame.InvalidCellMap))
         {
-            var map = sourceFrame.InvalidCellMap;
-            var maskPixels = new byte[checked(map.Width * map.Height * 4)];
-            for (var index = 0; index < map.Width * map.Height; index++)
-            {
-                map.TryIsMissing(index % map.Width, index / map.Width, out var isMissing);
-                if (!isMissing) continue;
-                var offset = index * 4;
-                maskPixels[offset] = maskPixels[offset + 1] = maskPixels[offset + 2] = maskPixels[offset + 3] = 255;
-            }
-            var mask = BitmapSource.Create(map.Width, map.Height, 96, 96, PixelFormats.Bgra32, null, maskPixels, map.Width * 4);
-            mask.Freeze();
+            var mask = MissingMasks.GetValue(sourceFrame, static frame => CreateMissingMask(frame.InvalidCellMap));
             MissingCellHatch.OpacityMask = new ImageBrush(mask) { Stretch = Stretch.Fill };
-            displayedMissingMap = map;
+            displayedMissingMap = sourceFrame.InvalidCellMap;
         }
         UpdateRoiOverlay();
         UpdateLinkedCursorOverlay();
+    }
+
+    internal static BitmapSource CreateMissingMask(C3DInvalidCellMap map)
+    {
+        // WPF indexes the high bit first and pads each row. Keep the source map's bit order unchanged.
+        int stride = (map.Width + 7) / 8;
+        var packed = new byte[checked(stride * map.Height)];
+        var bits = map.PackedBits.Span;
+        for (int y = 0, index = 0; y < map.Height; y++)
+        {
+            int row = y * stride;
+            for (int x = 0; x < map.Width; x++, index++)
+            {
+                if ((bits[index >> 3] & (1 << (index & 7))) != 0)
+                    packed[row + (x >> 3)] |= (byte)(128 >> (x & 7));
+            }
+        }
+        var palette = new BitmapPalette([Color.FromArgb(0, 0, 0, 0), Colors.White]);
+        var indexed = BitmapSource.Create(map.Width, map.Height, 96, 96, PixelFormats.Indexed1, palette, packed, stride);
+        indexed.Freeze();
+        var mask = new FormatConvertedBitmap(indexed, PixelFormats.Bgra32, null, 0);
+        mask.Freeze();
+        return mask;
     }
 
     private void OnDisplayRequest(object? sender, HeightImageDisplayRequest request)
@@ -459,7 +474,14 @@ public partial class HeightImageViewerView : UserControl
             ? (column, row) : (-1, -1);
     }
 
-    private void OnHeightContextMenuOpening(object sender, ContextMenuEventArgs args) => PinLocation = GetPinLocation();
+    private void OnHeightContextMenuOpening(object sender, ContextMenuEventArgs args)
+    {
+        var location = GetPinLocation();
+        PinLocation = location;
+        // WPF returns focus to the pre-menu target. Keep Esc on the image after a right-click pin.
+        if (UseEmbeddedChrome && args.CursorLeft >= 0 && PinCellCommand?.CanExecute(location) == true)
+            Focus();
+    }
 
     private void ImageScrollViewer_PreviewMouseDown(object sender, MouseButtonEventArgs args)
     {
@@ -1058,9 +1080,13 @@ public partial class HeightImageViewerView : UserControl
                 var point = Position(index);
                 if (!connected)
                 {
-                    path.BeginFigure(point, false, false);
                     if (index == values.Count - 1 || !double.IsFinite(values[index + 1]))
-                        path.LineTo(new Point(point.X + 1, point.Y), true, false);
+                    {
+                        // Keep an isolated sample centered on its own index, even at subpixel spacing.
+                        path.BeginFigure(new Point(point.X, point.Y - 0.5), false, false);
+                        path.LineTo(new Point(point.X, point.Y + 0.5), true, false);
+                    }
+                    else path.BeginFigure(point, false, false);
                 }
                 else path.LineTo(point, true, false);
                 connected = true;

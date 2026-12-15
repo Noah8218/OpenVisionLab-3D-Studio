@@ -24,12 +24,12 @@ public static class ObjectValidationReport
         RespectNullableAnnotations = true
     };
 
-    private sealed record Manifest(int SchemaVersion, string RecipeSha256, string GroupId, string LabelOrigin, Site[] Objects, Sample[] Records);
-    private sealed record Site(string StepId, string Name);
-    private sealed record Sample(string RecordSha256, string SourceSha256, string Usage, string Lot, string Specimen,
+    public sealed record Manifest(int SchemaVersion, string RecipeSha256, string GroupId, string LabelOrigin, Site[] Objects, Sample[] Records);
+    public sealed record Site(string StepId, string Name);
+    public sealed record Sample(string RecordSha256, string SourceSha256, string Usage, string Lot, string Specimen,
         string? RootSourceSha256, Label[] Labels,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FileExpected = null);
-    private sealed record Label(string StepId, string Expected,
+    public sealed record Label(string StepId, string Expected,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Defect = null);
     private sealed record Run(string Hash, InspectionRunRecord Record, Dictionary<string, InspectionRunStepResult> Steps);
     private sealed record Reading(Sample Sample, string Name, int Number, string Expected, ResultStatus? Status,
@@ -79,6 +79,56 @@ public static class ObjectValidationReport
             Array.AsReadOnly(pads), Counts(rows), files.Count == 0 ? null : Counts(files));
     }
 
+    // The editor never receives Run, Reading, decisions, measurements, or the current report.
+    public sealed record LabelGroup(string Id, string Name, Site[] Sites, int[] Numbers);
+    public sealed record LabelInput(string RecordSha256, string SourceSha256, string SourceName);
+    public sealed record LabelInputs(string RecipeSha256, string? TeachingSha256, LabelGroup[] Groups, LabelInput[] Records);
+    public sealed record LabelDraft(string Format, Manifest Labels, string CurrentRecord, string CurrentStep, bool IncludeFileLabels);
+    private const string DraftFormat = "pad-label-draft/1";
+
+    public static LabelInputs ReadLabelInputs(string recipePath, IReadOnlyList<string> paths)
+    {
+        var recipe = ToolRecipeDocumentStore.Load(recipePath, out var hash);
+        var groups = recipe.Steps.Select((step, index) => (step, number: index + 1))
+            .Where(item => item.step.Group is not null)
+            .GroupBy(item => item.step.Group!.Id, StringComparer.OrdinalIgnoreCase)
+            .Where(group => IsEligible(recipe, group.Key, group.Select(item => item.step)))
+            .Select(group => new LabelGroup(group.Key, group.First().step.Group!.Name,
+                group.Select(item => new Site(item.step.Id, $"P{item.number}")).ToArray(),
+                group.Select(item => item.number).ToArray())).ToArray();
+        if (groups.Length == 0) throw new InvalidDataException("No direct Thickness group.");
+        var inputs = ReadRuns(recipe, hash, paths).Select(run =>
+            new LabelInput(run.Hash, run.Record.Source.Sha256, Path.GetFileName(run.Record.Source.Path))).ToArray();
+        return new(hash, recipe.Source.ContentSha256, groups, inputs);
+    }
+
+    public static LabelDraft ReadDraft(string path)
+    {
+        var draft = JsonSerializer.Deserialize<LabelDraft>(File.ReadAllText(path), Options);
+        if (draft is not { Format: DraftFormat }) throw new InvalidDataException("Not a pad label draft.");
+        return draft;
+    }
+
+    public static void SaveLabels(string recipePath, IReadOnlyList<string> paths, LabelDraft draft, string output, bool final)
+    {
+        var labels = draft.Labels;
+        if (final)
+        {
+            var (_, source, _, _, _, _) = ReadReview(labels, recipePath, paths, null);
+            // Missing Tuning withholds rates, but does not invalidate independent Test labels.
+            if (OverlapReason(labels.Records, source.ContentSha256) is { } reason)
+                throw new InvalidDataException(reason);
+            WriteNew(output, ".json", JsonSerializer.Serialize(labels, Options));
+            return;
+        }
+        var inputs = ReadLabelInputs(recipePath, paths);
+        if (inputs.RecipeSha256 != labels.RecipeSha256 || labels.Records.Length != inputs.Records.Length
+            || !inputs.Records.Select(r => (r.RecordSha256, r.SourceSha256)).ToHashSet()
+                .SetEquals(labels.Records.Select(r => (r.RecordSha256, r.SourceSha256))))
+            throw new InvalidDataException("Draft inputs changed.");
+        WriteNew(output, ".json", JsonSerializer.Serialize(draft with { Format = DraftFormat }, Options));
+    }
+
     public static void WriteTemplate(string groupId, string recipePath, IReadOnlyList<string> paths, string output)
     {
         var recipe = ToolRecipeDocumentStore.Load(recipePath, out var hash);
@@ -106,8 +156,14 @@ public static class ObjectValidationReport
     private static (Manifest, ToolRecipeSource, List<Reading>, List<Reading>, string?, string?) ReadReview(
         string labelPath, string recipePath, IReadOnlyList<string> paths, string? checkpointPath)
     {
-        var recipe = ToolRecipeDocumentStore.Load(recipePath, out var hash);
         var manifest = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(labelPath), Options);
+        return ReadReview(manifest, recipePath, paths, checkpointPath);
+    }
+
+    private static (Manifest, ToolRecipeSource, List<Reading>, List<Reading>, string?, string?) ReadReview(
+        Manifest? manifest, string recipePath, IReadOnlyList<string> paths, string? checkpointPath)
+    {
+        var recipe = ToolRecipeDocumentStore.Load(recipePath, out var hash);
         if (manifest is null || manifest.SchemaVersion != 1 || manifest.RecipeSha256 != hash
             || manifest.LabelOrigin is not ("reference" or "synthetic") || manifest.Records.Length != paths.Count)
             throw new InvalidDataException("Incomplete object labels or wrong recipe.");
@@ -218,14 +274,17 @@ public static class ObjectValidationReport
     private static ToolRecipeStep[] Group(ToolRecipeDocument recipe, string id)
     {
         var group = recipe.Steps.Where(step => string.Equals(step.Group?.Id, id, StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (!RunRecordHistoryAnalysis.ValidId(id) || recipe.Source.Format != "C3D" || group.Length == 0
-            || !ToolRecipeValidationSampleDefinition.IsValidSourceSha256(recipe.Source.ContentSha256)
-            || group.Any(step => step.Group?.Id != id || step.ToolId != "thickness"
-                || !step.OutputEnabled || step.AcceptanceLimitsConfigured == false || step.InputEntityIds.Count != 3
-                || step.InputEntityIds[0] != recipe.Source.Id))
+        if (group.Length == 0 || !IsEligible(recipe, id, group))
             throw new InvalidDataException("Expected a group of direct-source measurement steps.");
         return group;
     }
+
+    private static bool IsEligible(ToolRecipeDocument recipe, string id, IEnumerable<ToolRecipeStep> steps) =>
+        RunRecordHistoryAnalysis.ValidId(id) && recipe.Source.Format == "C3D"
+        && ToolRecipeValidationSampleDefinition.IsValidSourceSha256(recipe.Source.ContentSha256)
+        && steps.All(step => step.Group?.Id == id && step.ToolId == "thickness"
+            && step.OutputEnabled && step.AcceptanceLimitsConfigured != false && step.InputEntityIds.Count == 3
+            && step.InputEntityIds[0] == recipe.Source.Id);
 
     private static IEnumerable<Run> ReadRuns(ToolRecipeDocument recipe, string hash, IReadOnlyList<string> paths)
     {
@@ -269,6 +328,11 @@ public static class ObjectValidationReport
     private static string? WithheldReason(Sample[] records, string? teaching)
     {
         if (!records.Any(r => r.Usage == "Tuning")) return "Tuning 시편 미등록";
+        return OverlapReason(records, teaching);
+    }
+
+    private static string? OverlapReason(Sample[] records, string? teaching)
+    {
         var lots = records.Where(r => r.Usage == "Tuning").Select(r => r.Lot).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (records.Any(r => r.Usage == "Test" && lots.Contains(r.Lot))) return "Tuning·Test 로트 중복";
         var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { teaching! };
@@ -282,7 +346,7 @@ public static class ObjectValidationReport
         return null;
     }
 
-    private static bool ValidName(string value) => value.Length is > 0 and <= 48 && value.Trim() == value
+    public static bool ValidName(string value) => value.Length is > 0 and <= 48 && value.Trim() == value
         && value.All(c => char.IsLetterOrDigit(c) || " ._-()".Contains(c));
 
     private static void WriteNew(string path, string extension, string content)
@@ -300,7 +364,17 @@ public static class ObjectValidationReport
             : Denominator > 0 ? $"{Count}/{Denominator}" : "—";
     }
 
-    private sealed record Summary(string Name, int Total, int CorrectOk, int CorrectNg, Rate Reject, Rate Escape);
+    private sealed record Summary(string Name, int Total, int CorrectOk, int CorrectNg, Rate Reject, Rate Escape,
+        int Unlabeled, int Errors, int Missing, int NotRun, int Warnings)
+    {
+        public int Judged => Reject.Denominator + Escape.Denominator;
+        public int Excluded => Total - Judged;
+        public string ExclusionReasons => string.Join(" · ", new[]
+        {
+            ("오류", Errors), ("미측정", Missing), ("미검사", NotRun), ("경고", Warnings)
+        }.Where(item => item.Item2 > 0).Select(item => $"{item.Item1} {item.Item2}"));
+        public string StatusCounts => $"오류 {Errors} · 미측정 {Missing} · 미검사 {NotRun} · 경고 {Warnings}";
+    }
 
     private static Summary Summarize(string name, IEnumerable<Reading> rows, bool showRates)
     {
@@ -322,7 +396,11 @@ public static class ObjectValidationReport
         }
 
         return new(name, group.Length, counted.Count(r => r.Expected == "OK" && !r.Mismatch),
-            counted.Count(r => r.Expected == "NG" && !r.Mismatch), Measure("OK", LabeledEvidenceRole.Good), Measure("NG", LabeledEvidenceRole.Bad));
+            counted.Count(r => r.Expected == "NG" && !r.Mismatch), Measure("OK", LabeledEvidenceRole.Good), Measure("NG", LabeledEvidenceRole.Bad),
+            // A missing label only excludes a result that otherwise had a decision.
+            group.Count(r => r.Expected == "Unset" && r.Status is ResultStatus.Pass or ResultStatus.Fail),
+            group.Count(r => r.Status == ResultStatus.Error), group.Count(r => r.Status is null),
+            group.Count(r => r.Status == ResultStatus.NotRun), group.Count(r => r.Status == ResultStatus.Warning));
     }
 
     private static void AppendIntervals(StringBuilder html, IEnumerable<Reading> test)
@@ -521,7 +599,7 @@ public static class ObjectValidationReport
             @media print{.filters,.names,.jump,.review output,.review .empty{display:none}.issue-list li[hidden]{display:grid}}
             </style></head><body><header><h1>개체별 검증</h1>
             """);
-        html.Append($"<p>{(manifest.LabelOrigin == "synthetic" ? "합성 검증용 정답" : "별도 제공 정답")} · 시편 {manifest.Records.Length}개 · 개체 {rows.Count}개{(unit == "raw-height" ? " · 원본 단위" : "")}</p></header>");
+        html.Append($"<p>{(manifest.LabelOrigin == "synthetic" ? "예제 라벨" : "사용자 라벨")} · 시편 {manifest.Records.Length}개 · 개체 {rows.Count}개{(unit == "raw-height" ? " · 원본 단위" : "")}</p></header>");
         html.Replace("__SCRIPT_DIGEST__", digest);
         html.Append(queue);
         foreach (var split in rows.GroupBy(r => r.Sample.Usage).OrderBy(g => g.Key, StringComparer.Ordinal))
@@ -529,42 +607,33 @@ public static class ObjectValidationReport
             var test = split.Key == "Test";
             var rates = test && reason is null;
             var all = Summarize(split.Key, split, rates);
-            var lots = split.GroupBy(r => r.Sample.Lot, StringComparer.OrdinalIgnoreCase).Select(g => Summarize(g.Key, g, rates)).ToArray();
-            html.Append($"<section><h2>{split.Key} · 개체 {all.Total}개</h2>"
-                + $"<p>과검 {all.Reject.Text} · 미검 {all.Escape.Text}</p>"
-                + $"<p class=\"note\">정답 미지정 {split.Count(r => r.Expected == "Unset")} · 오류 {split.Count(r => r.Status == ResultStatus.Error)}"
-                + $" · 미측정 {split.Count(r => r.Status is null)} · 미검사 {split.Count(r => r.Status == ResultStatus.NotRun)}"
-                + $" · 경고 {split.Count(r => r.Status == ResultStatus.Warning)}</p>");
+            html.Append($"<section><h2>{split.Key} · 개체 {all.Total}개</h2>");
+            SummaryLine(all);
             if (!rates)
                 html.Append($"<p class=\"note\">과검률·미검률 계산 제외 · {(test ? reason : "Tuning")}</p>");
             var issues = split.Where(r => r.Mismatch || !r.Counted).ToArray();
             if (issues.Length > 0)
                 html.Append($"<a class=\"jump\" href=\"#issues-{split.Key}\">문제 목록 {issues.Length}건</a>");
             Matrix("정답", all);
-            if (rates && lots.Length > 1)
-            {
-                Worst("과검", s => s.Reject);
-                Worst("미검", s => s.Escape);
-            }
-            Table("로트", lots);
+            LotTable(split);
             Table("개체", split.GroupBy(r => r.Name).Select(g => Summarize(g.Key, g, rates)));
             if (files.Count > 0)
             {
                 var records = files.Where(f => f.Sample.Usage == split.Key).ToArray();
                 var totals = Summarize(split.Key, records, rates);
-                html.Append($"<h3>파일 판정 · {records.Length}개</h3>"
-                    + $"<p>과검 {totals.Reject.Text} · 미검 {totals.Escape.Text}</p>"
-                    + $"<p class=\"note\">정답 미지정 {records.Count(f => f.Expected == "Unset")} · 오류 {records.Count(f => f.Status == ResultStatus.Error)}"
-                    + $" · 미검사 {records.Count(f => f.Status == ResultStatus.NotRun)} · 경고 {records.Count(f => f.Status == ResultStatus.Warning)}</p>");
+                html.Append($"<h3>파일 판정 · {records.Length}개</h3>");
+                SummaryLine(totals);
                 Matrix("파일 정답", totals);
+                LotTable(records);
             }
             if (split.Any(r => r.Defect is not null))
             {
-                html.Append("<h3>결함별 미검</h3><div><table><thead><tr><th>결함</th><th>대상</th><th>미측정</th><th>미검 / 정답 NG</th></tr></thead><tbody>");
+                html.Append("<h3>결함별 미검</h3><div><table><thead><tr><th>결함</th><th>대상</th><th>검출</th><th>미검 / 정답 NG</th><th>제외 사유</th></tr></thead><tbody>");
                 foreach (var defects in split.Where(r => r.Expected == "NG").GroupBy(r => r.Defect, StringComparer.OrdinalIgnoreCase))
                 {
                     var stats = Summarize(defects.Key ?? "—", defects, rates);
-                    html.Append($"<tr><td>{WebUtility.HtmlEncode(stats.Name)}</td><td>{stats.Total}</td><td>{defects.Count(r => !r.Counted)}</td><td>{stats.Escape.Text}</td></tr>");
+                    html.Append($"<tr><td>{WebUtility.HtmlEncode(stats.Name)}</td><td>{stats.Total}</td><td>{stats.CorrectNg}</td>"
+                        + $"<td>{stats.Escape.Text}</td><td class=\"measure\">{(stats.Excluded == 0 ? "—" : stats.ExclusionReasons)}</td></tr>");
                 }
                 html.Append("</tbody></table></div>");
             }
@@ -593,8 +662,21 @@ public static class ObjectValidationReport
             }
             html.Append("</section>");
 
-            void Worst(string label, Func<Summary, Rate> rate)
+            void LotTable(IEnumerable<Reading> readings)
             {
+                var lots = readings.GroupBy(r => r.Sample.Lot, StringComparer.OrdinalIgnoreCase)
+                    .Select(g => Summarize(g.Key, g, rates)).ToArray();
+                if (rates && lots.Length > 1)
+                {
+                    Worst(lots, "과검", s => s.Reject);
+                    Worst(lots, "미검", s => s.Escape);
+                }
+                Table("로트", lots);
+            }
+
+            void Worst(Summary[] lots, string label, Func<Summary, Rate> rate)
+            {
+                if (lots.Count(lot => rate(lot).Denominator > 0) < 2) return;
                 var peak = lots.Where(lot => rate(lot).Fraction is > 0).MaxBy(lot => rate(lot).Fraction);
                 if (peak is null) return;
                 var ties = lots.Where(lot => rate(lot).Fraction == rate(peak).Fraction);
@@ -605,6 +687,13 @@ public static class ObjectValidationReport
             html.Append("<script>").Append(script).Append("</script>");
         return html.Append("</body></html>").ToString();
 
+        void SummaryLine(Summary totals)
+        {
+            html.Append($"<p>과검 {totals.Reject.Text} · 미검 {totals.Escape.Text}</p>"
+                + $"<p>판정 {totals.Judged} · 제외 {totals.Excluded}</p>"
+                + $"<p class=\"note\">정답 미지정 {totals.Unlabeled} · {totals.StatusCounts}</p>");
+        }
+
         void Matrix(string label, Summary all)
         {
             html.Append($"<div><table><thead><tr><th>{label}</th><th>판정 OK</th><th>판정 NG</th><th>분모</th></tr></thead><tbody>"
@@ -614,9 +703,9 @@ public static class ObjectValidationReport
 
         void Table(string label, IEnumerable<Summary> groups)
         {
-            html.Append($"<div><table><thead><tr><th>{label}</th><th>대상</th><th>과검 / 정답 OK</th><th>미검 / 정답 NG</th></tr></thead><tbody>");
+            html.Append($"<div><table><thead><tr><th>{label}</th><th>대상</th><th>판정</th><th>제외</th><th>과검 / 정답 OK</th><th>미검 / 정답 NG</th></tr></thead><tbody>");
             foreach (var group in groups)
-                html.Append($"<tr><td>{WebUtility.HtmlEncode(group.Name)}</td><td>{group.Total}</td><td>{group.Reject.Text}</td><td>{group.Escape.Text}</td></tr>");
+                html.Append($"<tr><td>{WebUtility.HtmlEncode(group.Name)}</td><td>{group.Total}</td><td>{group.Judged}</td><td>{group.Excluded}</td><td>{group.Reject.Text}</td><td>{group.Escape.Text}</td></tr>");
             html.Append("</tbody></table></div>");
         }
     }

@@ -692,6 +692,50 @@ internal static class ViewerWorkspacePresentationVerification
             VerifyDataSwitchLayout(layoutWorkspaceView, layoutTestWindow, viewerDataButtons, Check);
             mainPresentationBar.Presentation.OpenDisplaySettingsCommand.Execute(null);
             layoutTestWindow.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(layoutTestWindow.UpdateLayout));
+            var geometryButtons = OpenVisionLab.ThreeD.Shell.Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<RadioButton>(viewerDisplaySettingsPopup.Child)
+                .Where(button => AutomationProperties.GetAutomationId(button).StartsWith("ViewerGeometry", StringComparison.Ordinal))
+                .ToArray();
+            Check("U11 geometry choices fit the display popup",
+                geometryButtons.Select(button => button.Content?.ToString()).SequenceEqual(new[] { "Surface", "Surface + Edges", "Points" })
+                && geometryButtons.All(button => button.IsVisible && button.ActualWidth >= 64
+                    && button.TranslatePoint(new Point(button.ActualWidth, 0), viewerDisplaySettingsPopup.Child).X <= viewerDisplaySettingsPopup.Child.RenderSize.Width)
+                && geometryButtons.Count(button => button.IsChecked == true) == 1,
+                string.Join(", ", geometryButtons.Select(button => $"{button.Content} {button.ActualWidth}")));
+            var geometryBefore = mainViewer.HostState.Presentation.SelectedGeometryStyle;
+            var geometryStart = geometryButtons.Single(button => button.IsChecked == true);
+            // This window is deliberately inactive. Route keys from the selected button and check focus separately in a live Shell.
+            void MoveGeometry(System.Windows.Input.Key key, RadioButton expected)
+            {
+                var selected = geometryButtons.Single(button => button.IsChecked == true);
+                var input = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                    PresentationSource.FromVisual(selected), 0, key) { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent };
+                selected.RaiseEvent(input);
+                layoutTestWindow.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(layoutTestWindow.UpdateLayout));
+                Check($"U11 {key} selects {expected.Content}", input.Handled
+                    && expected.IsChecked == true && viewerDisplaySettingsPopup.IsOpen
+                    && mainViewer.HostState.Presentation.SelectedGeometryStyle == expected.Content.ToString()
+                    && mainViewer.CaptureCameraState() == initialCamera && mainViewer.HostState.Inspection.PublishedResultCount == 0,
+                    $"selected={mainViewer.HostState.Presentation.SelectedGeometryStyle};focus={System.Windows.Input.Keyboard.FocusedElement}");
+            }
+            geometryButtons[1].SetCurrentValue(UIElement.IsEnabledProperty, false);
+            MoveGeometry(System.Windows.Input.Key.Right, geometryButtons[2]);
+            geometryButtons[1].SetCurrentValue(UIElement.IsEnabledProperty, true);
+            geometryButtons[1].SetCurrentValue(UIElement.VisibilityProperty, Visibility.Collapsed);
+            MoveGeometry(System.Windows.Input.Key.Left, geometryStart);
+            geometryButtons[1].SetCurrentValue(UIElement.VisibilityProperty, Visibility.Visible);
+            MoveGeometry(System.Windows.Input.Key.Right, geometryButtons[1]);
+            MoveGeometry(System.Windows.Input.Key.Down, geometryButtons[2]);
+            MoveGeometry(System.Windows.Input.Key.Right, geometryButtons[0]);
+            MoveGeometry(System.Windows.Input.Key.Left, geometryButtons[2]);
+            MoveGeometry(System.Windows.Input.Key.Up, geometryButtons[1]);
+            MoveGeometry(System.Windows.Input.Key.Left, geometryStart);
+            Check("U11 keyboard cycle restores the original mode", mainViewer.HostState.Presentation.SelectedGeometryStyle == geometryBefore,
+                geometryBefore);
+            var textureMessages = OpenVisionLab.ThreeD.Shell.Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<TextBlock>(viewerDisplaySettingsPopup.Child)
+                .Where(text => AutomationProperties.GetAutomationId(text) is "ViewerTextureName" or "ViewerTextureError").ToArray();
+            Check("U11 empty texture messages reserve no space",
+                textureMessages.Length == 2 && textureMessages.All(text => text.Text.Length != 0 || text.Visibility == Visibility.Collapsed),
+                $"messages={textureMessages.Length}");
             var distributionRadio = OpenVisionLab.ThreeD.Shell.Verification.Smoke.ShellSmokeArtifacts.FindVisualDescendants<RadioButton>(viewerDisplaySettingsPopup.Child)
                 .Single(radio => AutomationProperties.GetAutomationId(radio) == "ViewerHeightRangeDistribution");
             distributionRadio.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
@@ -1873,7 +1917,7 @@ internal static class ViewerWorkspacePresentationVerification
             chartTestWindow.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(chartTestWindow.UpdateLayout));
             var selectCaption = (TextBlock)chartFixture.FindName("DrawerProfileEmptyMessage");
             Check("D53 drawer with actual input and no A/B gives the HTML section-tool instruction",
-                selectCaption.IsVisible && selectCaption.Text == "단면(S) · 3D 또는 높이 보기에서 A–B 지정"
+                selectCaption.IsVisible && selectCaption.Text == "Profile (S) · 3D 또는 높이 보기에서 A–B 지정"
                 && !((HeightProfileViewModel)chartFixture.DataContext).ProfileAllSamplesMissing,
                 $"text={selectCaption.Text};visible={selectCaption.IsVisible}");
             var actualDrawerAdapter = chartFixture.DataContext;
@@ -1881,7 +1925,7 @@ internal static class ViewerWorkspacePresentationVerification
             chartFixture.SetCurrentValue(HeightProfileView.ProfileStateProperty, beforeCursorLeave with { ValidSampleCount = 0, MissingSampleCount = 2, PathData = string.Empty, LinkedCursorVisible = false });
             chartTestWindow.Dispatcher.Invoke(DispatcherPriority.Loaded, new Action(chartTestWindow.UpdateLayout));
             Check("D53 isolated all-missing snapshot shows an explicit message without stale axes or cursor",
-                selectCaption.IsVisible && selectCaption.Text == "단면 데이터 없음" && chartCanvas.Children.Count == 0
+                selectCaption.IsVisible && selectCaption.Text == "Profile 데이터 없음" && chartCanvas.Children.Count == 0
                 && ((Grid)chartFixture.FindName("ProfileChartBody")).Children.OfType<DockPanel>().All(header => header.Visibility == Visibility.Collapsed)
                 && ((Grid)chartFixture.FindName("ProfileChartBody")).Children.OfType<Grid>().All(header => header.Visibility == Visibility.Collapsed),
                 "isolated View binding fixture; message replaces both information rows; actual endpoint selection rejects missing cells");
@@ -2624,6 +2668,108 @@ internal static class ViewerWorkspacePresentationVerification
                 File.WriteAllBytes(malformedInputPath, prefix);
             }
             authoredWorkbench.SetValidationSetSources([sampleInputPath, malformedInputPath]);
+            {
+                const string entity = "validation.reuse";
+                const string unit = "mm";
+                const string frame = "validation.test-frame";
+                var firstPath = Path.Combine(Path.GetDirectoryName(reportPath)!, "validation-reuse-first-owned.C3D");
+                var otherPath = Path.Combine(Path.GetDirectoryName(reportPath)!, "validation-reuse-other-owned.C3D");
+                C3DHeightFieldSnapshot.CreateForVerification(entity, 3, 2, [10, 11, 12, 13, 14, 15]).SaveC3D(firstPath);
+                File.Copy(firstPath, otherPath, overwrite: true);
+
+                C3DHeightFieldSnapshot ReadSnapshot(string path, string entityId = entity, string sourceUnit = unit,
+                    string frameId = frame, CancellationToken cancellationToken = default)
+                {
+                    var read = authoredWorkbench.LoadValidationHeightAsync(path, entityId, sourceUnit, frameId, cancellationToken);
+                    WaitForPresentationTask(read);
+                    return read.GetAwaiter().GetResult();
+                }
+
+                var firstSnapshot = ReadSnapshot(firstPath);
+                var otherSnapshot = ReadSnapshot(otherPath);
+                Check("Validation height reuses a live snapshot after loading another file",
+                    ReferenceEquals(firstSnapshot, ReadSnapshot(firstPath)) && !ReferenceEquals(firstSnapshot, otherSnapshot)
+                    && otherSnapshot.SourcePath == Path.GetFullPath(otherPath) && firstSnapshot.ContentSha256 == otherSnapshot.ContentSha256,
+                    "A and B have identical content and distinct paths; A-B-A retains A's exact instance.");
+
+                var changedEntity = ReadSnapshot(otherPath, entityId: "validation.other");
+                var changedUnit = ReadSnapshot(otherPath, sourceUnit: "um");
+                var changedFrame = ReadSnapshot(otherPath, frameId: "validation.other-frame");
+                Check("Validation height keeps entity, unit and frame identity separate",
+                    changedEntity.EntityId == "validation.other" && changedUnit.Unit == "um"
+                    && changedFrame.FrameId == "validation.other-frame" && ReferenceEquals(otherSnapshot, ReadSnapshot(otherPath)),
+                    "Each declared identity attribute changes independently for the same file.");
+
+                var writeTime = File.GetLastWriteTimeUtc(otherPath);
+                C3DHeightFieldSnapshot.CreateForVerification(entity, 3, 2, [21, 22, 23, 24, 25, 26]).SaveC3D(otherPath);
+                File.SetLastWriteTimeUtc(otherPath, writeTime);
+                var replacedSnapshot = ReadSnapshot(otherPath);
+                Check("Validation height reads replacement bytes with the same length and write time",
+                    replacedSnapshot.ByteLength == otherSnapshot.ByteLength && File.GetLastWriteTimeUtc(otherPath) == writeTime
+                    && replacedSnapshot.ContentSha256 != otherSnapshot.ContentSha256
+                    && replacedSnapshot.Values.Span[0] == 21 && otherSnapshot.Values.Span[0] == 10,
+                    "The replacement uses the same file path and metadata; the prior immutable snapshot retains its original values.");
+
+                var cancelled = false;
+                try { ReadSnapshot(otherPath, cancellationToken: new CancellationToken(canceled: true)); }
+                catch (OperationCanceledException) { cancelled = true; }
+                Check("Validation height honors cancellation with a live cache entry and succeeds on retry",
+                    cancelled && ReadSnapshot(otherPath).ContentSha256 == replacedSnapshot.ContentSha256,
+                    "An already-cancelled request never returns a snapshot.");
+
+                var sharingFailure = false;
+                using (File.Open(otherPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    try { ReadSnapshot(otherPath); }
+                    catch (IOException) { sharingFailure = true; }
+                }
+                Check("Validation height checks a locked file and succeeds after the lock is released",
+                    sharingFailure && ReadSnapshot(otherPath).ContentSha256 == replacedSnapshot.ContentSha256,
+                    "Exclusive sharing must fail even when the workbench holds a live snapshot.");
+
+                authoredWorkbench.SetValidationSetSources([firstPath]);
+                authoredWorkbench.SetValidationSampleView(true);
+                var beforeExit = ReadSnapshot(firstPath);
+                var reusedBeforeExit = ReferenceEquals(beforeExit, ReadSnapshot(firstPath));
+                authoredWorkbench.SetValidationSampleView(false);
+                var afterExit = ReadSnapshot(firstPath);
+                Check("Validation height releases cache entries when leaving Validate",
+                    reusedBeforeExit && !ReferenceEquals(beforeExit, afterExit) && beforeExit.ContentSha256 == afterExit.ContentSha256,
+                    "The original snapshot remains live across the view transition, and the file bytes are identical.");
+
+                authoredWorkbench.SetValidationSampleView(true);
+                var beforeListChange = ReadSnapshot(firstPath);
+                var reusedBeforeListChange = ReferenceEquals(beforeListChange, ReadSnapshot(firstPath));
+                authoredWorkbench.SetValidationSetSources([firstPath, otherPath]);
+                var afterListChange = ReadSnapshot(firstPath);
+                Check("Validation height releases cache entries when replacing the sample list",
+                    reusedBeforeListChange && !ReferenceEquals(beforeListChange, afterListChange)
+                    && beforeListChange.ContentSha256 == afterListChange.ContentSha256,
+                    "The original sample remains in the updated list with identical file bytes.");
+
+                var firstFive = new List<C3DHeightFieldSnapshot> { afterListChange };
+                for (var index = 2; index <= 5; index++)
+                {
+                    var path = Path.Combine(Path.GetDirectoryName(reportPath)!, $"validation-capacity-{index}-owned.C3D");
+                    File.Copy(firstPath, path, overwrite: true);
+                    firstFive.Add(ReadSnapshot(path));
+                }
+                var retainedFive = firstFive.All(snapshot => ReferenceEquals(snapshot, ReadSnapshot(snapshot.SourcePath)));
+                var sixthPath = Path.Combine(Path.GetDirectoryName(reportPath)!, "validation-capacity-6-owned.C3D");
+                File.Copy(firstPath, sixthPath, overwrite: true);
+                var sixth = ReadSnapshot(sixthPath);
+                var retainedAfterSixth = firstFive.Skip(1).Append(sixth)
+                    .All(snapshot => ReferenceEquals(snapshot, ReadSnapshot(snapshot.SourcePath)));
+                var reloadedFirst = ReadSnapshot(firstPath);
+                Check("Validation height retains at most five live cache entries",
+                    retainedFive && retainedAfterSixth && !ReferenceEquals(firstFive[0], reloadedFirst)
+                    && firstFive[0].ContentSha256 == reloadedFirst.ContentSha256,
+                    "Adding a sixth distinct file path evicts the oldest live snapshot.");
+
+                authoredWorkbench.SetValidationSampleView(false);
+                authoredWorkbench.SetValidationSetSources([sampleInputPath, malformedInputPath]);
+            }
+
             authoredWorkbench.SetValidationSampleView(true);
             var validationDirty = authoredWorkbench.IsDirty;
             authoredWorkbench.SelectedValidationSetSample = authoredWorkbench.ValidationSetSamples.Single(sample => sample.SourcePath == sampleInputPath);

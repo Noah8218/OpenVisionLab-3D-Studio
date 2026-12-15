@@ -335,6 +335,9 @@ public sealed class ToolWorkbenchPipelineStepItem : INotifyPropertyChanged
     private ToolRecipeDualRoiRouting? dualRoiRouting;
     private ToolRecipeSignedDeltaSidecarReference? signedDeltaSidecar;
     private bool outputEnabled = true;
+    private IReadOnlyList<string>? inputEntityIds;
+    private IReadOnlyList<ToolWorkbenchFlowInputItem>? flowInputs;
+    private IReadOnlyList<ToolWorkbenchFlowInputItem>? secondaryFlowInputs;
     private IReadOnlyDictionary<string, C3DHeightImageDisplayFrame> flowPreviews = new Dictionary<string, C3DHeightImageDisplayFrame>();
     private IReadOnlyDictionary<string, ToolRecipeSelection> flowSelections = new Dictionary<string, ToolRecipeSelection>();
     private IReadOnlyDictionary<string, string> flowEntityNames = new Dictionary<string, string>();
@@ -378,7 +381,9 @@ public sealed class ToolWorkbenchPipelineStepItem : INotifyPropertyChanged
         get => toolName;
         set
         {
-            if (SetField(ref toolName, string.IsNullOrWhiteSpace(value) ? Tool.Name : value.Trim())) OnPropertyChanged(nameof(HasLongFlowName));
+            if (!SetField(ref toolName, string.IsNullOrWhiteSpace(value) ? Tool.Name : value.Trim())) return;
+            OnPropertyChanged(nameof(HasLongFlowName));
+            RefreshFlowInputs();
         }
     }
     public bool HasLongFlowName => ToolName.Length > 24;
@@ -396,7 +401,13 @@ public sealed class ToolWorkbenchPipelineStepItem : INotifyPropertyChanged
         get => inputEntityIdsText;
         set
         {
-            if (!SetField(ref inputEntityIdsText, value ?? string.Empty)) return;
+            value ??= string.Empty;
+            if (inputEntityIdsText == value) return;
+            inputEntityIdsText = value;
+            // Recipe listeners read the new route synchronously on the first notification.
+            inputEntityIds = null;
+            flowInputs = secondaryFlowInputs = null;
+            OnPropertyChanged();
             OnPropertyChanged(nameof(InputEntityIds));
             OnPropertyChanged(nameof(InputSummary));
             OnPropertyChanged(nameof(FlowInputs));
@@ -407,22 +418,22 @@ public sealed class ToolWorkbenchPipelineStepItem : INotifyPropertyChanged
         }
     }
 
-    public IReadOnlyList<string> InputEntityIds => inputEntityIdsText
-        .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-        .ToArray();
+    public IReadOnlyList<string> InputEntityIds => inputEntityIds ??= Array.AsReadOnly(
+        inputEntityIdsText.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
     public IReadOnlyList<ToolWorkbenchFlowInputItem> FlowInputs
     {
         get
         {
+            if (flowInputs is not null) return flowInputs;
             var contracts = InputContract.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             var inputs = InputEntityIds;
-            return Enumerable.Range(0, Math.Max(contracts.Length, Math.Max(inputs.Count, MinimumInputCount)))
+            return flowInputs = Enumerable.Range(0, Math.Max(contracts.Length, Math.Max(inputs.Count, MinimumInputCount)))
                 .Select(index => new ToolWorkbenchFlowInputItem(this, index, index < contracts.Length ? contracts[index] : InputContract,
                     index < inputs.Count ? inputs[index] : string.Empty,
                     index < inputs.Count ? flowPreviews.GetValueOrDefault(inputs[index]) : null,
                     index < inputs.Count ? flowSelections.GetValueOrDefault(inputs[index]) : null,
                     index < inputs.Count ? flowEntityNames.GetValueOrDefault(inputs[index]) : null))
-                .ToArray();
+                .ToList().AsReadOnly();
         }
     }
 
@@ -438,7 +449,8 @@ public sealed class ToolWorkbenchPipelineStepItem : INotifyPropertyChanged
             return $"{label} +{inputs.Count - 1}";
         }
     }
-    public IReadOnlyList<ToolWorkbenchFlowInputItem> SecondaryFlowInputs => FlowInputs.Skip(1).ToArray();
+    public IReadOnlyList<ToolWorkbenchFlowInputItem> SecondaryFlowInputs =>
+        secondaryFlowInputs ??= FlowInputs.Count <= 1 ? Array.Empty<ToolWorkbenchFlowInputItem>() : FlowInputs.Skip(1).ToList().AsReadOnly();
     public string CollapsedPrimaryInputLabel => PrimaryFlowInput?.Label ?? InputContractDisplay;
     public string CollapsedOutputSummary => !string.IsNullOrWhiteSpace(ResultValueSummary) ? ResultValueSummary
         : OutputContract == "MeasurementResult" ? "—" : OutputContractDisplay;
@@ -477,16 +489,28 @@ public sealed class ToolWorkbenchPipelineStepItem : INotifyPropertyChanged
         if (flowPreviews.Count == previews.Count && flowPreviews.All(pair => ReferenceEquals(pair.Value, previews.GetValueOrDefault(pair.Key)))
             && flowSelections.Count == selections.Count && flowSelections.All(pair => Equals(pair.Value, selections.GetValueOrDefault(pair.Key)))
             && flowEntityNames.Count == entityNames.Count && flowEntityNames.All(pair => pair.Value == entityNames.GetValueOrDefault(pair.Key))) return;
+
+        // These maps cover the whole graph. Only this step's inputs own its bound port lists.
+        var inputsChanged = InputEntityIds.Any(id =>
+            !ReferenceEquals(flowPreviews.GetValueOrDefault(id), previews.GetValueOrDefault(id))
+            || !Equals(flowSelections.GetValueOrDefault(id), selections.GetValueOrDefault(id))
+            || flowEntityNames.GetValueOrDefault(id) != entityNames.GetValueOrDefault(id));
         flowPreviews = previews;
         flowSelections = selections;
         flowEntityNames = entityNames;
+        if (inputsChanged) RefreshFlowInputs();
+        OnPropertyChanged(nameof(OutputPreviewFrame));
+        OnPropertyChanged(nameof(HasOutputPreview));
+    }
+
+    private void RefreshFlowInputs()
+    {
+        flowInputs = secondaryFlowInputs = null;
         OnPropertyChanged(nameof(FlowInputs));
         OnPropertyChanged(nameof(PrimaryFlowInput));
         OnPropertyChanged(nameof(CollapsedInputSummary));
         OnPropertyChanged(nameof(SecondaryFlowInputs));
         OnPropertyChanged(nameof(CollapsedPrimaryInputLabel));
-        OnPropertyChanged(nameof(OutputPreviewFrame));
-        OnPropertyChanged(nameof(HasOutputPreview));
     }
 
     public string InputSummary => string.IsNullOrWhiteSpace(InputEntityIdsText)
@@ -687,11 +711,7 @@ public sealed class ToolWorkbenchPipelineStepItem : INotifyPropertyChanged
         OnPropertyChanged(nameof(InputContractDisplay));
         OnPropertyChanged(nameof(FlowRepeatGroupLabel));
         OnPropertyChanged(nameof(OutputContractDisplay));
-        OnPropertyChanged(nameof(FlowInputs));
-        OnPropertyChanged(nameof(PrimaryFlowInput));
-        OnPropertyChanged(nameof(CollapsedInputSummary));
-        OnPropertyChanged(nameof(SecondaryFlowInputs));
-        OnPropertyChanged(nameof(CollapsedPrimaryInputLabel));
+        RefreshFlowInputs();
         OnPropertyChanged(nameof(InputSummary));
         OnPropertyChanged(nameof(CanonicalStateLabel));
         OnPropertyChanged(nameof(CanonicalStateAccessibleName));

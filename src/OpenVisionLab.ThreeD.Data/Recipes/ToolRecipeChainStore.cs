@@ -24,10 +24,18 @@ public static class ToolRecipeChainStore
         WriteIndented = true
     };
 
-    private sealed record RoiPort(string Id, string Kind);
+    public sealed record RoiPort(string Id, string Kind);
 
-    private sealed record Chain(string Schema, string SourceId, string Unit, string FrameId,
+    public sealed record Chain(string Schema, string SourceId, string Unit, string FrameId,
         RoiPort[] RoiPorts, ToolRecipeStep[] Steps);
+
+    public static Chain ReadChain(Stream stream)
+    {
+        var chain = JsonSerializer.Deserialize<Chain>(stream, JsonOptions)
+            ?? throw new InvalidDataException("Missing chain.");
+        ValidateChain(chain);
+        return chain;
+    }
 
     public static void Export(string recipePath, IReadOnlyList<string> stepIds, string outputPath)
     {
@@ -59,9 +67,7 @@ public static class ToolRecipeChainStore
             throw new InvalidDataException("Save beside the target recipe to preserve its relative source and sidecar paths.");
 
         using var stream = File.OpenRead(chainPath);
-        var chain = JsonSerializer.Deserialize<Chain>(stream, JsonOptions)
-            ?? throw new InvalidDataException("Missing chain.");
-        ValidateChain(chain);
+        var chain = ReadChain(stream);
 
         var recipe = ToolRecipeDocumentStore.Load(target);
         var source = recipe.Source;
@@ -106,15 +112,22 @@ public static class ToolRecipeChainStore
         ToolRecipeDocumentStore.SaveNew(output, recipe with { Steps = [.. recipe.Steps, .. steps] });
     }
 
+    public static bool SupportsTool(string toolId) => toolId is
+        "filter" or "remove-outlier-pixels" or "height-threshold-background-removal"
+        or "level-surface" or "roi-crop" or "connected-region" or "connected-region-gate"
+        or "grid-polygon-domain" or "domain-mask" or "thickness" or "warpage" or "completeness-grid";
+
+    public static bool IsSourceRoi(ToolRecipeSource source, ToolRecipeSelection selection) =>
+        Identity.Equals(selection.SourceBinding.Format, "C3D")
+        && Identity.Equals(selection.SourceBinding.ContentSha256, source.ContentSha256)
+        && selection.SourceBinding.GridWidth == source.GridWidth && selection.SourceBinding.GridHeight == source.GridHeight;
+
     // A fragment must stand alone even if the destination already has matching IDs.
     // Storage validation alone permits incomplete drafts and unrecognized parameters.
     private static void ValidateSlice(ToolRecipeSource source, IReadOnlyList<ToolRecipeStep> steps,
         IReadOnlyList<ToolRecipeSelection> selections)
     {
-        if (!Identity.Equals(source.Format, "C3D") || selections.Any(selection =>
-                !Identity.Equals(selection.SourceBinding.Format, "C3D")
-                || !Identity.Equals(selection.SourceBinding.ContentSha256, source.ContentSha256)
-                || selection.SourceBinding.GridWidth != source.GridWidth || selection.SourceBinding.GridHeight != source.GridHeight))
+        if (!Identity.Equals(source.Format, "C3D") || selections.Any(selection => !IsSourceRoi(source, selection)))
             throw new InvalidDataException("Use current, source-owned C3D selections. Re-teach artifact ROIs separately.");
 
         var result = ToolRecipeValidator.Validate(new(ToolRecipeDocument.CurrentSchemaVersion, "Chain", source, [], steps, selections));
@@ -133,7 +146,7 @@ public static class ToolRecipeChainStore
         var unused = new HashSet<string>(Identity);
         foreach (var port in chain.RoiPorts)
         {
-            if (port is null || !Portable(port.Id) || !ids.Add(port.Id) || port.Id.IndexOfAny([',', '=']) >= 0)
+            if (port is null || !Portable(port.Id) || !Portable(port.Kind) || !ids.Add(port.Id) || port.Id.IndexOfAny([',', '=']) >= 0)
                 throw new InvalidDataException("Invalid or duplicate ROI port.");
             available.Add(port.Id);
             unused.Add(port.Id);
@@ -142,12 +155,10 @@ public static class ToolRecipeChainStore
         var groups = new Dictionary<string, string>(Identity);
         foreach (var step in chain.Steps)
         {
-            if (step is null || !Portable(step.Id) || !ids.Add(step.Id)
+            if (step is null || step.InputEntityIds is null || !Portable(step.Id) || !ids.Add(step.Id)
                 || !Portable(step.OutputEntityId) || !ids.Add(step.OutputEntityId) || !Portable(step.ToolName)
                 || step.SignedDeltaSidecar is not null || step.MinimumInputCount <= 0
-                || step.ToolId is not ("filter" or "remove-outlier-pixels" or "height-threshold-background-removal"
-                    or "level-surface" or "roi-crop" or "connected-region" or "connected-region-gate"
-                    or "grid-polygon-domain" or "domain-mask" or "thickness" or "warpage" or "completeness-grid")
+                || !SupportsTool(step.ToolId)
                 || step.Parameters is null || step.Parameters.Any(parameter => parameter is null
                     || !Portable(parameter.Name) || !Portable(parameter.Value)
                     || Path.HasExtension(parameter.Value) && !double.TryParse(parameter.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out _)))

@@ -93,6 +93,17 @@ internal static class SourceQualityWorkspaceVerification
                     9.0, 10.0, 11.0, 12.0
                 ]);
             source.SaveC3D(sourcePath);
+            foreach (var width in new[] { 1, 7, 8, 9, 31, 256 })
+            {
+                var cells = Enumerable.Range(0, width * 9).Select(i => i % 3 == 1 ? 0.0 : 1.0).ToArray();
+                var input = C3DHeightFieldSnapshot.CreateForVerification("source.mask", width, 9, cells);
+                var bitmap = HeightImageViewerView.CreateMissingMask(C3DInvalidCellMap.Create(input));
+                var pixels = new byte[cells.Length * 4];
+                bitmap.CopyPixels(pixels, width * 4, 0);
+                Check($"native hatch pixels, width {width}", bitmap.IsFrozen && bitmap.PixelWidth == width
+                    && bitmap.PixelHeight == 9 && pixels.Select((channel, i) => channel == (cells[i / 4] == 0 ? 255 : 0)).All(same => same),
+                    $"format={bitmap.Format}, pixels={cells.Length}");
+            }
             await VerifyCancellationSourceLifetimeAsync(source, sourcePath, Check);
             await VerifyObservedLoadLifetimeAsync(Check);
 

@@ -1,6 +1,9 @@
 using System.ComponentModel;
+using System.IO;
+using System.Security.Cryptography;
 using System.Windows.Input;
 using OpenVisionLab.ThreeD.Core;
+using OpenVisionLab.ThreeD.Data;
 
 namespace OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
 
@@ -16,9 +19,16 @@ public sealed partial class ToolWorkbenchViewModel
     private bool isSurfaceEdgeAcquisitionDirectionStale;
     private bool isInspectionFileView;
     private bool isValidationSampleView;
+    private const int ValidationHeightCapacity = 5;
+    private const long ValidationHeightBudget = 224L * 1024 * 1024;
+    private readonly List<C3DHeightFieldSnapshot> recentValidationHeights = [];
+    private long validationHeightGeneration;
+    private long validationHeightHits;
+    private long validationHeightDecodes;
 
     public bool IsInspectionFileView => isInspectionFileView;
     public bool IsValidationSampleView => isValidationSampleView;
+    internal bool IsValidationThreeDOnly => IsValidationSampleView && IsSingleViewerLayout && MainViewerPane.IsThreeD;
     public bool IsReadOnlySampleView => IsInspectionFileView || IsValidationSampleView;
     public ICommand RunCurrentWorkspaceCommand => IsInspectionFileView ? InspectionQueue.RunCheckedCommand : IsValidationSampleView ? RunValidationSetCommand : RunSelectedStepCommand;
     public ICommand RunCurrentRecipeCommand => IsInspectionFileView ? InspectionQueue.RunCheckedCommand : RunTeachingRecipeCommand;
@@ -49,6 +59,7 @@ public sealed partial class ToolWorkbenchViewModel
     {
         if (isValidationSampleView == value) return;
         isValidationSampleView = value;
+        if (!value) ClearValidationHeights();
         OnPropertyChanged(nameof(IsValidationSampleView));
         OnPropertyChanged(nameof(IsReadOnlySampleView));
         OnPropertyChanged(nameof(IsCurrentSourceHeaderStatusVisible));
@@ -209,7 +220,11 @@ public sealed partial class ToolWorkbenchViewModel
                 HeightImageViewer.ClearSource();
                 return Task.CompletedTask;
             }
-            return HeightImageViewer.EnsureSourceAsync(samplePath, Source.Id, Source.Unit, Source.FrameId);
+            var source = Source;
+            return IsValidationSampleView
+                ? HeightImageViewer.EnsureSourceAsync(samplePath, source.Id, source.Unit, source.FrameId,
+                    token => LoadValidationHeightAsync(samplePath, source.Id, source.Unit, source.FrameId, token))
+                : HeightImageViewer.EnsureSourceAsync(samplePath, source.Id, source.Unit, source.FrameId);
         }
         return HeightImageViewer.EnsureSourceAsync(
             Source.Path,
@@ -217,6 +232,86 @@ public sealed partial class ToolWorkbenchViewModel
             Source.Unit,
             Source.FrameId,
             GetOrLoadDecodedC3DSourceAsync);
+    }
+
+    private static long ValidationHeightBytes(C3DHeightFieldSnapshot sample) => (long)sample.Values.Length * sizeof(double);
+
+    private void ClearValidationHeights()
+    {
+        lock (recentValidationHeights)
+        {
+            validationHeightGeneration++;
+            recentValidationHeights.Clear();
+        }
+    }
+
+    internal object CaptureValidationHeightMemory()
+    {
+        lock (recentValidationHeights)
+        {
+            return new
+            {
+                count = recentValidationHeights.Count,
+                bytes = recentValidationHeights.Sum(ValidationHeightBytes),
+                hits = validationHeightHits,
+                decodes = validationHeightDecodes
+            };
+        }
+    }
+
+    // Keep decoded heights across collections while browsing. Never retain the rendered pixels here.
+    internal Task<C3DHeightFieldSnapshot> LoadValidationHeightAsync(
+        string path, string entityId, string unit, string frameId, CancellationToken cancellationToken)
+    {
+        var fullPath = Path.GetFullPath(path);
+        bool Matches(C3DHeightFieldSnapshot sample) => sample.SourcePath == fullPath
+            && sample.EntityId == entityId && sample.Unit == unit && sample.FrameId == frameId;
+        long generation;
+        C3DHeightFieldSnapshot? candidate;
+        lock (recentValidationHeights)
+        {
+            generation = validationHeightGeneration;
+            candidate = recentValidationHeights.Find(Matches);
+        }
+
+        return Task.Run(async () =>
+        {
+
+            if (candidate is not null)
+            {
+                using var stream = File.OpenRead(fullPath);
+                if (stream.Length == candidate.ByteLength)
+                {
+                    var digest = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (Convert.ToHexString(digest) == candidate.ContentSha256)
+                    {
+                        lock (recentValidationHeights)
+                        {
+                            validationHeightHits++;
+                            if (recentValidationHeights.Remove(candidate)) recentValidationHeights.Insert(0, candidate);
+                        }
+                        return candidate;
+                    }
+                }
+            }
+
+            var loaded = C3DHeightFieldSnapshot.LoadIdentified(fullPath, entityId, unit, frameId, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            lock (recentValidationHeights)
+            {
+                validationHeightDecodes++;
+                // An earlier read may finish after the list was replaced or the workspace closed.
+                if (validationHeightGeneration != generation || IsDisposed) return loaded;
+                recentValidationHeights.RemoveAll(Matches);
+                if (ValidationHeightBytes(loaded) > ValidationHeightBudget) return loaded;
+                recentValidationHeights.Insert(0, loaded);
+                while (recentValidationHeights.Count > ValidationHeightCapacity
+                    || recentValidationHeights.Sum(ValidationHeightBytes) > ValidationHeightBudget)
+                    recentValidationHeights.RemoveAt(recentValidationHeights.Count - 1);
+            }
+            return loaded;
+        }, cancellationToken);
     }
 
     internal void BeginHeightImageSourceLoad()

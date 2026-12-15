@@ -167,13 +167,18 @@
                         <MenuItem Header="{app:ThreeDText Key=ThreeD.R19.RunTool, Korean='선택 Tool 실행', English='Run selected tool'}" Command="{Binding Workbench.RunSelectedStepCommand}" InputGestureText="F5" />
                         <MenuItem Header="{Binding Localization.Cancel}" Command="{Binding Workbench.CancelSelectedPreviewCommand}" />
                         <MenuItem Header="{app:ThreeDText Key=ThreeD.R19.RestoreLastTool, Korean='마지막 삭제 Tool 복구', English='Restore last removed tool'}" Command="{Binding Workbench.RestoreLastRemovedStepCommand}" AutomationProperties.AutomationId="RestoreLastRemovedTool" />
+                        <Separator />
+                        <MenuItem Header="{app:ThreeDText Key=ThreeD.Chain.Export, Korean='검사 단계 내보내기', English='Export inspection steps'}"
+                                  Click="ExportSteps_Click" AutomationProperties.AutomationId="RecipeChainExportMenu" />
+                        <MenuItem Header="{app:ThreeDText Key=ThreeD.Chain.Import, Korean='검사 단계 가져오기', English='Import inspection steps'}"
+                                  Click="ImportSteps_Click" AutomationProperties.AutomationId="RecipeChainImportMenu" />
                     </MenuItem>
                     <MenuItem Style="{StaticResource R19TopMenuItemStyle}" Header="{app:ThreeDText Key=ThreeD.Studio.ValidateMenu, Korean='_검증', English='_Validate'}">
                         <MenuItem Header="{app:ThreeDText Key=ThreeD.Navigation.Validate, Korean='검증', English='Validate'}" Command="{Binding SelectWorkspaceCommand}" CommandParameter="{x:Static app:ShellWorkspaceMode.Validate}" />
                         <MenuItem Header="{Binding Workbench.Localization.ValidationSetRunAll}" Command="{Binding Workbench.RunValidationSetCommand}" InputGestureText="Ctrl+Shift+F5" />
                         <MenuItem Header="{app:ThreeDText Key=ThreeD.Measurement.Title, Korean='측정 이력', English='Measurement history'}"
                                   Click="OpenMeasurementReview_Click" AutomationProperties.AutomationId="MeasurementReviewMenu" />
-                        <MenuItem Header="{app:ThreeDText Key=ThreeD.ProfileReview.Title, Korean='단면 검사', English='Profile inspection'}"
+                        <MenuItem Header="{app:ThreeDText Key=ThreeD.ProfileReview.Title, Korean='Profile', English='Profile'}"
                                   Click="OpenProfileReview_Click" AutomationProperties.AutomationId="ProfileReviewMenu" />
                         <MenuItem Header="{app:ThreeDText Key=ThreeD.Package.Title, Korean='패키지 검사', English='Package inspection'}"
                                   Click="OpenPackageReview_Click" AutomationProperties.AutomationId="PackageReviewMenu" />

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using OpenVisionLab;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Shell;
 using OpenVisionLab.ThreeD.Shell.PropertyGrid;
@@ -18,6 +19,8 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
     private readonly Func<string, bool> isInputAvailable;
     private readonly Func<ToolWorkbenchFlowInputItem, string, bool> isInputCompatible;
     private readonly Dictionary<string, string> previewEntities = new(StringComparer.Ordinal);
+    private readonly ResettableObservableCollection<SelectedToolInputItem> dataInputs = [];
+    private OpenVisionLanguage projectedLanguage = OpenVisionLanguageService.CurrentLanguage;
     private bool disposed;
     private ToolWorkbenchPipelineStepItem? selectedStep;
     private object? parameterDraft;
@@ -52,7 +55,7 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
     public string State => selectedStep?.State ?? localization.NoSelectedToolState;
 
     public ResettableObservableCollection<SelectedToolInputItem> Inputs { get; } = [];
-    public IEnumerable<SelectedToolInputItem> DataInputs => Inputs.Where(item => !item.IsRegionInput);
+    public IEnumerable<SelectedToolInputItem> DataInputs => dataInputs;
     public ResettableObservableCollection<SelectedToolRegionItem> Regions { get; } = [];
     public ResettableObservableCollection<SelectedToolOutputItem> Outputs { get; } = [];
     public SelectedToolOutputItem? CurrentOutput => Outputs.FirstOrDefault(item => item.IsSelected)
@@ -96,10 +99,14 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             ? projection.Localization.OutputPolicyLabel(policyStep.OutputEnabled)
             : projection.Localization.OutputPolicyLabel(true);
 
-        Inputs.ReplaceAll(CreateInputs(projection));
-        OnPropertyChanged(nameof(DataInputs));
-        Regions.ReplaceAll(CreateRegions(projection));
-        Outputs.ReplaceAll(CreateOutputs(projection));
+        // Contract labels are computed from the shared language, outside record equality.
+        var languageChanged = projectedLanguage != OpenVisionLanguageService.CurrentLanguage;
+        projectedLanguage = OpenVisionLanguageService.CurrentLanguage;
+        if (RefreshRows(Inputs, CreateInputs(projection), languageChanged)
+            && RefreshRows(dataInputs, Inputs.Where(item => !item.IsRegionInput), languageChanged))
+            OnPropertyChanged(nameof(DataInputs));
+        var regionsChanged = RefreshRows(Regions, CreateRegions(projection));
+        var outputsChanged = RefreshRows(Outputs, CreateOutputs(projection), languageChanged);
         var retainedPreviews = Inputs.Select(item => item.Preview).Concat(Outputs.Select(item => item.Preview)).ToHashSet();
         foreach (var key in previews.Keys.Where(key => !retainedPreviews.Contains(previews[key])).ToArray())
         {
@@ -107,7 +114,7 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
             previews.Remove(key);
             previewEntities.Remove(key);
         }
-        OnPropertyChanged(nameof(CurrentOutput));
+        if (outputsChanged) OnPropertyChanged(nameof(CurrentOutput));
 
         OnPropertyChanged(nameof(SelectedStep));
         OnPropertyChanged(nameof(HasSelectedStep));
@@ -123,8 +130,11 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
         OnPropertyChanged(nameof(ExpectedOverlay));
         OnPropertyChanged(nameof(CommonState));
         OnPropertyChanged(nameof(OutputPolicy));
-        OnPropertyChanged(nameof(ActiveRegion));
-        OnPropertyChanged(nameof(ActiveRegionPosition));
+        if (regionsChanged)
+        {
+            OnPropertyChanged(nameof(ActiveRegion));
+            OnPropertyChanged(nameof(ActiveRegionPosition));
+        }
     }
 
     public void Dispose()
@@ -154,6 +164,34 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
         return preview;
     }
 
+    private static bool RefreshRows<T>(ResettableObservableCollection<T> rows, IEnumerable<T> items, bool refreshLabels = false)
+    {
+        var next = ReuseUnchangedRows(rows, items, refreshLabels);
+        if (ReferenceEquals(next, rows)) return false;
+        rows.ReplaceAll(next);
+        return true;
+    }
+
+    // Re-evaluate live dependencies on every refresh, but only allocate a new list at the first difference.
+    private static IReadOnlyList<T> ReuseUnchangedRows<T>(IReadOnlyList<T> current, IEnumerable<T> items, bool refreshLabels = false)
+    {
+        List<T>? changed = null;
+        var index = 0;
+        foreach (var item in items)
+        {
+            if (!refreshLabels && index < current.Count && EqualityComparer<T>.Default.Equals(current[index], item))
+                changed?.Add(current[index]);
+            else
+            {
+                changed ??= current.Take(index).ToList();
+                changed.Add(item);
+            }
+            index++;
+        }
+        if (changed is not null) return changed;
+        return index == current.Count ? current : current.Take(index).ToArray();
+    }
+
     private IEnumerable<SelectedToolInputItem> CreateInputs(SelectedToolWorkspaceProjection projection)
     {
         if (projection.Step is not { } step)
@@ -163,12 +201,11 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
 
         var requiredContracts = step.InputContract
             .Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var rowCount = Math.Max(
-            step.MinimumInputCount,
-            Math.Max(step.InputEntityIds.Count, requiredContracts.Length));
-        for (var index = 0; index < rowCount; index++)
+        var ports = step.FlowInputs;
+        for (var index = 0; index < ports.Count; index++)
         {
-            var entityId = step.InputEntityIds.ElementAtOrDefault(index) ?? string.Empty;
+            var port = ports[index];
+            var entityId = port.EntityId;
             var artifact = projection.Artifacts.FirstOrDefault(item =>
                 string.Equals(item.Id, entityId, StringComparison.OrdinalIgnoreCase));
             yield return new SelectedToolInputItem(
@@ -190,14 +227,15 @@ public sealed class SelectedToolWorkspaceViewModel : INotifyPropertyChanged, IDi
                     StringComparison.OrdinalIgnoreCase))
             {
                 Preview = GetPreview($"input:{index}", entityId, requiredContracts.ElementAtOrDefault(index) ?? string.Empty),
-                Choices = CreateInputChoices(projection, index, entityId).ToArray()
+                Choices = ReuseUnchangedRows(Inputs.ElementAtOrDefault(index)?.Choices ?? [], CreateInputChoices(projection, port))
             };
         }
     }
 
-    private IEnumerable<SelectedToolInputChoice> CreateInputChoices(SelectedToolWorkspaceProjection projection, int index, string currentEntityId)
+    private IEnumerable<SelectedToolInputChoice> CreateInputChoices(SelectedToolWorkspaceProjection projection, ToolWorkbenchFlowInputItem port)
     {
-        if (projection.Step is not { } step || step.FlowInputs.ElementAtOrDefault(index) is not { } port) yield break;
+        var step = port.Step;
+        var currentEntityId = port.EntityId;
         foreach (var artifact in projection.Artifacts)
         {
             var isCurrent = string.Equals(artifact.Id, currentEntityId, StringComparison.OrdinalIgnoreCase);

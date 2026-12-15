@@ -524,6 +524,46 @@ internal static class ViewerDisplaySettingsViewModelVerification
                 && strideProxy.CoarseInteractionGridEdgeCount == 4
                 && strideProxy.SurfaceEdgeCount == 4,
                 $"triangles={strideProxy.TriangleCount}|edges={strideProxy.EdgeCount}|gridEdges={strideProxy.GridEdgeCount}|mediumGridEdges={strideProxy.InteractionGridEdgeCount}|coarseGridEdges={strideProxy.CoarseInteractionGridEdgeCount}|surfaceEdges={strideProxy.SurfaceEdgeCount}");
+            const int denseGridSide = 210;
+            const int denseGridStride = 3;
+            const int denseGridFirstRow = 7;
+            const int denseGridFirstColumn = 11;
+            const int denseGridQuadsPerRow = denseGridSide - 1;
+            const int denseGridQuadCount = denseGridQuadsPerRow * denseGridQuadsPerRow;
+            var denseGridPoints = Enumerable.Range(0, denseGridSide)
+                .SelectMany(row => Enumerable.Range(0, denseGridSide)
+                    .Select(column => GridPoint(
+                        denseGridFirstRow + row * denseGridStride,
+                        denseGridFirstColumn + column * denseGridStride)))
+                .ToArray();
+            var denseProxy = C3DHeightGridRenderProxy.Create(denseGridPoints, denseGridStride);
+            Check(
+                "render proxy dense strided grid topology",
+                denseProxy.TriangleCount == 2 * denseGridQuadCount
+                && denseProxy.GridEdgeCount == 2 * denseGridSide * denseGridQuadsPerRow
+                && CountUniqueEdges(denseProxy.GridEdgeIndices) == denseProxy.GridEdgeCount
+                && Enumerable.Range(0, denseGridQuadCount).All(quad =>
+                {
+                    var topLeft = quad / denseGridQuadsPerRow * denseGridSide + quad % denseGridQuadsPerRow;
+                    var topRight = topLeft + 1;
+                    var bottomLeft = topLeft + denseGridSide;
+                    var bottomRight = bottomLeft + 1;
+                    return denseProxy.TriangleIndices.AsSpan(quad * 6, 6).SequenceEqual(
+                        [topLeft, bottomLeft, topRight, topRight, bottomLeft, bottomRight]);
+                })
+                && Enumerable.Range(0, denseProxy.GridEdgeCount).All(edge =>
+                {
+                    var first = denseGridPoints[denseProxy.GridEdgeIndices[edge * 2]];
+                    var second = denseGridPoints[denseProxy.GridEdgeIndices[edge * 2 + 1]];
+                    return Math.Abs(first.Row - second.Row) + Math.Abs(first.Column - second.Column)
+                        == denseGridStride;
+                }),
+                $"origin=({denseGridFirstRow},{denseGridFirstColumn})|stride={denseGridStride}|points={denseGridPoints.Length}|triangles={denseProxy.TriangleCount}|gridEdges={denseProxy.GridEdgeCount}");
+            Check(
+                "render proxy honors cancellation",
+                Throws<OperationCanceledException>(() =>
+                    C3DHeightGridRenderProxy.Create(denseGridPoints, denseGridStride, new CancellationToken(true))),
+                "pre-cancelled dense grid");
             var sampledEdgeProxy = C3DHeightGridRenderProxy.Create(
                 Enumerable.Range(0, 5)
                     .SelectMany(row => Enumerable.Range(0, 5).Select(column => GridPoint(row, column)))
@@ -1176,6 +1216,19 @@ internal static class ViewerDisplaySettingsViewModelVerification
         var a = C3DHeightFieldSnapshot.CreateForVerification("source.cache", 3, 3, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
         var b = C3DHeightFieldSnapshot.CreateForVerification("source.cache", 3, 3, [101, 102, 103, 104, 105, 106, 107, 108, 109]);
         a.SaveC3D(path);
+        var cycle = Enumerable.Range(0, 5).Select(i => Path.Combine(root, $"cycle-{i}.C3D")).ToArray();
+        foreach (var file in cycle) a.SaveC3D(file);
+        C3DSourceLoadCache.Clear();
+        var firstPass = cycle.Select(file => C3DSourceLoadCache.GetOrLoad(file, 256)).ToArray();
+        var secondPass = cycle.Select(file => C3DSourceLoadCache.GetOrLoad(file, 256)).ToArray();
+        check("cyclic scan keeps the four resident grids", !ReferenceEquals(firstPass[0], secondPass[0])
+            && firstPass.Zip(secondPass).Skip(1).All(pair => ReferenceEquals(pair.First, pair.Second)),
+            "five sources, four resident hits after one refault");
+        var otherDensity = C3DSourceLoadCache.GetOrLoad(cycle[4], 128);
+        check("render density is part of the grid key", !ReferenceEquals(otherDensity, secondPass[4]), "128 vs 256");
+        C3DSourceLoadCache.Clear();
+        check("clear removes both retained grids and eviction history",
+            !ReferenceEquals(secondPass[4], C3DSourceLoadCache.GetOrLoad(cycle[4], 256)), "fresh grid");
         var stamp = File.GetLastWriteTimeUtc(path);
         var original = C3DSourceLoadCache.GetOrLoad(path, 256);
         a.SaveC3D(path);

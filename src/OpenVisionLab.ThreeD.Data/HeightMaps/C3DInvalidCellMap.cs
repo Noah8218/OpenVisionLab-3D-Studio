@@ -48,11 +48,7 @@ public sealed class C3DInvalidCellMap
     public static C3DInvalidCellMap Create(C3DHeightFieldSnapshot source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return CreateCore(
-            source.Width,
-            source.Height,
-            source.Values.Span,
-            source.MissingCount);
+        return source.InvalidCells;
     }
 
     internal static C3DInvalidCellMap CreateSignedDelta(
@@ -143,8 +139,11 @@ public sealed class C3DInvalidCellMap
         writer.Write(width);
         writer.Write(height);
         writer.Write(packedBits.Length);
-        writer.Write(packedBits);
         writer.Flush();
-        return Convert.ToHexString(SHA256.HashData(stream.ToArray()));
+        // Preserve the BinaryWriter header while streaming the bitmap without two large copies.
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        digest.AppendData(stream.GetBuffer(), 0, checked((int)stream.Length));
+        digest.AppendData(packedBits);
+        return Convert.ToHexString(digest.GetHashAndReset());
     }
 }

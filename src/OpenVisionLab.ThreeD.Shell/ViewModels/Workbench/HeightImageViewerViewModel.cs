@@ -561,7 +561,8 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
                     Path.GetFullPath(path),
                     entityId,
                     unit,
-                    frameId),
+                    frameId,
+                    cancellationToken),
                 cancellationToken));
 
     public bool ShowSignedDeltaArtifact(C3DSignedHeightDeltaArtifact artifact)
@@ -694,7 +695,7 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
         {
             var source = await loadSourceAsync(cancellation.Token);
             var nextFrame = await Task.Run(
-                () => C3DHeightImageFrame.Create(source, cancellation.Token),
+                () => C3DHeightImageFrame.GetOrCreate(source, cancellation.Token),
                 cancellation.Token);
 
             if (generation != loadGeneration || cancellation.Token.IsCancellationRequested)
@@ -854,6 +855,13 @@ public sealed class HeightImageViewerViewModel : INotifyPropertyChanged, IDispos
     public void SetHeightDisplayContext(string workspace, string mapId, string mapName)
     {
         if (heightDisplayWorkspace == workspace && heightDisplayMapId == mapId && heightDisplayMapName == mapName) return;
+        // The sample caption changes before its data arrives. Restore the range on the new data only.
+        if (workspace == "validate" && heightDisplayWorkspace == workspace && heightDisplayMapId == mapId
+            && heightLegendEditStart is null && !HasRangeError && !heightDisplayOptions.IsRangeDragActive)
+        {
+            heightDisplayMapName = mapName;
+            return;
+        }
         RememberHeightDisplayRange();
         heightDisplayWorkspace = workspace;
         heightDisplayMapId = mapId;

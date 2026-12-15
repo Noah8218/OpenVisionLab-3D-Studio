@@ -45,10 +45,20 @@ public sealed partial class OpenVisionThreeDViewerControl
         languageRefresh.Cancel();
         sourceUnloadCancellation.MarkLoaded();
         viewerEventSubscription.Attach();
-        if (Viewport.OpenGL.RenderContextProvider is { RenderContextHandle: var handle } && handle != IntPtr.Zero)
-            Viewport.RenderTrigger = RenderTrigger.TimerBased;
+        RestoreViewportRenderTrigger();
         UpdateOrientationTriad();
         RequestVisibleFrame();
+    }
+
+    private void RestoreViewportRenderTrigger()
+    {
+        // Validation uses explicit FBO draws. SharpGL's automatic bitmap conversion induces full collections.
+        if (IsDisposed || !viewerEventSubscription.IsAttached
+            || Viewport.OpenGL.RenderContextProvider is not { RenderContextHandle: var handle } || handle == IntPtr.Zero)
+            return;
+
+        Viewport.RenderTrigger = viewModel.HeightDisplayWorkspace == "validate"
+            ? RenderTrigger.Manual : RenderTrigger.TimerBased;
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -606,7 +616,9 @@ public sealed partial class OpenVisionThreeDViewerControl
     public void SetHeightDisplayContext(string workspace, string mapId, string mapName)
     {
         VerifyHostDispatcherAccess(nameof(SetHeightDisplayContext));
+        var previous = viewModel.HeightDisplayWorkspace;
         hostOperations.SetHeightDisplayContext(workspace, mapId, mapName);
+        if (previous != viewModel.HeightDisplayWorkspace) RestoreViewportRenderTrigger();
     }
 
     public void SetHeightDisplayLinked(bool linked)

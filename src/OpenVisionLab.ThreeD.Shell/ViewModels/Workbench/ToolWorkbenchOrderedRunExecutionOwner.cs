@@ -262,13 +262,10 @@ internal sealed class ToolWorkbenchOrderedRunExecutionOwner : IDisposable
                     publishedOutputs[step.OutputEntityId] = (step.Id, document.CreateStepExecutionContext(step.Id), null, null);
                 clearTeachingOutputs?.Invoke();
             }
-            summary = localize(
-                $"저장된 레시피 {document.Steps.Count}단계 순차 실행 중",
-                $"Running {document.Steps.Count} saved current-recipe step(s) in order.");
-            NotifyStateChanged();
 
             try
             {
+                // Running was announced at gate entry. Publish the summary with the updated steps.
                 summary = localize(
                     $"저장된 레시피 {document.Steps.Count}단계 순차 실행 중",
                     $"Running {document.Steps.Count} saved current-recipe step(s) in order.");

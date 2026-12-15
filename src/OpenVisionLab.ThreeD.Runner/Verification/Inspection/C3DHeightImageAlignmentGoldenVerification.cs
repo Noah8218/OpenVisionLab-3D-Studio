@@ -385,6 +385,39 @@ internal static class C3DHeightImageAlignmentGoldenVerification
         var sharedPitch = Enumerable.Repeat(10d, width * height).ToArray();
         CopyPattern(correct, sharedPitch, width, height, new ToolRecipeGridRectangle(0, 0, height, width), pitch, 0);
         Reject("pitch", sharedPitch, "translation X", "NotEvaluated");
+        var originalLimits = spec.TranslationLimits;
+        var pitchSource = spec.Moving;
+        var wide = JsonSerializer.SerializeToElement(new { minX = 0, maxX = 55, minY = -7, maxY = 6 });
+        spec.TranslationLimits = wide;
+        spec.VerificationMark = JsonSerializer.SerializeToElement(new
+        {
+            selectionId = "selection.verification", templateRow = secondary.Row, templateColumn = secondary.Column,
+            templateRowCount = secondary.RowCount, templateColumnCount = secondary.ColumnCount, translationLimits = wide
+        });
+        var uncheckedPitch = Replay("shared-pitch-control", sharedPitch);
+        checks.Add(("shared pitch within both limits", uncheckedPitch.Exit == 0
+            && uncheckedPitch.Lines.Any(l => l.StartsWith("Pose|translation=47,-5|", StringComparison.Ordinal))));
+        JsonElement Target(string hash, int column = 81) => JsonSerializer.SerializeToElement(new
+        {
+            policy.maxResidualPixels, policy.maxAngleDifferenceDegrees, policy.minBaselinePixels,
+            policy.minRegionIntersectionOverUnion, policy.minFiniteFraction,
+            expectedTargetCell = new { roiId = "pad-141", column, row = 34, movingSha256 = hash }
+        });
+        spec.PoseAgreement = Target(pitchSource.ContentSha256);
+        Reject("shared-pitch-guard", sharedPitch, "expectedTargetCell", "Rejected");
+        Reject("stale-target", null, "expectedTargetCell");
+        spec.PoseAgreement = Target(validSource.ContentSha256, width);
+        Reject("outside-target", null, "expectedTargetCell");
+        spec.PoseAgreement = Target(validSource.ContentSha256);
+        Accept("target-recovery");
+        var blocked = TrackingPreview.Load(Path.Combine(directory, "shared-pitch-guard.json"));
+        var targetPreview = TrackingPreview.Load(Path.Combine(directory, "target-recovery.json"));
+        checks.Add(("target preview rejects and restores", !blocked.Accepted && blocked.MovingPoints.Count == 0
+            && blocked.RecordedMean is null && targetPreview.Accepted && targetPreview.RoiId == "pad-141"
+            && targetPreview.RecordedMean is null));
+        spec.PoseAgreement = JsonSerializer.SerializeToElement(policy);
+        spec.TranslationLimits = originalLimits;
+        spec.VerificationMark = validMark;
         var doubled = (double[])correct.Clone();
         CopyPattern(correct, doubled, width, height, secondary with { Column = secondary.Column + 7, Row = secondary.Row + 1 },
             secondary.Column + 7 + pitch, secondary.Row + 1);
@@ -618,6 +651,38 @@ internal static class C3DHeightImageAlignmentGoldenVerification
         checks.Add(("review needs external digest", RunnerCommandRouter.Run(
             [specKey, settings, "--check-tracking-record", record, "--report", Path.Combine(review, "bad.txt")]) == 2));
         CheckRecord("reopened", settings, digest, true);
+        // Recompute the receipt so these cases exercise coordinate consistency, not just file identity.
+        void RejectRecord(string name, Action<System.Text.Json.Nodes.JsonObject> edit)
+        {
+            var changed = System.Text.Json.Nodes.JsonNode.Parse(saved)!.AsObject();
+            edit(changed);
+            var copy = Path.Combine(review, name + ".json");
+            File.WriteAllText(copy, changed.ToJsonString());
+            var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(copy)));
+            CheckRecord(name, settings, sha, false, copy);
+            var preview = TrackingPreview.Load(settings, copy, sha);
+            checks.Add(($"preview {name}", !preview.Accepted && preview.FromRecord
+                && preview.MovingPoints.Count == 0 && preview.RecordedMean is null));
+        }
+        RejectRecord("neighbor-roi", o =>
+        {
+            foreach (var p in o["movingCorners"]!.AsArray()) p!["X"] = p["X"]!.GetValue<double>() + 32;
+        });
+        RejectRecord("inverse-shift", o => o["inverseCorners"]![0]!["X"] = 71);
+        RejectRecord("inverse-absent", o => o.Remove("inverseCorners"));
+        RejectRecord("wrong-region", o => o["roles"]!["region"] = "pad-171");
+        RejectRecord("anchor-shift", o => o["primary"]!["Pose"]!["TranslationX"] = 8);
+        RejectRecord("check-shift", o => o["secondary"]!["Pose"]!["TranslationY"] = 2);
+        RejectRecord("neighbor-mark", o =>
+        {
+            var pose = o["secondary"]!["Pose"]!;
+            foreach (var field in new[] { "CenterX", "TranslationX", "BoundingX" })
+                pose[field] = pose[field]!.GetValue<double>() + 4;
+        });
+        RejectRecord("wrong-overlap", o => o["agreement"]!["RegionIntersectionOverUnion"] = 1);
+        var restored = TrackingPreview.Load(settings, record, digest);
+        checks.Add(("preview restored", restored.Accepted && restored.FromRecord && restored.RoiId == "pad-141"
+            && restored.MovingPoints.Count == 4 && restored.RecordedMean.HasValue && File.ReadAllBytes(record).SequenceEqual(saved)));
         CheckRecord("wrong-digest", settings, new string('0', 64), false);
         CheckRecord("changed-input", Path.Combine(directory, "shifted.json"), digest, false);
         var original = File.ReadAllText(settings);
@@ -653,11 +718,11 @@ internal static class C3DHeightImageAlignmentGoldenVerification
                 "--report", Path.Combine(review, "refused.txt")]) == 5 && !File.Exists(refused)));
         CheckRecord("recovery", settings, digest, true);
 
-        void CheckRecord(string name, string spec, string sha, bool valid)
+        void CheckRecord(string name, string spec, string sha, bool valid, string? copy = null)
         {
             var output = Path.Combine(review, name + ".txt");
             var code = RunnerCommandRouter.Run(
-                [specKey, spec, "--check-tracking-record", record, "--tracking-sha256", sha, "--report", output]);
+                [specKey, spec, "--check-tracking-record", copy ?? record, "--tracking-sha256", sha, "--report", output]);
             var lines = File.ReadAllText(output);
             checks.Add(($"tracking {name}", code == (valid ? 0 : 5)
                 && lines.Contains(valid ? "status=Current" : "status=Rejected", StringComparison.Ordinal)

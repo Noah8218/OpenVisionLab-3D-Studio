@@ -23,6 +23,9 @@
             <DockPanel DockPanel.Dock="Top" Background="{DynamicResource ThreeD.StudioChromeBrush}" Height="44">
                 <ui:Button DockPanel.Dock="Right" Click="Close_Click" Margin="0,6,10,6" chrome:WindowChrome.IsHitTestVisibleInChrome="True"
                            Content="{app:ThreeDText Key=ThreeD.PadReview.Close, Korean='닫기', English='Close'}"/>
+                <ui:Button x:Name="EditLabels" DockPanel.Dock="Right" Margin="0,6,8,6" chrome:WindowChrome.IsHitTestVisibleInChrome="True"
+                           Click="EditLabels_Click" IsEnabled="{Binding CanEditLabels}" Visibility="{Binding InList, Converter={StaticResource Show}}"
+                           Content="{app:ThreeDText Key=ThreeD.PadLabels.Edit, Korean='라벨 작성', English='Edit labels'}"/>
                 <TextBlock DockPanel.Dock="Left" Text="{app:ThreeDText Key=ThreeD.PadReview.Title, Korean='패드 검증', English='Pad validation'}" FontWeight="SemiBold"
                            FontSize="16" Margin="18,0" VerticalAlignment="Center"/>
                 <TextBlock x:Name="StatusText" Text="{Binding Status}" Style="{StaticResource Caption}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
@@ -169,7 +172,21 @@
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
                                     </Viewbox>
-                                    <TextBlock x:Name="DetailLocation" Text="{Binding Location}" TextWrapping="Wrap" Margin="0,6,0,8"/>
+                                    <TextBlock x:Name="DetailLocation" Text="{Binding Location}" TextWrapping="Wrap" Margin="0,6,0,8">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding InViewer}" Value="True"/>
+                                                            <Condition Binding="{Binding HasMap}" Value="False"/>
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                     <Border Background="{DynamicResource ThreeD.DividerBrush}" Height="1" Margin="0,0,0,8"/>
                                     <TextBlock Text="{app:ThreeDText Key=ThreeD.PadReview.Mean, Korean='평균 두께', English='Mean thickness'}" Style="{StaticResource Caption}"/>
                                     <TextBlock x:Name="DetailValue" Text="{Binding Mean}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>

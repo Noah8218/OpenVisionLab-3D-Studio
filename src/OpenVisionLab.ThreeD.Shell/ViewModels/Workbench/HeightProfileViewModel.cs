@@ -43,6 +43,9 @@ public sealed class HeightProfileViewModel : INotifyPropertyChanged, IDisposable
     ];
 
     private IOpenVisionThreeDViewerHost? viewerHost;
+    private ViewerHostState? notificationState;
+    private (ViewerHostProfileState Profile, bool HasInput)? lastValidationProfile;
+    private ViewerHostState? BindingState => isDisposed ? null : notificationState ?? viewerHost?.HostState;
     private bool isDisposed;
     private readonly RelayCommand profileActionCommand;
     private readonly RelayCommand traceCursorCommand;
@@ -64,7 +67,7 @@ public sealed class HeightProfileViewModel : INotifyPropertyChanged, IDisposable
     public bool ProfileVisible => Profile.Visible;
     public bool ProfileBodyVisible => Profile.Visible && !Profile.IsCollapsed;
     public bool ProfileHasEndpoints => Profile.HasEndpoints;
-    public bool ProfileHasInput => viewerHost?.HostState.C3DSampleVisible == true;
+    public bool ProfileHasInput => BindingState?.C3DSampleVisible == true;
     public bool ProfileAllSamplesMissing => Profile.HasEndpoints && Profile.ValidSampleCount == 0;
     public bool ProfileIsPicking => Profile.IsPicking;
     public bool ProfileIsCollapsed => Profile.Visible && Profile.IsCollapsed;
@@ -75,7 +78,7 @@ public sealed class HeightProfileViewModel : INotifyPropertyChanged, IDisposable
 
     private bool CanExecute(ViewerHeightProfileAction action) => action switch
     {
-        ViewerHeightProfileAction.Begin or ViewerHeightProfileAction.Repick => viewerHost?.HostState.C3DSampleVisible == true,
+        ViewerHeightProfileAction.Begin or ViewerHeightProfileAction.Repick => BindingState?.C3DSampleVisible == true,
         ViewerHeightProfileAction.Cancel => Profile.IsPicking,
         ViewerHeightProfileAction.Clear or ViewerHeightProfileAction.ToggleCollapsed => Profile.Visible,
         _ => Profile.HasEndpoints && !Profile.IsPicking
@@ -141,6 +144,7 @@ public sealed class HeightProfileViewModel : INotifyPropertyChanged, IDisposable
         }
 
         isDisposed = true;
+        lastValidationProfile = null;
         if (viewerHost is { } host)
         {
             host.HostStateChanged -= OnHostStateChanged;
@@ -152,20 +156,31 @@ public sealed class HeightProfileViewModel : INotifyPropertyChanged, IDisposable
     }
 
     private ViewerHostProfileState Profile =>
-        viewerHost?.HostState.Profile ?? ViewerHostProfileState.Empty;
+        BindingState?.Profile ?? ViewerHostProfileState.Empty;
 
     private void OnHostStateChanged(object? sender, ViewerHostStateChangedEventArgs args)
     {
-        if (isDisposed || (args.PropertyName != nameof(ViewerHostState.Profile) && args.PropertyName != nameof(ViewerHostState.C3DSampleVisible)))
+        if (isDisposed) return;
+        var validation = args.State.Presentation.HeightDisplayWorkspace == "validate";
+        if (!validation) lastValidationProfile = null;
+        if (args.PropertyName is not (nameof(ViewerHostState.Profile) or nameof(ViewerHostState.C3DSampleVisible))) return;
+
+        if (validation)
         {
-            return;
+            var current = (args.State.Profile, args.State.C3DSampleVisible);
+            if (lastValidationProfile == current) return;
+            lastValidationProfile = current;
         }
 
-        profileActionCommand.RaiseCanExecuteChanged();
-        traceCursorCommand.RaiseCanExecuteChanged();
-        foreach (var propertyName in BindingPropertyNames)
+        // Pin only for this notification. A nested update must invalidate the older snapshot.
+        notificationState = args.State;
+        try
         {
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+            profileActionCommand.RaiseCanExecuteChanged();
+            traceCursorCommand.RaiseCanExecuteChanged();
+            foreach (var propertyName in BindingPropertyNames)
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         }
+        finally { notificationState = null; }
     }
 }

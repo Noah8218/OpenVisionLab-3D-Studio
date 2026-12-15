@@ -176,8 +176,8 @@ public sealed record InspectionSection(
         var unit = InspectionRunRecordReports.EvidenceUnit(Unit);
         if (unit.Length == 0) unit = "단위 미확인";
         return FormattableString.Invariant($"""
-            <figure><figcaption>측정 단면 · X 열 {Rectangle.Column}–{(long)Rectangle.Column + Rectangle.ColumnCount - 1} · Y 행 {Rectangle.Row} · {Samples.Length}개</figcaption>
-            <svg viewBox="0 0 680 200" role="img" aria-label="측정 단면 · U축 위치와 H축 높이" style="width:100%">
+            <figure><figcaption>측정 Profile · X 열 {Rectangle.Column}–{(long)Rectangle.Column + Rectangle.ColumnCount - 1} · Y 행 {Rectangle.Row} · {Samples.Length}개</figcaption>
+            <svg viewBox="0 0 680 200" role="img" aria-label="측정 Profile · U축 위치와 H축 높이" style="width:100%">
             <path d="M24 14V184H656" fill="none" stroke="#718596"/>
             <path d="{curve}" fill="none" stroke="#006d78" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
             <text x="4" y="20">H</text><text x="662" y="190">U</text></svg>

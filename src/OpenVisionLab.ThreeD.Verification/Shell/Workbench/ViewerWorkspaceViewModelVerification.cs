@@ -116,6 +116,47 @@ internal static class ViewerWorkspaceViewModelVerification
                 owner.GetMainViewerCandidate("OUTPUT.A")?.Id == "output.a"
                 && owner.GetViewerWorkspaceCandidate("OUTPUT.B")?.Id == "output.b");
 
+            var workspaceItems = owner.ViewerWorkspaceCandidates;
+            var mainItems = owner.MainViewerCandidates;
+            targets = allTargets.Select(item => item with { }).ToArray();
+            notifications.Clear();
+            owner.ReconcileViewerWorkspaceContents();
+            owner.RefreshInspectionDataView();
+            Check("unchanged projection preserves both ItemsSource references across repeated notifications",
+                ReferenceEquals(workspaceItems, owner.ViewerWorkspaceCandidates) && ReferenceEquals(mainItems, owner.MainViewerCandidates)
+                && notifications.Contains(nameof(owner.ViewerWorkspaceCandidates)) && notifications.Contains(nameof(owner.MainViewerCandidates))
+                && selection.Current == initialSelection);
+
+            var first = allTargets[0];
+            foreach (var (field, changed) in new[]
+            {
+                (nameof(first.Id), first with { Id = "OUTPUT.A" }),
+                (nameof(first.DisplayName), first with { DisplayName = "Updated" }),
+                (nameof(first.C3DPath), first with { C3DPath = sourcePath + ".new" }),
+                (nameof(first.Contract), first with { Contract = "C3D" }),
+                (nameof(first.State), first with { State = "Changed" }),
+                (nameof(first.IsSource), first with { IsSource = true })
+            })
+            {
+                targets = [changed, .. allTargets.Skip(1)];
+                var main = owner.MainViewerCandidates;
+                var workspace = owner.ViewerWorkspaceCandidates;
+                Check($"a change to {field} refreshes both projections",
+                    !ReferenceEquals(mainItems, main) && !ReferenceEquals(workspaceItems, workspace)
+                    && new[] { main[0], workspace[0] }.All(item =>
+                        item.Id == changed.Id && item.DisplayName == changed.DisplayName && item.SourcePath == changed.C3DPath
+                        && item.Contract == changed.Contract && item.State == changed.State && item.IsSource == changed.IsSource));
+                targets = allTargets;
+                workspaceItems = owner.ViewerWorkspaceCandidates;
+                mainItems = owner.MainViewerCandidates;
+            }
+            targets = allTargets.Reverse().ToArray();
+            Check("candidate order changes refresh both projections",
+                owner.ViewerWorkspaceCandidates[0].Id == "output.c" && owner.MainViewerCandidates[0].Id == "output.c");
+            targets = allTargets;
+            mainItems = owner.MainViewerCandidates;
+            workspaceItems = owner.ViewerWorkspaceCandidates;
+
             sourceReady = true;
             Check("ready source with missing file does not expose native image", !owner.OpenHeightImageCommand.CanExecute(null));
             sourcePath = Path.Combine(reportDirectory, "native-grid-presence-only.fixture");
@@ -125,6 +166,8 @@ internal static class ViewerWorkspaceViewModelVerification
                 && owner.ViewerWorkspaceCandidates[0].SourcePath == sourcePath
                 && owner.MainViewerCandidates.All(item => item.Kind == ViewerWorkspaceCandidateKind.ThreeDArtifact)
                 && owner.OpenHeightImageCommand.CanExecute(null));
+            Check("adding only the native height image preserves the main ItemsSource",
+                !ReferenceEquals(workspaceItems, owner.ViewerWorkspaceCandidates) && ReferenceEquals(mainItems, owner.MainViewerCandidates));
             session.SetLayout(ViewerWorkspaceLayout.Single);
             session.ResetContentPins();
             owner.SplitViewerVerticallyCommand.Execute(null);
@@ -236,6 +279,12 @@ internal static class ViewerWorkspaceViewModelVerification
                 && owner.GetViewerWorkspaceCandidate(owner.EffectiveAuxiliaryViewerContentId)?.SourcePath == inspectionPath
                 && !owner.HasInspectionStep && !owner.CanShowOutputCompareViewer
                 && owner.IsInspectionInputView && !owner.HasEffectiveSignedDeltaOutput);
+            workspaceItems = owner.ViewerWorkspaceCandidates;
+            mainItems = owner.MainViewerCandidates;
+            owner.RefreshInspectionFileContext();
+            Check("repeated inspection refresh preserves candidate references and teaching pins",
+                ReferenceEquals(workspaceItems, owner.ViewerWorkspaceCandidates) && ReferenceEquals(mainItems, owner.MainViewerCandidates)
+                && teachingPins == (session.MainContentId, session.AuxiliaryContentId, session.Layout));
             inspectionInput = (true, null);
             owner.RefreshInspectionFileContext();
             Check("empty inspection selection hides the teaching geometry and preserves teaching pins",

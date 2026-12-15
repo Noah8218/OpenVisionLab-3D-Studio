@@ -36,6 +36,7 @@ internal static class ShellPerformanceMatrixSmoke
         var workbench = shell.Workbench;
         var dispatcher = context.Window.Dispatcher;
         var rows = new List<object>();
+        var probeRender = input.TryGetProperty("probeRender", out var renderOption) && renderOption.GetBoolean();
         var heartbeatGaps = new List<double>();
         var lastTick = Stopwatch.GetTimestamp();
         EventHandler heartbeat = (_, _) =>
@@ -49,17 +50,39 @@ internal static class ShellPerformanceMatrixSmoke
         var rawPath = Path.Combine(root, "samples.jsonl");
         using var raw = new StreamWriter(rawPath, append: false) { AutoFlush = true };
         void Write(object row) { rows.Add(row); raw.WriteLine(JsonSerializer.Serialize(row)); }
-        async Task Settle()
+        async Task Settle(RenderProbe? probe = null)
         {
-            await dispatcher.InvokeAsync(context.Window.UpdateLayout, DispatcherPriority.Loaded, cancellationToken);
+            var queued = probe is null ? 0 : Stopwatch.GetTimestamp();
+            if (probe is null)
+                await dispatcher.InvokeAsync(context.Window.UpdateLayout, DispatcherPriority.Loaded, cancellationToken);
+            else
+                await dispatcher.InvokeAsync(() =>
+                {
+                    var start = Stopwatch.GetTimestamp();
+                    context.Window.UpdateLayout();
+                    probe.Record("layoutQueue", queued, start);
+                    probe.Record("layout", start, Stopwatch.GetTimestamp());
+                }, DispatcherPriority.Loaded, cancellationToken);
             var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            EventHandler rendered = (_, _) => frame.TrySetResult();
+            var requested = probe is null ? 0 : Stopwatch.GetTimestamp();
+            long callback = 0;
+            EventHandler rendered = (_, _) =>
+            {
+                if (probe is not null && callback == 0) callback = Stopwatch.GetTimestamp();
+                frame.TrySetResult();
+            };
             // Continuous pane rendering can starve ContextIdle even while input is responsive.
             CompositionTarget.Rendering += rendered;
             try
             {
                 context.Window.InvalidateVisual();
                 await frame.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+                if (probe is not null)
+                {
+                    var resumed = Stopwatch.GetTimestamp();
+                    probe.Record("wpfWait", requested, callback);
+                    probe.Record("wpfResume", callback, resumed);
+                }
             }
             finally { CompositionTarget.Rendering -= rendered; }
         }
@@ -85,32 +108,56 @@ internal static class ShellPerformanceMatrixSmoke
             await Settle();
             using var process = Process.GetCurrentProcess();
             var cpuBefore = process.TotalProcessorTime;
-            heartbeatGaps.Clear();lastTick = Stopwatch.GetTimestamp();
-            var started = Stopwatch.StartNew();
-            double? operationMilliseconds = null;
-            double? inputReadyMilliseconds = null;
+            heartbeatGaps.Clear();
+            var probe = probeRender ? new RenderProbe() : null;
+            // One clock for the WPF callback measurements and the independent presentation trace.
+            var allocatedBefore = GC.GetTotalAllocatedBytes();
+            var pausedBefore = GC.GetTotalPauseDuration();
+            var gen2Before = GC.CollectionCount(2);
+            var startQpc = lastTick = Stopwatch.GetTimestamp();
+            long? operationEndQpc = null;
+            long? firstWpfAfterOperationQpc = null;
+            long? settledQpc = null;
+            long? expectedStartQpc = null;
+            long? expectedEndQpc = null;
             int renderedFrames = 0;
-            double? firstRenderAfterOperationMs = null;
             double lastRenderMs = 0;
             double maximumRenderWaitMs = 0;
             void CountFrame(object? sender, EventArgs args)
             {
-                var now = started.Elapsed.TotalMilliseconds;
-                if (operationMilliseconds.HasValue) firstRenderAfterOperationMs ??= now;
+                var timestamp = Stopwatch.GetTimestamp();
+                var now = Stopwatch.GetElapsedTime(startQpc, timestamp).TotalMilliseconds;
+                if (operationEndQpc.HasValue) firstWpfAfterOperationQpc ??= timestamp;
                 maximumRenderWaitMs = Math.Max(maximumRenderWaitMs, now - lastRenderMs);
                 lastRenderMs = now;
                 renderedFrames++;
             }
             CompositionTarget.Rendering += CountFrame;
+            if (probe is not null)
+            {
+                context.Viewer.FrameTimingForSmoke += probe.Record;
+                dispatcher.Hooks.OperationStarted += probe.Started;
+                dispatcher.Hooks.OperationCompleted += probe.Completed;
+            }
             string? error = null;
             bool passed;
             try
             {
-                await run();operationMilliseconds = started.Elapsed.TotalMilliseconds;
+                await run();
+                operationEndQpc = Stopwatch.GetTimestamp();
                 if (id == "PF03")
                     await dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background, cancellationToken).Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
-                await Settle();
-                passed = expected();
+                await Settle(probe);
+                settledQpc = Stopwatch.GetTimestamp();
+                expectedStartQpc = Stopwatch.GetTimestamp();
+                try
+                {
+                    passed = expected();
+                }
+                finally
+                {
+                    expectedEndQpc = Stopwatch.GetTimestamp();
+                }
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -119,25 +166,57 @@ internal static class ShellPerformanceMatrixSmoke
             finally
             {
                 CompositionTarget.Rendering -= CountFrame;
+                if (probe is not null)
+                {
+                    context.Viewer.FrameTimingForSmoke -= probe.Record;
+                    dispatcher.Hooks.OperationStarted -= probe.Started;
+                    dispatcher.Hooks.OperationCompleted -= probe.Completed;
+                }
             }
-            started.Stop();
+            var endQpc = Stopwatch.GetTimestamp();
+            var gcPauseMs = (GC.GetTotalPauseDuration() - pausedBefore).TotalMilliseconds;
+            var allocatedBytes = GC.GetTotalAllocatedBytes() - allocatedBefore;
+            var gen2Collections = GC.CollectionCount(2) - gen2Before;
+            var elapsedMs = Stopwatch.GetElapsedTime(startQpc, endQpc).TotalMilliseconds;
+            double? Milliseconds(long? tick) => tick is { } value ? Stopwatch.GetElapsedTime(startQpc, value).TotalMilliseconds : null;
+            var operationMilliseconds = Milliseconds(operationEndQpc);
+            var firstRenderAfterOperationMs = Milliseconds(firstWpfAfterOperationQpc);
             var tailGap = Stopwatch.GetElapsedTime(lastTick).TotalMilliseconds;
+            var windowDispatcherTicks = heartbeatGaps.Count;
+            var windowMaximumDispatcherGapMs = Math.Max(
+                Stopwatch.GetElapsedTime(lastTick, endQpc).TotalMilliseconds,
+                windowDispatcherTicks == 0 ? 0 : heartbeatGaps.Max());
+            long? inputQueuedQpc = null;
+            long? inputStartedQpc = null;
+            long? inputCompletedQpc = null;
+            double? inputWaitMs = null;
+            double? inputResumeMs = null;
+            double? inputReadyMilliseconds = null;
             if (id is "PF04" or "PF08-selection" || action is "open-initial-recipe" or "open-recipe-only")
             {
-                var inputProbe = Stopwatch.StartNew();
-                await dispatcher.InvokeAsync(() => { }, DispatcherPriority.Input, cancellationToken)
+                var probeQueued = Stopwatch.GetTimestamp();
+                var probeStarted = await dispatcher.InvokeAsync<long>(Stopwatch.GetTimestamp, DispatcherPriority.Input, cancellationToken)
                     .Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
-                inputReadyMilliseconds = started.Elapsed.TotalMilliseconds + inputProbe.Elapsed.TotalMilliseconds;
+                var probeCompleted = Stopwatch.GetTimestamp();
+                inputQueuedQpc = probeQueued;
+                inputStartedQpc = probeStarted;
+                inputCompletedQpc = probeCompleted;
+                inputWaitMs = Stopwatch.GetElapsedTime(probeQueued, probeStarted).TotalMilliseconds;
+                inputResumeMs = Stopwatch.GetElapsedTime(probeStarted, probeCompleted).TotalMilliseconds;
+                inputReadyMilliseconds = elapsedMs + Stopwatch.GetElapsedTime(probeQueued, probeCompleted).TotalMilliseconds;
             }
             process.Refresh();
             if (!passed) failures++;
             Write(new
             {
-                id, action, iteration, passed, elapsedMs = started.Elapsed.TotalMilliseconds,
+                id, action, iteration, passed, elapsedMs, startQpc, operationEndQpc, firstWpfAfterOperationQpc, endQpc,
+                settledQpc, expectedStartQpc, expectedEndQpc, inputQueuedQpc, inputStartedQpc, inputCompletedQpc, inputWaitMs, inputResumeMs,
                 inputReadyMs = inputReadyMilliseconds, renderedFrames, firstRenderAfterOperationMs, maximumRenderWaitMs,
-                operationMs = operationMilliseconds, presentationMs = operationMilliseconds is { } completed ? started.Elapsed.TotalMilliseconds - completed : (double?)null,
+                operationMs = operationMilliseconds, presentationMs = operationMilliseconds is { } completed ? elapsedMs - completed : (double?)null,
                 maximumDispatcherGapMs = Math.Max(tailGap, heartbeatGaps.Count == 0 ? 0 : heartbeatGaps.Max()),
                 dispatcherTicks = heartbeatGaps.Count, cpuMs = (process.TotalProcessorTime - cpuBefore).TotalMilliseconds,
+                windowDispatcherTicks, windowMaximumDispatcherGapMs,
+                allocatedBytes, gcPauseMs, gen2Collections,
                 privateBytes = process.PrivateMemorySize64, workingSetBytes = process.WorkingSet64,
                 managedBytes = GC.GetTotalMemory(false), handles = process.HandleCount, threads = process.Threads.Count,
                 workspace = shell.SelectedWorkspaceMode.ToString(), source = context.Viewer.CurrentC3DSourcePath,
@@ -146,6 +225,8 @@ internal static class ShellPerformanceMatrixSmoke
                 workbench.LastStepSelectionMilliseconds, workbench.LastToolSelectionMilliseconds, workbench.LastRecipeRefreshMilliseconds,
                 detail = detail?.Invoke(), error
             });
+            if (probe is not null)
+                Write(new { kind = "render-timing", operationId = id, action, iteration, startQpc, endQpc, spans = probe.Spans });
         }
         Task Action(Action action) { action();return Task.CompletedTask; }
         void Execute(System.Windows.Input.ICommand command, object? parameter = null)
@@ -182,10 +263,11 @@ internal static class ShellPerformanceMatrixSmoke
                 kind = "boundary", sourceCommit = typeof(ShellPerformanceMatrixSmoke).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
                     .FirstOrDefault(item => item.Key == "OpenVisionSourceCommit")?.Value,
                 method = "Actual Shell EXE, scripted bound commands/WPF controls; command-to-layout-and-next-WPF-frame, not Computer Use or photon latency.",
-                timingPolicy = "Descriptive timing; no new performance pass threshold. Input-priority16ms dispatcher heartbeat includes OS, GC and renderer work.",
+                timingPolicy = "Descriptive timing with no new performance pass threshold. The 16 ms Input-priority dispatcher heartbeat includes OS, GC and renderer work. Window ticks and maximum gap cover startQpc through endQpc, including the final partial gap. Legacy ticks and maximum gap may include heartbeat ticks during the input probe.",
                 dpi = VisualTreeHelper.GetDpi(context.Window).DpiScaleX, width = context.Window.ActualWidth, height = context.Window.ActualHeight,
                 rendering = "WPF Rendering callbacks. Maximum wait includes action start to first callback. Physical frame drops and OS file cache state are unknown.",
-                processId = Environment.ProcessId, isolateFirstInput, initialSource = context.Viewer.CurrentC3DSourcePath
+                processId = Environment.ProcessId, application = Path.GetFileName(Environment.ProcessPath),
+                qpcFrequency = Stopwatch.Frequency, isolateFirstInput, initialSource = context.Viewer.CurrentC3DSourcePath
             });
             if (isolateFirstInput)
             {
@@ -567,23 +649,206 @@ internal static class ShellPerformanceMatrixSmoke
                 await Open(PathFor("recipe"));
                 workbench.SetValidationSetSources(input.GetProperty("batchSources").EnumerateArray().Select(item => item.GetString()!));
                 Execute(shell.SelectWorkspaceCommand, ShellWorkspaceMode.Validate);
+                await context.ValidationDisplayTask().WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
                 await Settle();
                 var baseline = State();
                 var list = Descendants<ValidationSamplesView>(context.Workbench).Single(view => view.IsVisible).SamplesList;
                 if (!list.IsEnabled || !list.IsVisible) throw new InvalidOperationException("Validation sample list is not reachable.");
                 var samples = workbench.ValidationSetSamples.ToArray();
                 if (samples.Length < 2) throw new InvalidDataException("Sample selection requires two distinct inputs.");
+                var memory = input.TryGetProperty("probeMemory", out var memoryOption) && memoryOption.GetBoolean()
+                    ? new SelectionMemoryProbe(context) : null;
+                if (memory is not null) Write(memory.Sample("initial"));
                 for (var iteration = 0; iteration < Repetitions("sample", 5); iteration++)
                 foreach (var sample in samples)
                 {
                     if (ReferenceEquals(sample, workbench.SelectedValidationSetSample)) continue;
+                    var returnedWhilePending = false;
+                    double selectionMs = 0;
                     await Measure("PF08-selection", Path.GetFileName(sample.SourcePath), iteration,
-                        () => dispatcher.InvokeAsync(() => list.SetCurrentValue(Selector.SelectedItemProperty, sample),
-                            DispatcherPriority.Input, cancellationToken).Task,
+                        async () =>
+                        {
+                            var pending = await dispatcher.InvokeAsync(() =>
+                            {
+                                var start = Stopwatch.GetTimestamp();
+                                list.SetCurrentValue(Selector.SelectedItemProperty, sample);
+                                selectionMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                                var display = context.ValidationDisplayTask();
+                                returnedWhilePending = !display.IsCompleted && list.IsEnabled;
+                                return display;
+                            }, DispatcherPriority.Input, cancellationToken);
+                            await pending.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
+                        },
                         () => ReferenceEquals(list.SelectedItem, sample) && ReferenceEquals(workbench.SelectedValidationSetSample, sample)
                             && string.Equals(context.Viewer.CurrentC3DSourcePath, sample.SourcePath, StringComparison.OrdinalIgnoreCase)
                             && !workbench.IsValidationSetRunning && State() == baseline,
-                        () => new { selection = list.Name, sample.SourcePath, executions = ExecutionCount() });
+                        () => new { selection = list.Name, sample.SourcePath, selectionMs, returnedWhilePending, executions = ExecutionCount() });
+                    if (memory is not null) Write(memory.Sample("selection"));
+                }
+
+                if (memory is not null)
+                {
+                    await Task.Delay(1000, cancellationToken);
+                    await Settle();
+                    Write(memory.Sample("idle"));
+                    if (input.TryGetProperty("collectAfterSelection", out var collect) && collect.GetBoolean())
+                    {
+                        // Diagnostic process only. Never insert a collection into a timed selection.
+                        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
+                        Write(memory.Sample("collected"));
+                    }
+                    if (State() != baseline || workbench.IsValidationSetRunning)
+                        throw new InvalidOperationException("Memory sampling changed the validation state.");
+                }
+
+                if (input.TryGetProperty("probeHeightDemand", out var heightDemand) && heightDemand.GetBoolean())
+                {
+                    var original = workbench.SelectedValidationSetSample ?? throw new InvalidOperationException("No validation sample selected.");
+                    var other = samples.First(row => !ReferenceEquals(row, original));
+                    var image = workbench.HeightImageViewer;
+                    var timeout = TimeSpan.FromSeconds(5);
+
+                    string CheckDisplay(ValidationSetSampleRow row, bool split)
+                    {
+                        if (!shell.IsValidateWorkspaceSelected || !ReferenceEquals(list.SelectedItem, row)
+                            || !ReferenceEquals(workbench.SelectedValidationSetSample, row) || workbench.IsValidationSetRunning
+                            || State() != baseline || !workbench.MainViewerPane.IsThreeD
+                            || !context.Viewer.TryGetCurrentC3DSourceBinding(row.SourcePath, out var binding))
+                            throw new InvalidOperationException($"Validation selection, 3D source or recipe changed unexpectedly for {row.FileName}.");
+
+                        if (split)
+                        {
+                            if (!workbench.IsSplitVerticalViewerLayout || !workbench.AuxiliaryViewerPane.IsHeight
+                                || !ReferenceEquals(workbench.AuxiliaryViewerPane.HeightImage, image)
+                                || image.IsLoading || image.Frame is not { } frame
+                                || !string.Equals(frame.SourcePath, row.SourcePath, StringComparison.OrdinalIgnoreCase)
+                                || binding.ContentSha256.Length != 64
+                                || !string.Equals(frame.SourceContentSha256, binding.ContentSha256, StringComparison.OrdinalIgnoreCase))
+                                throw new InvalidOperationException($"Split height image does not match the 3D source for {row.FileName}.");
+                        }
+                        else if (!workbench.IsSingleViewerLayout || image.IsLoading || image.Frame is not null)
+                            throw new InvalidOperationException($"Single 3D retained a hidden height image for {row.FileName}.");
+                        return binding.ContentSha256;
+                    }
+
+                    CheckDisplay(original, split: false);
+                    Execute(workbench.OpenHeightImageCommand);
+                    await image.ObservedLoadTask.WaitAsync(timeout, cancellationToken);
+                    var originalSha256 = CheckDisplay(original, split: true);
+
+                    list.SetCurrentValue(Selector.SelectedItemProperty, other);
+                    await context.ValidationDisplayTask().WaitAsync(timeout, cancellationToken);
+                    await image.ObservedLoadTask.WaitAsync(timeout, cancellationToken);
+                    var otherSha256 = CheckDisplay(other, split: true);
+
+                    Execute(workbench.SetSingleViewerLayoutCommand);
+                    list.SetCurrentValue(Selector.SelectedItemProperty, original);
+                    if (image.IsLoading || image.Frame is not null)
+                        throw new InvalidOperationException("Changing the single 3D selection did not detach the previous height image.");
+                    await context.ValidationDisplayTask().WaitAsync(timeout, cancellationToken);
+                    CheckDisplay(original, split: false);
+                    Write(new { id = "PF08-height-demand", passed = true, originalSha256, otherSha256, executions = ExecutionCount() });
+                }
+
+                if (input.TryGetProperty("probeSelection", out var probe) && probe.GetBoolean())
+                {
+                    Task SelectSample(ValidationSetSampleRow row)
+                    {
+                        list.SetCurrentValue(Selector.SelectedItemProperty, row);
+                        var task = context.ValidationDisplayTask();
+                        if (!list.IsEnabled || task.IsCompleted || context.Viewer.CurrentC3DSourcePath is not null)
+                            throw new InvalidOperationException("The new selection must return with its previous image detached.");
+                        return task;
+                    }
+
+                    var first = samples.First(row => !ReferenceEquals(row, workbench.SelectedValidationSetSample));
+                    var second = workbench.SelectedValidationSetSample!;
+                    const int burstSize = 11;
+                    var burst = new Task[burstSize];
+                    var allocatedBeforeBurst = GC.GetTotalAllocatedBytes();
+                    for (var index = 0; index < burstSize; index++)
+                        burst[index] = SelectSample(index % 2 == 0 ? first : second);
+                    await Task.WhenAll(burst).WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
+                    var burstAllocatedBytes = GC.GetTotalAllocatedBytes() - allocatedBeforeBurst;
+                    await Settle();
+                    if (!ReferenceEquals(workbench.SelectedValidationSetSample, first)
+                        || !string.Equals(context.Viewer.CurrentC3DSourcePath, first.SourcePath, StringComparison.OrdinalIgnoreCase)
+                        || State() != baseline || workbench.IsValidationSetRunning)
+                        throw new InvalidOperationException("A superseded sample replaced the final selection.");
+
+                    var reviewViewport = (SharpGL.WPF.OpenGLControl)context.Viewer.FindName("Viewport");
+                    var reviewCamera = context.Viewer.CaptureCameraState();
+                    var reviewDraws = 0;
+                    var width = context.Window.Width;
+                    var height = context.Window.Height;
+                    var initialSize = reviewViewport.RenderSize;
+                    var draw = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    void CountReviewDraw(object? sender, SharpGL.WPF.OpenGLRoutedEventArgs args)
+                    {
+                        reviewDraws++;
+                        draw.TrySetResult();
+                    }
+
+                    async Task WaitForReviewDraw()
+                    {
+                        await draw.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+                        await Settle();
+                        if (reviewViewport.RenderTrigger != SharpGL.RenderTrigger.Manual)
+                            throw new InvalidOperationException("Validation re-enabled automatic rendering.");
+                        draw = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    }
+
+                    reviewViewport.OpenGLDraw += CountReviewDraw;
+                    try
+                    {
+                        if (!context.Viewer.TryApplyCameraState(reviewCamera with { YawDegrees = reviewCamera.YawDegrees + 1 }))
+                            throw new InvalidOperationException("Validation camera change rejected.");
+                        await WaitForReviewDraw();
+                        if (!context.Viewer.TryApplyCameraState(reviewCamera))
+                            throw new InvalidOperationException("Validation camera restore rejected.");
+                        await WaitForReviewDraw();
+                        context.Window.Width = width - 48;
+                        context.Window.Height = height - 32;
+                        await WaitForReviewDraw();
+                        if (reviewViewport.RenderSize == initialSize)
+                            throw new InvalidOperationException("Validation viewport did not resize.");
+                        context.Window.Width = width;
+                        context.Window.Height = height;
+                        await WaitForReviewDraw();
+                        if (reviewViewport.RenderSize != initialSize || context.Viewer.CurrentC3DSourcePath != first.SourcePath
+                            || State() != baseline)
+                            throw new InvalidOperationException("Validation did not restore the original viewport and source.");
+                    }
+                    finally
+                    {
+                        reviewViewport.OpenGLDraw -= CountReviewDraw;
+                        context.Window.Width = width;
+                        context.Window.Height = height;
+                    }
+
+                    var badPath = Path.Combine(root, $"truncated-{Guid.NewGuid():N}.C3D");
+                    await File.WriteAllBytesAsync(badPath, new byte[8], cancellationToken);
+                    workbench.SetValidationSetSources([first.SourcePath, badPath, second.SourcePath]);
+                    await context.ValidationDisplayTask().WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
+                    var bad = workbench.ValidationSetSamples.Single(row => row.SourcePath == badPath);
+                    await SelectSample(bad).WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
+                    if (context.Viewer.CurrentC3DSourcePath is not null || State() != baseline)
+                        throw new InvalidOperationException("Unreadable input retained stale validation evidence.");
+                    var retry = workbench.ValidationSetSamples.Single(row => row.SourcePath == first.SourcePath);
+                    await SelectSample(retry).WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
+                    if (!string.Equals(context.Viewer.CurrentC3DSourcePath, first.SourcePath, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("Validation evidence did not recover after a failed read.");
+
+                    var leaving = SelectSample(workbench.ValidationSetSamples.Single(row => row.SourcePath == second.SourcePath));
+                    Execute(shell.SelectWorkspaceCommand, ShellWorkspaceMode.Teach);
+                    await leaving.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
+                    await Settle();
+                    if (!shell.IsAuthoringWorkspaceSelected || State() != baseline
+                        || !string.Equals(context.Viewer.CurrentC3DSourcePath, workbench.Source.Path, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("Validation replaced the teaching source after navigation.");
+                    if (reviewViewport.RenderTrigger != SharpGL.RenderTrigger.TimerBased)
+                        throw new InvalidOperationException("Teaching did not restore the Viewer timer.");
+                    Write(new { id = "PF08-selection-recovery", passed = true, burstSize, burstAllocatedBytes, reviewDraws, executions = ExecutionCount() });
                 }
             }
 
@@ -676,6 +941,77 @@ internal static class ShellPerformanceMatrixSmoke
             File.WriteAllText(reportPath, JsonSerializer.Serialize(new { passed = failures == 0, failures, selectedGroups, rows, boundary = "Bounded local scripted performance investigation; no SDK qualification, whole-View acceptance, physical latency or long-duration leak guarantee." }, new JsonSerializerOptions { WriteIndented = true }));
         }
         return failures == 0;
+    }
+
+    private sealed class RenderProbe
+    {
+        private readonly Dictionary<DispatcherOperation, long> starts = new();
+        public List<object> Spans { get; } = [];
+
+        public void Record(string phase, long start, long end) => Spans.Add(new { phase, start, end });
+
+        public void Started(object? sender, DispatcherHookEventArgs args) =>
+            starts[args.Operation] = Stopwatch.GetTimestamp();
+
+        public void Completed(object? sender, DispatcherHookEventArgs args)
+        {
+            var end = Stopwatch.GetTimestamp();
+            if (starts.Remove(args.Operation, out var start) && Stopwatch.GetElapsedTime(start, end).TotalMilliseconds >= 16)
+                Record($"dispatcher-{args.Operation.Priority}", start, end);
+        }
+    }
+
+    private sealed class SelectionMemoryProbe(ShellSmokeScenarioContext context)
+    {
+        private readonly ObservedObjects frames = new();
+        private readonly ObservedObjects displays = new();
+        private readonly ObservedObjects bitmaps = new();
+        private int sequence;
+
+        public object Sample(string phase)
+        {
+            using var process = Process.GetCurrentProcess();
+            var image = context.ViewModel.Workbench.HeightImageViewer;
+            var frame = image.Frame;
+            var display = image.DisplayFrame;
+            var viewport = (SharpGL.WPF.OpenGLControl)context.Viewer.FindName("Viewport");
+            var bitmap = (viewport.Content as Image)?.Source as System.Windows.Media.Imaging.BitmapSource;
+            var gc = GC.GetGCMemoryInfo();
+            var loh = gc.GenerationInfo[3];
+            return new
+            {
+                kind = "selection-memory", sequence = sequence++, phase,
+                privateBytes = process.PrivateMemorySize64, workingSetBytes = process.WorkingSet64,
+                managedBytes = GC.GetTotalMemory(false), gen2Count = GC.CollectionCount(2),
+                gcIndex = gc.Index, generation = gc.Generation, committedBytes = gc.TotalCommittedBytes,
+                heapBytes = gc.HeapSizeBytes, fragmentedBytes = gc.FragmentedBytes,
+                lohBytes = loh.SizeAfterBytes, lohFragmentedBytes = loh.FragmentationAfterBytes,
+                height = frames.Observe(frame), pixels = displays.Observe(display), surface = bitmaps.Observe(bitmap),
+                heightValueBytes = (long)(frame?.DisplayValues.Length ?? 0) * sizeof(double),
+                displayPixelBytes = display?.Bgra32Pixels.Length ?? 0,
+                surfacePixelBytes = bitmap is null ? 0L : ((long)bitmap.PixelWidth * bitmap.Format.BitsPerPixel + 7) / 8 * bitmap.PixelHeight,
+                validationHeights = context.ViewModel.Workbench.CaptureValidationHeightMemory(),
+                viewer = context.Viewer.CaptureC3DMemoryForSmoke()
+            };
+        }
+
+        // Store counts in the report, never the objects or the weak handles themselves.
+        private sealed class ObservedObjects
+        {
+            private readonly List<WeakReference<object>> references = [];
+            private int observed;
+
+            public object Observe(object? current)
+            {
+                references.RemoveAll(reference => !reference.TryGetTarget(out _));
+                if (current is not null && !references.Any(reference => reference.TryGetTarget(out var value) && ReferenceEquals(value, current)))
+                {
+                    references.Add(new WeakReference<object>(current));
+                    observed++;
+                }
+                return new { observed, alive = references.Count, present = current is not null };
+            }
+        }
     }
 
     private static IEnumerable<T> Descendants<T>(DependencyObject owner) where T : DependencyObject

@@ -253,9 +253,10 @@ public sealed class FilterPairTests : IDisposable
     private JsonNode VerifyLabels()
     {
         var plan = JsonNode.Parse(File.ReadAllText(Labels))!;
-        for (int i = 0; i < 3; i++)
+        var samples = plan["samples"]!.AsArray();
+        for (int i = 0; i < samples.Count; i++)
         {
-            var item = plan["samples"]![i]!;
+            var item = samples[i]!;
             item["specimen"] = $"private-{i}";
             item["lot"] = "private-<script>";
             item["labelOrigin"] = "synthetic";
@@ -284,9 +285,51 @@ public sealed class FilterPairTests : IDisposable
         Assert.DoesNotContain("Wilson 95%", File.ReadAllText(Output));
     }
 
-    private void Fixture(bool changedLimits = false, bool reuseTeachingSource = false, bool distinctFiles = false)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MedianCellReviewUsesOnlyTheSuppliedOriginalAndChecksChangedCount(bool wrongCount)
     {
-        var source = C3DHeightFieldSnapshot.CreateForVerification("private-source", 6, 6, Enumerable.Repeat(10d, 36).ToArray());
+        var values = Enumerable.Repeat(10d, 36).ToArray();
+        values[3 * 6 + 1] = 50;
+        var source = C3DHeightFieldSnapshot.CreateForVerification("private-source", 6, 6, values);
+        Fixture(single: source);
+        var original = Path.Combine(root, "relocated.c3d");
+        source.SaveC3D(original);
+        Assert.False(File.Exists(Path.Combine(root, "private.c3d")));
+        if (wrongCount)
+        {
+            var path = Path.Combine(Records, "A-1.json");
+            var record = JsonNode.Parse(File.ReadAllText(path))!;
+            var count = record["Steps"]![0]!["Metrics"]![0]!["Value"]!;
+            Assert.Equal(1d, count.GetValue<double>());
+            count.ReplaceWith(2);
+            File.WriteAllText(path, record.ToJsonString());
+        }
+        Create();
+        VerifyLabels();
+        void Locate() => FilterPairReport.Compare(Records, Raw, Median, null, Labels, original, Output);
+        if (wrongCount)
+        {
+            Assert.Throws<InvalidDataException>(Locate);
+            Assert.False(File.Exists(Output));
+            return;
+        }
+
+        Locate();
+        var html = File.ReadAllText(Output);
+        Assert.Contains("X 1, Y 3", html);
+        Assert.Contains("Z 50", html);
+        Assert.Contains("Z 10", html);
+        Assert.DoesNotContain("private", html);
+        Assert.DoesNotContain("relocated", html);
+        Assert.Equal(source.ContentSha256, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(original))));
+    }
+
+    private void Fixture(bool changedLimits = false, bool reuseTeachingSource = false, bool distinctFiles = false,
+        C3DHeightFieldSnapshot? single = null)
+    {
+        var source = single ?? C3DHeightFieldSnapshot.CreateForVerification("private-source", 6, 6, Enumerable.Repeat(10d, 36).ToArray());
         var path = Path.Combine(root, "private.c3d");
         source.SaveC3D(path);
         var binding = new ToolRecipeSelectionSourceBinding("C3D", source.ContentSha256, 6, 6);
@@ -305,13 +348,15 @@ public sealed class FilterPairTests : IDisposable
                 new(source.EntityId, "private", "C3D", source.Unit, source.FrameId, path, source.ByteLength, source.ContentSha256, 6, 6),
                 [], raw ? [step] : [filter, step], [selection]);
             ToolRecipeDocumentStore.Save(raw ? Raw : Median, recipe, out var recipeHash);
-            foreach (char sample in distinctFiles ? "CAB" : "ABC")
+            var median = single is not null && !raw ? ToolRecipeFilterExecution.Execute(recipe, filter.Id) : null;
+            foreach (char sample in single is not null ? "A" : distinctFiles ? "CAB" : "ABC")
             {
                 var sourcePath = distinctFiles
                     ? Path.Combine(root, "private-samples", sample switch { 'A' => "Z-3.c3d", 'B' => "M & 2.c3d", _ => "A-1.c3d" })
                     : path;
-                var hash = reuseTeachingSource && sample == 'A' ? source.ContentSha256 : new string(sample, 64);
-                var input = raw ? hash : new string('D', 64);
+                var hash = single is not null || reuseTeachingSource && sample == 'A' ? source.ContentSha256 : new string(sample, 64);
+                var input = raw ? hash : median?.Output?.ContentSha256 ?? new string('D', 64);
+                var changed = median?.Result.Metrics.Single(m => m.Name == "Changed sample count").Value ?? 4;
                 var verdict = !raw && sample == 'C' ? ResultStatus.NotRun : (sample == 'A') == raw ? ResultStatus.Fail : ResultStatus.Pass;
                 var result = new InspectionRunStepResult(variant, step.Id, step.ToolId, "private", step.InputEntityIds, step.OutputEntityId,
                     verdict, "private", 0, [new("PeakToValley", MetricKind.Deviation, verdict == ResultStatus.Fail ? 40 : 0, source.Unit, null)], [])
@@ -322,7 +367,7 @@ public sealed class FilterPairTests : IDisposable
                     SemanticFingerprint = ToolRecipeHeightMeasurementExecution.CalculateSemanticFingerprint(step, input, source.Unit, source.FrameId, [selection])
                 };
                 var prep = new InspectionRunStepResult(0, filter.Id, filter.ToolId, "private", filter.InputEntityIds, filter.OutputEntityId,
-                    ResultStatus.Pass, "private", 0, [new("Changed sample count", MetricKind.Count, 4, "count", null)], []) { OutputContentSha256 = input };
+                    ResultStatus.Pass, "private", 0, [new("Changed sample count", MetricKind.Count, changed, "count", null)], []) { OutputContentSha256 = input };
                 InspectionRunRecordJson.Write(Path.Combine(Records, $"{sample}-{variant}.json"),
                     new(InspectionRunRecord.CurrentSchemaVersion, $"private-{sample}-{variant}", DateTimeOffset.UnixEpoch,
                         new("tool-recipe", recipe.SchemaVersion, "private", recipeHash),

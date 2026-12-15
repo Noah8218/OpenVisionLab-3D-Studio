@@ -166,6 +166,9 @@ public sealed partial class OpenVisionThreeDViewerControl
         return true;
     }
 
+    /// <summary>Horizontal clearance for Top and vertical clearance for orthographic fits, in DIPs.</summary>
+    public Size WorkspaceFitInset { get; init; }
+
     private bool TryFitCurrentC3DOrthographic(string status, bool forceTopView = false)
     {
         if (!viewModel.C3DSampleVisible || c3dSample is null)
@@ -176,11 +179,17 @@ public sealed partial class OpenVisionThreeDViewerControl
         var renderProxy = GetC3DRenderProxy();
         var positions = GetC3DRenderPositions(renderProxy);
         var topView = forceTopView || viewModel.IsTopOrthographicView;
+        var width = Math.Max(1.0, Viewport.ActualWidth);
+        var height = Math.Max(1.0, Viewport.ActualHeight);
+        // The toolbar covers the top of ISO and Top. The cube also covers wide grids in Top.
+        // Limit the reserved space in narrow split panes and retain the normal 1.12 fit padding.
+        var fitWidth = topView ? Math.Clamp(width - 2 * WorkspaceFitInset.Width, width * 0.6, width / 1.12) : width / 1.12;
+        var fitHeight = Math.Clamp(height - 2 * WorkspaceFitInset.Height, height * 0.6, height / 1.12);
         var fit = CameraMath.FitOrthographicPositions(
             positions,
             topView ? 0.0 : viewModel.YawDegrees,
             topView ? 90.0 : viewModel.PitchDegrees,
-            Math.Max(1.0, Viewport.ActualWidth) / Math.Max(1.0, Viewport.ActualHeight));
+            fitWidth / fitHeight, padding: height / fitHeight);
         viewModel.ApplyTopOrthographicFit(fit.Target, fit.Height, fit.Distance, status, preserveOrientation: !topView);
         lastSourceAutoFit = CaptureCameraState();
         return true;

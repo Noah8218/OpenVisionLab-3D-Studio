@@ -54,8 +54,22 @@ internal static class ToolTwoPointLineWorkbenchVerification
             var firstStep = workbench.SelectedPipelineStep!;
             var secondStep = workbench.PipelineSteps.Single(step => step.Id == "step.line.b");
             var secondRouteBefore = secondStep.InputEntityIdsText;
+            var firstInputs = firstStep.FlowInputs;
+            var secondaryInputs = firstStep.SecondaryFlowInputs;
+            var cancelChanges = 0;
+            void CountCancelChanges(object? sender, EventArgs args) => cancelChanges++;
+            workbench.CancelFlowConnectionCommand.CanExecuteChanged += CountCancelChanges;
             workbench.BeginFlowConnectionCommand.Execute(secondSelection.Id);
+            Check("arming a connection retains both input lists and enables the input slot",
+                ReferenceEquals(firstInputs, firstStep.FlowInputs) && ReferenceEquals(secondaryInputs, firstStep.SecondaryFlowInputs)
+                && ReferenceEquals(firstInputs[1], secondaryInputs.Single()) && workbench.ConnectFlowOutputCommand.CanExecute(firstInputs[1]),
+                firstStep.InputEntityIdsText);
             workbench.ConnectFlowOutputCommand.Execute(firstStep.FlowInputs[1]);
+            workbench.CancelFlowConnectionCommand.CanExecuteChanged -= CountCancelChanges;
+            Check("a route change replaces the input snapshot and only pending transitions refresh cancel",
+                firstInputs[1].EntityId == firstSelection.Id && firstStep.SecondaryFlowInputs.Single().EntityId == secondSelection.Id
+                && cancelChanges == 2 && !workbench.CancelFlowConnectionCommand.CanExecute(null),
+                $"route={firstStep.InputEntityIdsText};cancelChanges={cancelChanges}");
             Check("point-set port changes only input slot 1 and never runs inspection",
                 firstStep.InputEntityIds.SequenceEqual([source.EntityId, secondSelection.Id])
                 && secondStep.InputEntityIdsText == secondRouteBefore && !workbench.HasPendingFlowConnection
@@ -119,7 +133,9 @@ internal static class ToolTwoPointLineWorkbenchVerification
                 && workbench.IsTwoPointLinePreviewPublished && ReferenceEquals(workbench.CurrentTwoPointLineOutput, publishedB)
                 && ReferenceEquals(lastDisplayed, publishedB) && workbench.RunLog.Count == logsBeforeRestore, workbench.TwoPointLineExecutionSummary);
             var displaysBeforeMetadata = displayCount;
+            var siblingInputs = firstStep.FlowInputs;
             workbench.SelectedPipelineStep!.ToolName = "Renamed picked line";
+            Check("renaming a sibling retains unrelated flow inputs", ReferenceEquals(siblingInputs, firstStep.FlowInputs), firstStep.InputEntityIdsText);
             workbench.RecipeName = "Renamed picked-line recipe";
             Check("picked-line metadata preserves both published outputs", workbench.TryGetPublishedTwoPointLineOutput("derived.line.a", out _)
                 && workbench.TryGetPublishedTwoPointLineOutput("derived.line.b", out _) && displayCount == displaysBeforeMetadata

@@ -92,6 +92,8 @@ internal static class PadReviewVerification
         header.PadReviewRequested += (_, _) => requests++;
         command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, command));
         check(lang + " menu", command.IsEnabled && requests == 1, $"{validate.Header} > {command.Header} requests={requests}");
+        string? finished = null;
+        var editorOpened = 0;
         var window = new PadReviewWindow(field =>
         {
             picks.Add(field);
@@ -103,6 +105,11 @@ internal static class PadReviewVerification
                 "Source" => sourcePick is null ? null : [sourcePick],
                 _ => throw new InvalidOperationException($"Unexpected picker {field}")
             };
+        }, owner =>
+        {
+            editorOpened++;
+            check(lang + " review hidden during labeling", owner.Content is UIElement { Visibility: Visibility.Hidden }, "owner content");
+            return finished;
         });
         try
         {
@@ -175,7 +182,7 @@ internal static class PadReviewVerification
                     FrameworkElement[] targets = state == "viewer"
                         ? [slot, Find<ButtonBase>("BackToList"), Find<ButtonBase>("PreviousPad"), Find<ButtonBase>("NextPad"),
                             Find<ButtonBase>("FitPad"), Find<ButtonBase>("FitAllPads"), Find<ContentControl>("ViewerMenu"), Find<ButtonBase>("LocateSource")]
-                        : [pads, query, scope, load];
+                        : [pads, query, scope, load, Find<ButtonBase>("EditLabels")];
                     var outside = targets.Where(Painted).Where(e => e.ActualWidth <= 0 || e.ActualHeight <= 0
                         || !viewport.Contains(Bounds(e))).Select(e => e.Name).ToArray();
                     if (state == "viewer")
@@ -183,7 +190,7 @@ internal static class PadReviewVerification
                         AssertState(name + " viewer controls", !Painted(list) && Painted(viewerPanel) && targets.All(Painted)
                             && slot.Content is OpenVisionThreeDViewerControl, $"slot={Bounds(slot)}, disconnected WPF only");
                     }
-                    else if (state == "empty")
+                    else if (state is "empty" or "authoring")
                     {
                         bool collapsed = false;
                         for (DependencyObject? v = pads; v != null; v = VisualTreeHelper.GetParent(v))
@@ -193,7 +200,7 @@ internal static class PadReviewVerification
                     }
                     else
                     {
-                        AssertState(name + " active controls", targets.All(Painted), "all four controls");
+                        AssertState(name + " active controls", targets.All(Painted), "review and label controls");
                         var item = (FrameworkElement)pads.ItemContainerGenerator.ContainerFromIndex(0);
                         foreach (var column in new[] { "Expected", "Actual", "Category" })
                         {
@@ -217,14 +224,18 @@ internal static class PadReviewVerification
                 }
             }
 
+            var editLabels = Find<ButtonBase>("EditLabels");
             await Capture("empty");
+            AssertState("no labeling without records", !editLabels.IsEnabled, Details());
             Click("RecipeBrowse");
             await Settle();
-            Click("LabelsBrowse");
-            await Settle();
             Click("RecordsBrowse");
+            await Settle();
+            AssertState("labeling before results", editLabels.IsEnabled && !load.IsEnabled && pads.Items.Count == 0, Details());
+            await Capture("authoring");
+            Click("LabelsBrowse");
             await Settle(() => load.IsEnabled);
-            AssertState("selection idle", picks.SequenceEqual(["Recipe", "Labels", "Records"]) && pads.Items.Count == 0, string.Join(",", picks));
+            AssertState("selection idle", picks.SequenceEqual(["Recipe", "Records", "Labels"]) && pads.Items.Count == 0, string.Join(",", picks));
             Click("LoadReview");
             await Settle(() => pads.Items.Count > 0);
             var summary = Text("PadSummary");
@@ -234,6 +245,18 @@ internal static class PadReviewVerification
             AssertState("pad rates", compact.Contains("2/8") && compact.Contains("1/4"), summary);
             AssertState("file counts separate", !string.IsNullOrWhiteSpace(files) && files != summary, files);
             await Capture("issues");
+            Click("EditLabels");
+            await Settle();
+            AssertState("cancel editor retains original review", editorOpened == 1 && session.Loaded && summary == Text("PadSummary")
+                && surface.Visibility == Visibility.Visible, Details());
+            finished = labels;
+            Click("EditLabels");
+            await Settle();
+            AssertState("completed labels selected but not reviewed", editorOpened == 2 && !session.Loaded
+                && session.LabelPath == labels && load.IsEnabled && pads.Items.Count == 0 && executions == 0, Details());
+            Click("LoadReview");
+            await Settle(() => pads.Items.Count > 0);
+            AssertState("explicit review after authoring", session.Loaded && summary == Text("PadSummary"), Details());
             async Task ViewerClick(string name)
             {
                 Click(name);
@@ -260,6 +283,7 @@ internal static class PadReviewVerification
             AssertState("P7 source and overlay", ActivePad("P7", selectedA), Details());
             await Capture("viewer");
             var control = slot.Content as OpenVisionThreeDViewerControl ?? throw new InvalidDataException("Missing pad viewer.");
+            AssertState("pad legend starts collapsed", control.HostState.Presentation.HeightDisplayOptions.IsCollapsed, Details());
             var first = control.CaptureCameraState();
 
             AssertState("toolbar outside viewport", ((FrameworkElement)control.FindName("ViewerToolbarActions")).Visibility == Visibility.Collapsed && Find<ContentControl>("ViewerMenu").Content is not null, Details());
@@ -296,12 +320,14 @@ internal static class PadReviewVerification
             await ViewerClick("NextPad"); // P6 has a failed measurement.
             AssertState("no stale viewer on absent ROI", session.Selected?.Pad.Name == "P6" && !session.HasMap
                 && slot.Content is null, Details());
+            AssertState("one missing position message", Find<TextBlock>("DetailLocation").Visibility == Visibility.Collapsed
+                && Text("ViewerMessage").Length > 0, Details());
             var rowBeforeBack = session.Selected;
             await ViewerClick("BackToList");
             AssertState("back retains selection and totals", list.Visibility == Visibility.Visible
                 && viewerPanel.Visibility != Visibility.Visible && ReferenceEquals(pads.SelectedItem, rowBeforeBack)
                 && pads.Items.Count == 7 && Text("PadSummary") == summary && Text("FileSummary") == files
-                && !open.IsEnabled && slot.Content is null, Details());
+                && !open.IsEnabled && slot.Content is null && Find<TextBlock>("DetailLocation").Visibility == Visibility.Visible, Details());
             query.Text = "P1";
             await Settle();
             pads.SelectedIndex = 0;

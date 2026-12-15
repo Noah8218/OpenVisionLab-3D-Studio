@@ -62,9 +62,6 @@ internal static class C3DHeightImageAlignmentRunnerExecution
                 }
             }
 
-            var input = Prepare(specification, review);
-            var translationLimits = review.Limits;
-            var trackedRoi = review.Roi;
             if (checkPath is not null)
             {
                 var status = AlignmentTrackingRecord.Check(specification, checkPath, expectedDigest!);
@@ -73,6 +70,9 @@ internal static class C3DHeightImageAlignmentRunnerExecution
                 Console.WriteLine(status);
                 return 0;
             }
+            var input = Prepare(specification, review);
+            var translationLimits = review.Limits;
+            var trackedRoi = review.Roi;
             Evaluate(input, review, preview: false);
             var verificationLines = review.VerificationLines;
             var output = review.Primary!;
@@ -189,6 +189,8 @@ internal static class C3DHeightImageAlignmentRunnerExecution
             var status = AgreementAccepted ? "Pass" : Agreement is null ? "NotEvaluated" : "Rejected";
             yield return FormattableString.Invariant(
                 $"PoseAgreement|status={status}|sdk={Agreement?.Status}|maxResidualPixels={p.MaxResidualPixels:R}|maxAngleDifferenceDegrees={p.MaxAngleDifferenceDegrees:R}|minBaselinePixels={p.MinBaselinePixels:R}|minRegionIntersectionOverUnion={p.MinRegionIntersectionOverUnion:R}|minFiniteFraction={p.MinFiniteFraction:R}");
+            if (p.ExpectedTargetCell is { } target)
+                yield return FormattableString.Invariant($"ExpectedTargetCell|column={target.Column}|row={target.Row}");
             if (Agreement is { Success: true } a)
                 yield return FormattableString.Invariant(
                     $"PoseAgreementMetrics|referenceBaselinePixels={a.ReferenceBaselinePixels:R}|detectedBaselinePixels={a.DetectedBaselinePixels:R}|firstResidualPixels={a.FirstResidualPixels:R}|secondResidualPixels={a.SecondResidualPixels:R}|angleDifferenceDegrees={a.AngleDifferenceDegrees:R}|regionIntersectionOverUnion={a.RegionIntersectionOverUnion:R}|firstFiniteFraction={FirstCoverage:R}|secondFiniteFraction={SecondCoverage:R}");

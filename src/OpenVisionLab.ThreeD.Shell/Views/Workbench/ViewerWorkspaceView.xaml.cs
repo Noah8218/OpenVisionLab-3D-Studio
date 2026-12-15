@@ -585,14 +585,15 @@ public partial class ViewerWorkspaceView : UserControl, IDisposable
         }
         var currentWorkbench = workbench;
         var currentViewer = mainViewer;
-        var candidate = currentWorkbench?.GetMainViewerCandidate(
-            currentWorkbench.EffectiveMainViewerContentId);
-        if (currentWorkbench is null
-            || currentViewer is null
-            || currentWorkbench.IsC3DSourceLoading)
+        // Validation evidence is owned by WorkbenchViewerDisplayCoordinator. A layout
+        // refresh must not synchronously decode the same sample or cancel its pending load.
+        if (currentWorkbench is null || currentViewer is null
+            || currentWorkbench.IsC3DSourceLoading || currentWorkbench.IsValidationSampleView)
         {
             return;
         }
+
+        var candidate = currentWorkbench.GetMainViewerCandidate(currentWorkbench.EffectiveMainViewerContentId);
 
         if (candidate is null || !File.Exists(candidate.SourcePath))
         {
@@ -804,7 +805,7 @@ public partial class ViewerWorkspaceView : UserControl, IDisposable
         var currentWorkbench = workbench;
         var candidate = currentWorkbench?.GetViewerWorkspaceCandidate(
             currentWorkbench.EffectiveAuxiliaryViewerContentId);
-        if (currentWorkbench is null || candidate is null
+        if (currentWorkbench is null || currentWorkbench.IsValidationThreeDOnly || candidate is null
             || !File.Exists(candidate.SourcePath)
                 && !(candidate.Kind == ViewerWorkspaceCandidateKind.HeightImage
                     && currentWorkbench.HasEffectiveSignedDeltaOutput

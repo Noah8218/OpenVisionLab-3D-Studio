@@ -95,7 +95,16 @@
                             <local:TrackingMap x:Name="Map" AutomationProperties.Name="{app:ThreeDText Key=ThreeD.Tracking.Map, Korean='마크와 ROI', English='Marks and ROI'}"/>
                             <ContentControl x:Name="ViewerSlot" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
                             <TextBlock x:Name="EmptyText" Text="{app:ThreeDText Key=ThreeD.Tracking.Empty, Korean='정렬 설정 선택', English='Select alignment setup'}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                                <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Caption}"><Style.Triggers><DataTrigger Binding="{Binding HasImage}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Spec}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
                             </TextBlock>
                         </Grid>
                     </Border>

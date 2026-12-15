@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.Vision3D.FeatureExtraction;
@@ -122,6 +123,29 @@ public sealed class C3DHeightImageFrame
     public ReadOnlyMemory<double> SortedDisplaySamples => sortedDisplaySamples ??= C3DHeightImageFrame.SortDisplaySamples(values.Span);
     public bool IsSignedDelta => SourcePath.StartsWith("signed-delta://", StringComparison.Ordinal);
 
+    // Only simultaneous readers of the same immutable snapshot share a projection.
+    // Do not keep a closed pane's pixels alive for the lifetime of a recipe.
+    private static readonly ConditionalWeakTable<C3DHeightFieldSnapshot, SharedProjection> Projections = new();
+
+    private sealed class SharedProjection
+    {
+        public WeakReference<C3DHeightImageFrame>? Frame;
+    }
+
+    public static C3DHeightImageFrame GetOrCreate(C3DHeightFieldSnapshot source, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var entry = Projections.GetOrCreateValue(source);
+        lock (entry)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (entry.Frame is not null && entry.Frame.TryGetTarget(out var frame)) return frame;
+            frame = Create(source, cancellationToken);
+            entry.Frame = new(frame);
+            return frame;
+        }
+    }
+
     public static C3DHeightImageFrame Create(
         C3DHeightFieldSnapshot source,
         CancellationToken cancellationToken = default)
@@ -161,7 +185,10 @@ public sealed class C3DHeightImageFrame
             invalidCellMap,
             values,
             pixels,
-            Convert.ToHexString(SHA256.HashData(pixels)));
+            Convert.ToHexString(SHA256.HashData(pixels)))
+        {
+            displayHistogramBins = Array.AsReadOnly(source.Distribution.Bins.Select(count => checked((int)count)).ToArray())
+        };
     }
 
     public static C3DHeightImageFrame Create(

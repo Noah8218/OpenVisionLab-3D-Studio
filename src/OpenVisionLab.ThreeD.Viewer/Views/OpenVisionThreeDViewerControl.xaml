@@ -835,7 +835,7 @@
                                TextWrapping="Wrap"
                                Visibility="{Binding VolumeVisible, Converter={StaticResource BoolToVisibilityConverter}}"
                                Text="{Binding VolumeSummary, Converter={StaticResource ViewerRuntimeTextConverter}}" />
-                    <TextBlock Margin="0,12,0,4" FontWeight="SemiBold" Text="{localization:ViewerText Key=ThreeD.Viewer.CrossSectionDimensions, Korean='단면 치수', English='Cross-section Dimensions'}" />
+                    <TextBlock Margin="0,12,0,4" FontWeight="SemiBold" Text="{localization:ViewerText Key=ThreeD.Viewer.CrossSectionDimensions, Korean='Cross-section Dimensions', English='Cross-section Dimensions'}" />
                     <WrapPanel>
                         <StackPanel Width="58" Margin="0,0,6,6">
                             <TextBlock FontSize="12" Foreground="#767676" Text="{localization:ViewerText Key=ThreeD.Viewer.CrossSectionRow, Korean='행', English='Row'}" />
@@ -869,7 +869,7 @@
                         </StackPanel>
                     </WrapPanel>
                     <WrapPanel>
-                        <Button Margin="0,0,6,0" Content="{localization:ViewerText Key=ThreeD.Viewer.PreviewCrossSection, Korean='단면 미리보기', English='Preview Cross-section'}" Command="{Binding PreviewCrossSectionCommand}" />
+                        <Button Margin="0,0,6,0" Content="{localization:ViewerText Key=ThreeD.Viewer.PreviewCrossSection, Korean='Cross-section 미리보기', English='Preview Cross-section'}" Command="{Binding PreviewCrossSectionCommand}" />
                         <Button Content="{localization:ViewerText Key=ThreeD.Viewer.PublishResult, Korean='결과 적용', English='Publish Result'}" Command="{Binding PublishResultCommand}" />
                     </WrapPanel>
                     <TextBlock Margin="0,6,0,0" TextWrapping="Wrap"

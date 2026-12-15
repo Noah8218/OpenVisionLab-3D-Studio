@@ -72,7 +72,8 @@ internal sealed class C3DHeightGridRenderProxy
         ArgumentNullException.ThrowIfNull(sourcePoints);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pointStride);
         var points = sourcePoints as HeightGridPoint[] ?? sourcePoints.ToArray();
-        var pointIndices = new Dictionary<long, int>(points.Length);
+        // Packed Int64 hashes fold row and column with XOR, clustering regular grids.
+        var pointIndices = new Dictionary<(int Row, int Column), int>(points.Length);
         var minimumRow = 0;
         var maximumRow = 0;
         var minimumColumn = 0;
@@ -90,7 +91,7 @@ internal sealed class C3DHeightGridRenderProxy
                 throw new InvalidDataException("C3D display topology requires non-negative source cells.");
             }
 
-            if (!pointIndices.TryAdd(CellKey(point.Row, point.Column), index))
+            if (!pointIndices.TryAdd((point.Row, point.Column), index))
             {
                 throw new InvalidDataException(
                     $"C3D display topology contains duplicate source cell ({point.Row}, {point.Column}).");
@@ -110,9 +111,13 @@ internal sealed class C3DHeightGridRenderProxy
             }
         }
 
-        var triangleIndices = new List<int>();
-        var edgeIndices = new List<int>();
-        var gridEdgeIndices = new List<int>();
+        // The normal dense preview emits six triangle, six edge and four grid indices per quad.
+        // Avoid repeatedly doubling large arrays. Do not reserve dense storage for sparse imports.
+        var cells = (1L + (maximumRow - minimumRow) / pointStride) * (1L + (maximumColumn - minimumColumn) / pointStride);
+        int reserve = points.Length <= 55_000 && points.Length >= cells * 0.75 ? points.Length : 0;
+        var triangleIndices = new List<int>(reserve * 6);
+        var edgeIndices = new List<int>(reserve * 6);
+        var gridEdgeIndices = new List<int>(reserve * 4);
         var surfaceEdgeIndices = new List<int>();
         var edgeHorizontal = new bool[points.Length];
         var edgeVertical = new bool[points.Length];
@@ -128,10 +133,10 @@ internal sealed class C3DHeightGridRenderProxy
             }
 
             var point = points[topLeft];
-            if (!pointIndices.TryGetValue(CellKey(point.Row, point.Column + pointStride), out var topRight)
-                || !pointIndices.TryGetValue(CellKey(point.Row + pointStride, point.Column), out var bottomLeft)
+            if (!pointIndices.TryGetValue((point.Row, point.Column + pointStride), out var topRight)
+                || !pointIndices.TryGetValue((point.Row + pointStride, point.Column), out var bottomLeft)
                 || !pointIndices.TryGetValue(
-                    CellKey(point.Row + pointStride, point.Column + pointStride),
+                    (point.Row + pointStride, point.Column + pointStride),
                     out var bottomRight))
             {
                 continue;
@@ -243,8 +248,6 @@ internal sealed class C3DHeightGridRenderProxy
             target.Add(first);
             target.Add(second);
         }
-
-        static long CellKey(int row, int column) => ((long)row << 32) | (uint)column;
 
         bool UseSurfaceEdgeLine(int coordinate, int minimum, int maximum) =>
             coordinate == minimum

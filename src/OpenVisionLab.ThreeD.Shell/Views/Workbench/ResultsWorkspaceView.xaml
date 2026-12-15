@@ -710,10 +710,10 @@
                                      AutomationProperties.Name="{Binding Localization.ResultsWorkspaceReports}"  >
                             <RadioButton.Style><Style TargetType="RadioButton" BasedOn="{StaticResource ResultsTabStyle}"><Setter Property="Visibility" Value="Visible" /><Style.Triggers><DataTrigger Binding="{Binding IsAuthoringWorkspaceSelected}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style></RadioButton.Style>
                         </RadioButton>
-                        <RadioButton Content="{views:ThreeDText Key=ThreeD.Drawer.Section, Korean='단면', English='Section'}" GroupName="ResultsWorkspaceSection" Style="{StaticResource ResultsTabStyle}"
+                        <RadioButton Content="{views:ThreeDText Key=ThreeD.Drawer.Section, Korean='Profile', English='Profile'}" GroupName="ResultsWorkspaceSection" Style="{StaticResource ResultsTabStyle}"
                                      Visibility="{Binding IsAuthoringWorkspaceSelected, Converter={StaticResource BooleanToVisibilityConverter}}" IsChecked="{Binding ResultsWorkspace.IsSectionSelected, Mode=OneWay}"
                                      behaviors:CheckedCommandBehavior.IsEnabled="True" behaviors:CheckedCommandBehavior.Command="{Binding ResultsWorkspace.SelectSectionCommand}" behaviors:CheckedCommandBehavior.CommandParameter="Section"
-                                     AutomationProperties.AutomationId="TeachingSectionTab" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Drawer.SectionAccessible, Korean='높이 단면', English='Height section'}" />
+                                     AutomationProperties.AutomationId="TeachingSectionTab" AutomationProperties.Name="{views:ThreeDText Key=ThreeD.Drawer.SectionAccessible, Korean='Height profile', English='Height profile'}" />
                         <RadioButton Content="{views:ThreeDText Key=ThreeD.Drawer.Log, Korean='실행 기록', English='Activity'}" GroupName="ResultsWorkspaceSection" Style="{StaticResource ResultsTabStyle}"
                                      Visibility="{Binding IsAuthoringWorkspaceSelected, Converter={StaticResource BooleanToVisibilityConverter}}" IsChecked="{Binding ResultsWorkspace.IsLogSelected, Mode=OneWay}"
                                      behaviors:CheckedCommandBehavior.IsEnabled="True" behaviors:CheckedCommandBehavior.Command="{Binding ResultsWorkspace.SelectSectionCommand}" behaviors:CheckedCommandBehavior.CommandParameter="Log"

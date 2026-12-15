@@ -6,7 +6,7 @@
         xmlns:shell="clr-namespace:OpenVisionLab.ThreeD.Shell.Views.Shell"
         xmlns:chrome="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="{app:ThreeDText Key=ThreeD.FilterComparison.Title, Korean='필터 비교', English='Filter comparison'}" AutomationProperties.AutomationId="FilterComparisonWindow"
-        Width="680" Height="466" MinWidth="520" MinHeight="438"
+        Width="680" Height="484" MinWidth="520" MinHeight="476"
         FocusManager.FocusedElement="{Binding ElementName=RawBrowse}" WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="CenterOwner"
         FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" FontSize="13"
         Background="{DynamicResource ThreeD.AppBackgroundBrush}" Foreground="{DynamicResource ThreeD.TextBrush}">
@@ -72,7 +72,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <TextBlock Grid.Row="0" Text="{app:ThreeDText Key=ThreeD.FilterComparison.Raw, Korean='원본 레시피', English='Raw recipe'}" Style="{StaticResource FieldLabel}"/>
                     <TextBox Grid.Row="0" Grid.Column="1" AutomationProperties.AutomationId="FilterRaw"
@@ -129,6 +129,34 @@
                                    AutomationProperties.Name="{app:ThreeDText Key=ThreeD.FilterComparison.LabelsBrowse, Korean='완료 라벨 찾기', English='Browse completed labels'}" Margin="8,0,0,0"/>
                         <ui:Button Content="{app:ThreeDText Key=ThreeD.FilterComparison.Clear, Korean='해제', English='Clear'}" Tag="{Binding Labels}" Style="{StaticResource ClearChoice}" Click="ClearLabels_Click" Margin="4,0,0,0"
                                    AutomationProperties.Name="{app:ThreeDText Key=ThreeD.FilterComparison.LabelsClear, Korean='완료 라벨 해제', English='Clear completed labels'}"/>
+                    </StackPanel>
+                    <TextBlock Grid.Row="8" Style="{StaticResource FieldLabel}"
+                               Text="{app:ThreeDText Key=ThreeD.FilterComparison.Sources, Korean='원본 C3D (선택)', English='Source C3D (optional)'}"/>
+                    <TextBox Grid.Row="8" Grid.Column="1" x:Name="SourceSummary" IsReadOnly="True" MinHeight="32" Margin="0,3"
+                             AutomationProperties.AutomationId="FilterSources" VerticalContentAlignment="Center"
+                             AutomationProperties.Name="{app:ThreeDText Key=ThreeD.FilterComparison.Sources, Korean='원본 C3D (선택)', English='Source C3D (optional)'}"
+                             ToolTip="{Binding SourcePaths}" ToolTipService.IsEnabled="{Binding HasSources}">
+                        <TextBox.Style>
+                            <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                <Setter Property="Text" Value="{Binding SourceNames, Mode=OneWay}"/>
+                                <Setter Property="TextWrapping" Value="Wrap"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsChecked, ElementName=ShowPaths}" Value="True">
+                                        <Setter Property="Text" Value="{Binding SourcePaths, Mode=OneWay}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBox.Style>
+                    </TextBox>
+                    <StackPanel Grid.Row="8" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,3,0,0">
+                        <ui:Button x:Name="BrowseSources" IsEnabled="{Binding CanCompare}" Click="BrowseSources_Click" Margin="8,0,0,0"
+                                   AutomationProperties.AutomationId="FilterSourcesBrowse"
+                                   AutomationProperties.Name="{app:ThreeDText Key=ThreeD.FilterComparison.SourcesBrowse, Korean='원본 C3D 선택', English='Select C3D sources'}"
+                                   Content="{app:ThreeDText Key=ThreeD.FilterComparison.Browse, Korean='찾기', English='Browse'}"/>
+                        <ui:Button x:Name="ClearSources" Click="ClearSources_Click" Margin="4,0,0,0" IsEnabled="{Binding HasSources}"
+                                   AutomationProperties.AutomationId="FilterSourcesClear"
+                                   AutomationProperties.Name="{app:ThreeDText Key=ThreeD.FilterComparison.SourcesClear, Korean='원본 C3D 해제', English='Clear C3D sources'}"
+                                   Content="{app:ThreeDText Key=ThreeD.FilterComparison.Clear, Korean='해제', English='Clear'}"/>
                     </StackPanel>
                 </Grid>
             </ScrollViewer>

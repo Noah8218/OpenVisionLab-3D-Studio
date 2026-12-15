@@ -205,7 +205,7 @@ internal static class RunnerCommandRouter
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException
                 or ArgumentException or NotSupportedException or JsonException)
             {
-                Console.Error.WriteLine(section is not null ? "검사 기록·단면·마스크·레시피 오류 또는 HTML 저장 실패" : domain is null
+                Console.Error.WriteLine(section is not null ? "검사 기록·Profile·마스크·레시피 오류 또는 HTML 저장 실패" : domain is null
                     ? "검사 기록과 레시피가 일치하는지 확인하고 새 HTML 파일을 지정하세요."
                     : "검사 기록·마스크·레시피 오류 또는 HTML 저장 실패");
                 return 1;

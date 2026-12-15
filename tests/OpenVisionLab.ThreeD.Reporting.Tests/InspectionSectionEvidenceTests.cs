@@ -29,7 +29,7 @@ public sealed class InspectionSectionEvidenceTests : IDisposable
         InspectionRunRecordReports.WriteInspectionEvidence(report, record, sectionEvidence: evidence);
         var html = File.ReadAllText(report);
         Assert.DoesNotContain("private", html);
-        Assert.Contains("측정 단면", html);
+        Assert.Contains("측정 Profile", html);
         Assert.Contains("M24.00,178.00h0M", html);
         Assert.Contains("U 1–9 mm", html);
 

@@ -291,11 +291,10 @@ public sealed partial class ToolWorkbenchViewModel
             return;
         }
 
-        if (args.PropertyName is nameof(SourceQualityWorkspaceViewModel.IsLoading)
-            or nameof(SourceQualityWorkspaceViewModel.Report)
-            or nameof(SourceQualityWorkspaceViewModel.HasReport)
+        // Loading, availability and report flags already notify State in the same change.
+        // Only report/error transitions also invalidate the artifact registry.
+        if (args.PropertyName is nameof(SourceQualityWorkspaceViewModel.Report)
             or nameof(SourceQualityWorkspaceViewModel.HasError)
-            or nameof(SourceQualityWorkspaceViewModel.IsAvailableOrLoading)
             or nameof(SourceQualityWorkspaceViewModel.State))
         {
             if (sourceQualityUiDispatcher is null)

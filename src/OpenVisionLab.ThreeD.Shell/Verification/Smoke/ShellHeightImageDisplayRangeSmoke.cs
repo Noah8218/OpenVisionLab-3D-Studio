@@ -202,6 +202,7 @@ internal static class ShellHeightImageDisplayRangeSmoke
         var restore = Control("HeightLegendReset");
         var colour = viewer.HeightColorRenderStateForSmoke;
         var originalWidth = legend.ActualWidth;
+        var collapsed = legend.IsCollapsed;
         var camera = viewer.CaptureCameraState();
         var source = workbench.Source;
         var before = (workbench.IsDirty, workbench.RunLog.Count, workbench.PipelineSteps.Count, workbench.Selections.Count);
@@ -241,7 +242,7 @@ internal static class ShellHeightImageDisplayRangeSmoke
         var upper = (Thumb)legend.FindName("UpperHandle");
         var body = (Thumb)legend.FindName("RangeBody");
         var span = track.ActualHeight - lower.ActualHeight;
-        var ready = legend.IsSliceActive && !start.IsVisible && span > 0
+        var ready = legend.IsSliceActive && !legend.IsEffectivelyCollapsed && !start.IsVisible && span > 0
             && legend.SliceMinimum == legend.DataMinimum && legend.SliceMaximum == legend.DataMaximum;
         Drag(lower, -span * 0.40);
         Drag(upper, span * 0.08);
@@ -255,7 +256,9 @@ internal static class ShellHeightImageDisplayRangeSmoke
             && await Frame("shift");
         restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
-        var restored = !legend.IsSliceActive && legend.CanStartSlice && start.IsVisible && Preserved() && await Frame("restored");
+        var restored = !legend.IsSliceActive && legend.CanStartSlice && start.IsVisible
+            && legend.IsCollapsed == collapsed && legend.IsEffectivelyCollapsed == collapsed
+            && Preserved() && await Frame("restored");
         var passed = clipped && cancelled && shifted && restored;
         lines.Add($"Summary|pass={passed}|ready={ready}|clipped={clipped}|cancel={cancelled}|shift={shifted}|restored={restored}|preserved={Preserved()}");
         File.WriteAllLines(root, lines);

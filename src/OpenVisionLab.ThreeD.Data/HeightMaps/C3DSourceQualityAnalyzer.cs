@@ -54,10 +54,7 @@ public static class C3DSourceQualityAnalyzer
 
         var distribution = snapshot.ValidCount == 0
             ? null
-            : CreateDistribution(
-                snapshot.ValueList,
-                snapshot.ValidCount,
-                distributionBinCount);
+            : CreateDistribution(snapshot, distributionBinCount);
 
         return new SourceQualityReport(
             SourceQualityReport.CurrentSchemaVersion,
@@ -111,19 +108,18 @@ public static class C3DSourceQualityAnalyzer
 
     private static double CalculateCoverageRatio(long sampleCount, long cellCount) => sampleCount / (double)cellCount;
 
-    private static SourceQualityDistribution CreateDistribution(
-        IReadOnlyList<double> values,
-        int expectedValidCount,
-        int binCount)
+    private static SourceQualityDistribution CreateDistribution(C3DHeightFieldSnapshot snapshot, int binCount)
     {
-        var result = new HeightDistributionStatisticsTool().Execute(
-            values,
-            new HeightDistributionStatisticsOptions
-            {
-                BinCount = binCount,
-                ZeroIsMissing = false,
-                ExpectedValidSampleCount = expectedValidCount
-            });
+        var result = binCount == C3DHeightDistribution.DefaultBinCount
+            ? snapshot.Distribution
+            : new HeightDistributionStatisticsTool().Execute(
+                snapshot.ValueList,
+                new HeightDistributionStatisticsOptions
+                {
+                    BinCount = binCount,
+                    ZeroIsMissing = false,
+                    ExpectedValidSampleCount = snapshot.ValidCount
+                });
         if (!result.Success)
         {
             throw new InvalidDataException(

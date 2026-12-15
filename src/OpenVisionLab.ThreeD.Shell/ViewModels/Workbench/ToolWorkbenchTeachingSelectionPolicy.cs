@@ -243,7 +243,7 @@ internal static class ToolWorkbenchTeachingSelectionPolicy
         if (isCrossSectionDimensions
             && (rectangle.RowCount != 1 || rectangle.ColumnCount < 2))
         {
-            message = useKorean ? "단면 측정 조건 · 1행, 2열 이상" : "Cross-section requires 1 row and at least 2 columns";
+            message = useKorean ? "Cross-section ROI · 1행, 2열 이상" : "Cross-section requires 1 row and at least 2 columns";
             return false;
         }
 

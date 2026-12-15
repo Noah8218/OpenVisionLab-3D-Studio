@@ -8,8 +8,12 @@
              xmlns:viewerLocalization="clr-namespace:OpenVisionLab.ThreeD.Viewer.Localization;assembly=OpenVisionLab.ThreeD.Viewer"
              x:Name="ResultsHistoryRoot" AutomationProperties.AutomationId="ResultsHistoryWorkspace">
     <UserControl.Resources>
+        <Style x:Key="FailureNavigation" TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="{x:Null}"><Setter Property="IsEnabled" Value="False" /></Trigger>
+            </Style.Triggers>
+        </Style>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
-        <workbench:HeightImageFrameConverter x:Key="ResultsHeightFrameConverter" />
         <viewerLocalization:ViewerRuntimeTextConverter x:Key="StoredMetricText" />
         <Style x:Key="ResultsHistoryFilterStyle" TargetType="ToggleButton">
             <Setter Property="Background" Value="{DynamicResource ThreeD.ControlBrush}" />
@@ -180,6 +184,16 @@
                 </StackPanel>
             </Border>
             <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <ScrollViewer.Style>
+                    <Style TargetType="ScrollViewer" BasedOn="{StaticResource {x:Type ScrollViewer}}">
+                        <Setter Property="Visibility" Value="Hidden" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ResultsWorkspace.SelectedFailure}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ScrollViewer.Style>
                 <Grid>
                     <StackPanel Margin="16,12" Visibility="{Binding ResultsWorkspace.IsTrendSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <WrapPanel VerticalAlignment="Center">
@@ -224,31 +238,33 @@
                         </DataGrid>
                     </StackPanel>
                     <StackPanel Margin="16,12" Visibility="{Binding ResultsWorkspace.IsFailuresSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <TextBlock Text="{views:ThreeDText Key=ThreeD.Results.StoredNgGuide, Korean='실행 당시 NG·오류 · 입력이 확인된 영상만 표시', English='Recorded failures and errors. Images require verified input identity.'}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
                         <TextBlock Margin="0,12,0,0" Text="{views:ThreeDText Key=ThreeD.Results.NoSavedNg, Korean='NG·오류 없음', English='No failures or errors'}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}">
                             <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions><Condition Binding="{Binding ResultsWorkspace.HasOpenedRecord}" Value="True" /><Condition Binding="{Binding ResultsWorkspace.HasFailures}" Value="False" /></MultiDataTrigger.Conditions><Setter Property="Visibility" Value="Visible" /></MultiDataTrigger></Style.Triggers></Style></TextBlock.Style>
                         </TextBlock>
-                        <TextBlock Margin="0,8,0,0" Text="{Binding ResultsWorkspace.InputPreview.Error}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.WarningBrush}" />
-                        <ItemsControl Margin="0,12,0,0" ItemsSource="{Binding ResultsWorkspace.OpenedRecord.Failures}">
-                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate><DataTemplate>
-                                <Border Width="240" Margin="0,0,12,12" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource ThreeD.SoftDividerBrush}" Background="{DynamicResource ThreeD.PanelAlternateBrush}">
-                                    <StackPanel>
-                                        <Border Height="158" Background="{DynamicResource ThreeD.ViewportBrush}">
-                                            <Grid>
-                                                <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="{views:ThreeDText Key=ThreeD.Results.NoImage, Korean='이미지 없음', English='No image'}" Foreground="{DynamicResource ThreeD.MutedTextBrush}" />
-                                                <Image Stretch="Uniform" Source="{Binding DataContext.ResultsWorkspace.InputPreview.DisplayFrame, RelativeSource={RelativeSource AncestorType=workbench:ResultsHistoryView}, Converter={StaticResource ResultsHeightFrameConverter}}" />
-                                                <TextBlock HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" Padding="5,2" Background="{DynamicResource ThreeD.PanelBrush}" FontWeight="SemiBold" Text="{Binding Status}" />
-                                            </Grid>
-                                        </Border>
-                                        <StackPanel Margin="10,8">
-                                            <TextBlock FontWeight="SemiBold" Text="{Binding ToolName}" TextWrapping="Wrap" />
-                                            <TextBlock Margin="0,3,0,0" FontSize="12" Text="{Binding ValueText}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
-                                            <TextBlock Margin="0,3,0,0" FontSize="12" Text="{Binding Message}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate></ItemsControl.ItemTemplate>
+                        <ItemsControl x:Name="FailureCards" ItemsSource="{Binding ResultsWorkspace.OpenedRecord.Failures}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <ui:Button Margin="0,0,0,6" Padding="12,10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                               Click="OpenFailure" Tag="{Binding}" AutomationProperties.Name="{Binding Title}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="3*" />
+                                                <ColumnDefinition Width="2*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Verdict}" VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.FailBrush}" FontWeight="SemiBold" Margin="0,0,16,0" />
+                                            <StackPanel Grid.Column="1" Margin="0,0,12,0" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Location}" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Summary}" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding Summary}" TextAlignment="Right" />
+                                            <ui:SymbolIcon Grid.Column="3" Symbol="ChevronRight16" Margin="12,0,0,0" Foreground="{DynamicResource ThreeD.AccentBrush}" />
+                                        </Grid>
+                                    </ui:Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </StackPanel>
                     <StackPanel Margin="18,14" Visibility="{Binding ResultsWorkspace.IsReportSelected, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -285,6 +301,106 @@
                     </StackPanel>
                 </Grid>
             </ScrollViewer>
+            <Grid x:Name="FailureDetail" Grid.Row="2" Margin="16,12" PreviewKeyDown="FailureKeyDown">
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ResultsWorkspace.SelectedFailure}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <DockPanel>
+                    <ui:Button x:Name="FailureBack" Icon="{ui:SymbolIcon ArrowLeft20}" Content="{views:ThreeDText Key=ThreeD.Failure.Back, Korean='목록', English='List'}" Click="BackToFailures" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <ui:Button x:Name="FailurePrevious" Content="{views:ThreeDText Key=ThreeD.Failure.Previous, Korean='이전', English='Previous'}"
+                                   Tag="{Binding ResultsWorkspace.PreviousFailure}" Click="OpenFailure" Style="{StaticResource FailureNavigation}" />
+                        <ui:Button x:Name="FailureNext" Margin="6,0,0,0" Content="{views:ThreeDText Key=ThreeD.Failure.Next, Korean='다음', English='Next'}"
+                                   Tag="{Binding ResultsWorkspace.NextFailure}" Click="OpenFailure" Style="{StaticResource FailureNavigation}" />
+                    </StackPanel>
+                    <TextBlock Margin="12,0" VerticalAlignment="Center" Text="{Binding ResultsWorkspace.SelectedFailure.Title}" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" FontSize="15" FontWeight="SemiBold" />
+                </DockPanel>
+                <DockPanel Grid.Row="1" Margin="0,12">
+                    <CheckBox x:Name="Overview" DockPanel.Dock="Right" Content="{views:ThreeDText Key=ThreeD.Failure.Full, Korean='전체 보기', English='Full view'}">
+                        <CheckBox.Style>
+                            <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ResultsWorkspace.FailureFrame}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </CheckBox.Style>
+                    </CheckBox>
+                    <TextBlock Text="{Binding ResultsWorkspace.SelectedFailure.Location}" Margin="0,0,16,0" VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
+                    <TextBlock Text="{Binding ResultsWorkspace.SelectedFailure.Summary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding ResultsWorkspace.SelectedFailure.Summary}" FontWeight="SemiBold" />
+                </DockPanel>
+                <Grid Grid.Row="2" Background="{DynamicResource ThreeD.ViewportBrush}">
+                    <workbench:FailureRegionView x:Name="FailureMap" RenderOptions.BitmapScalingMode="NearestNeighbor" Frame="{Binding ResultsWorkspace.FailureFrame}"
+                           Roi="{Binding ResultsWorkspace.SelectedFailure.Roi}" Overview="{Binding IsChecked, ElementName=Overview}" />
+                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}"
+                               Text="{views:ThreeDText Key=ThreeD.Failure.NoLocation, Korean='기록된 위치 없음', English='No recorded location'}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ResultsWorkspace.SelectedFailure.Roi}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Visibility="{Binding ResultsWorkspace.FailureSourceUnavailable, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Margin="0,0,0,10" Foreground="{DynamicResource ThreeD.WarningBrush}"
+                                   Text="{views:ThreeDText Key=ThreeD.Failure.Unavailable, Korean='원본 확인 실패', English='Cannot verify source'}" />
+                        <ui:Button x:Name="LocateFailureSource" HorizontalAlignment="Center" Click="LocateFailure"
+                                   Content="{views:ThreeDText Key=ThreeD.Failure.Locate, Korean='원본 찾기', English='Locate source'}" />
+                    </StackPanel>
+                    <ProgressBar Height="3" VerticalAlignment="Top" IsIndeterminate="True"
+                                 Visibility="{Binding ResultsWorkspace.InputPreview.IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                </Grid>
+                <StackPanel Grid.Row="3" Margin="0,8,0,0">
+                    <ToggleButton x:Name="FailureMetrics" Style="{StaticResource ResultsHistoryFilterStyle}" HorizontalAlignment="Left" MinHeight="30" Padding="10,4" Content="{views:ThreeDText Key=ThreeD.Failure.Metrics, Korean='측정 상세', English='Measurement details'}" />
+                    <ScrollViewer MaxHeight="180" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto"
+                                  Visibility="{Binding IsChecked, ElementName=FailureMetrics, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <StackPanel>
+                            <TextBlock x:Name="FailureMessage" Text="{Binding ResultsWorkspace.SelectedFailure.Message}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <ItemsControl x:Name="FailureValues" ItemsSource="{Binding ResultsWorkspace.SelectedFailure.Metrics}">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Width="192" Margin="0,4,10,6">
+                                            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
+                                            <TextBlock Text="{Binding DisplayValue}" TextWrapping="Wrap" FontWeight="SemiBold">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Failed}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource ThreeD.FailBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </StackPanel>
+            </Grid>
         </Grid>
     </Grid>
 </UserControl>

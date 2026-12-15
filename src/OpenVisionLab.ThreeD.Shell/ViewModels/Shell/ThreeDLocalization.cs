@@ -824,7 +824,7 @@ public sealed class ThreeDLocalization : INotifyPropertyChanged
         "ThreeD.Workbench.ApplicationLogRetention",
         $"\uBA54\uBAA8\uB9AC\uC5D0\uB294 \uCD5C\uC2E0 \uD56D\uBAA9 {ToolWorkbenchViewModel.MaximumRunLogEntries:N0}\uAC1C\uB9CC \uD45C\uC2DC\uD569\uB2C8\uB2E4. \uBAA8\uB4E0 Workbench \uC774\uBCA4\uD2B8\uB294 \uC21C\uD658 \uC800\uC7A5\uB418\uB294 Application Log \uD30C\uC77C\uC5D0\uB3C4 \uAE30\uB85D\uB429\uB2C8\uB2E4.",
         $"Latest {ToolWorkbenchViewModel.MaximumRunLogEntries:N0} entries are shown in memory. Every Workbench event is also written to rolling Application Log files.");
-    public string HeightProfile => T("ThreeD.Workbench.HeightProfile", "\uB192\uC774 \uB2E8\uBA74", "Height Profile");
+    public string HeightProfile => T("ThreeD.Workbench.HeightProfile", "Height Profile", "Height Profile");
     public string FitDiagnostics => T("ThreeD.Workbench.FitDiagnostics", "\uD53C\uD305 \uC9C4\uB2E8", "Fit Diagnostics");
     public string IntersectionEvidence => T("ThreeD.Workbench.IntersectionEvidence", "\uAD50\uC810 \uC815\uBCF4", "Intersection Evidence");
     public string CorrespondenceEvidence => T("ThreeD.Workbench.CorrespondenceEvidence", "\uB300\uC751 \uC815\uBCF4", "Correspondence Evidence");
@@ -1261,7 +1261,7 @@ public sealed class ThreeDLocalization : INotifyPropertyChanged
     public string CompletenessRoiTeaching => T("ThreeD.Workbench.CompletenessRoiTeaching", "Grid Coverage · ROI 지정 순서", "Completeness cell-grid ROI teaching order");
     public string CompletenessRoiTeachingDetail => T("ThreeD.Workbench.CompletenessRoiTeachingDetail", "기준 ROI 지정 → 셀 Grid용 검사 ROI 지정", "Set reference ROI, then inspection ROI for the cell grid");
     public string InspectionGridRoi => T("ThreeD.Workbench.InspectionGridRoi", "검사 Grid ROI", "Inspection Grid ROI");
-    public string CrossSectionSelection => T("ThreeD.Workbench.CrossSectionSelection", "\uB2E8\uBA74 \uD589 \uAD6C\uAC04", "Cross-section row segment");
+    public string CrossSectionSelection => T("ThreeD.Workbench.CrossSectionSelection", "Cross-section ROI", "Cross-section ROI");
     public string CrossSectionSelectionDetail => T("ThreeD.Workbench.CrossSectionSelectionDetail", "A3\uC758 \uAC19\uC740 \uD589\uC5D0\uC11C \uC2DC\uC791·\uB05D \uC140 \uC9C0\uC815", "Pick the start and end cells on the same A3 row");
     public string FirstRoi => T("ThreeD.Workbench.FirstRoi", "\uCCAB \uBC88\uC9F8 ROI", "First ROI");
     public string SecondRoi => T("ThreeD.Workbench.SecondRoi", "\uB458\uC9F8 ROI", "Second ROI");

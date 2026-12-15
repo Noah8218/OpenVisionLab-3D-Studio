@@ -57,10 +57,11 @@ public partial class ProfileReviewWindow : Window
             "Plan" => PlanBrowse.Content,
             "Path" => PathBrowse.Content,
             "Feature" => FeatureBrowse.Content,
+            "SaveStep" => SaveStep.Content,
             "Compare" => CompareBrowse.Content,
             _ => SavePlan.Content
         };
-        FileDialog dialog = field == "Save" ? new SaveFileDialog { DefaultExt = ".json", OverwritePrompt = false } : new OpenFileDialog();
+        FileDialog dialog = field is "Save" or "SaveStep" ? new SaveFileDialog { DefaultExt = ".json", OverwritePrompt = false } : new OpenFileDialog();
         dialog.Title = title.ToString();
         dialog.Filter = field == "Compare" ? "C3D|*.c3d" : $"{title}|*.json";
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;
@@ -69,7 +70,8 @@ public partial class ProfileReviewWindow : Window
     private void Browse_Click(object sender, RoutedEventArgs e)
     {
         if (session.Busy || sender is not FrameworkElement { Tag: string field } || pick(field) is not { } path) return;
-        if (field == "Save") Pending = session.SaveAsync(path);
+        if (field == "SaveStep") Pending = session.SaveStepAsync(path);
+        else if (field == "Save") Pending = session.SaveAsync(path);
         else
         {
             if (field is "Recipe" or "Plan" or "Path") HeightView();
@@ -80,6 +82,28 @@ public partial class ProfileReviewWindow : Window
     private void Remove_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: string field }) Pending = session.ChooseAsync(field, "");
+    }
+
+    private void EditStep_Click(object sender, RoutedEventArgs e)
+    {
+        if (!session.CanEditStep) return;
+        if (session.In3D) HeightView();
+        session.BeginStep();
+        StepRange.SelectedIndex = 0;
+        StepRange.Focus();
+    }
+
+    private void CancelStep_Click(object sender, RoutedEventArgs e) => session.CancelStep();
+
+    private void RangeFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string range } && int.TryParse(range, out var index))
+            StepRange.SelectedIndex = index;
+    }
+
+    private void StepRange_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (Chart is not null) Chart.SelectedRange = StepRange.SelectedIndex;
     }
 
     private void Run_Click(object sender, RoutedEventArgs e) => Pending = session.RunAsync();
@@ -151,6 +175,7 @@ public partial class ProfileReviewWindow : Window
 
     private void Changed(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(session.EditingStep) && !session.EditingStep) Chart.CancelInterval();
         Map.InvalidateVisual();
         Chart.InvalidateVisual();
         if (!session.In3D) return;
@@ -167,11 +192,20 @@ public partial class ProfileReviewWindow : Window
         base.OnClosed(e);
     }
 
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        // A range editor can retain keyboard focus while the plot owns the drag.
+        if (!e.Handled && Chart.HandleIntervalKey(e.Key)) e.Handled = true;
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
         if (e.Handled || e.Key != Key.Escape) return;
-        if (session.In3D) HeightView();
+        if (Chart.IsMouseCaptured) Chart.CancelInterval();
+        else if (session.EditingStep) session.CancelStep();
+        else if (session.In3D) HeightView();
         else Close();
         e.Handled = true;
     }

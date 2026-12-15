@@ -29,13 +29,12 @@ public sealed class ObjectValidationReportTests : IDisposable
         Assert.DoesNotContain("Wilson", html);
         Assert.DoesNotContain("private", html);
         Assert.DoesNotContain("json", html);
-        Assert.Contains("합성 검증용 정답", html);
+        Assert.Contains("예제 라벨", html);
         Assert.Contains("과검 2/8 <b title=\"0.25\">25%</b> · 미검 1/4 <b title=\"0.25\">25%</b>", html);
         Assert.Contains("<tr><td>OK</td><td>6</td><td>2</td><td>8</td></tr>", html);
         Assert.Contains("<tr><td>NG</td><td>1</td><td>3</td><td>4</td></tr>", html);
         Assert.Contains("정답 미지정 1 · 오류 1 · 미측정 2 · 미검사 0", html);
-        Assert.Contains("과검률이 가장 높은 로트 · L1", html);
-        Assert.Contains("미검률이 가장 높은 로트 · L2", html);
+        Assert.DoesNotContain("가장 높은 로트", html);
         Assert.Contains("<td data-label=\"개체\">P1</td><td data-label=\"단계\">1</td><td data-label=\"정답\">NG</td><td data-label=\"판정\">OK</td><td data-label=\"분류\">미검", html);
         Assert.Contains("href=\"#reading-17\">S2 · P1 · 미검</a>", html);
         Assert.Contains("id=\"reading-17\" tabindex=\"-1\" class=\"issue\"", html);
@@ -458,6 +457,57 @@ public sealed class ObjectValidationReportTests : IDisposable
     }
 
     [Fact]
+    public void WorstLotRequiresComparableDenominatorsForEachRate()
+    {
+        var plan = Fixture();
+        var samples = plan["records"]!.AsArray();
+        samples[1]!["labels"]![0]!["expected"] = "NG";
+        samples[2]!["labels"]![4]!["expected"] = "OK";
+        var html = Export(plan);
+        Assert.Contains("과검률이 가장 높은 로트 · L1", html);
+        Assert.Contains("미검률이 가장 높은 로트 · L1", html);
+    }
+
+    [Fact]
+    public void ErrorsAndMissingStepsTakePrecedenceOverUnsetLabelsInBothSummaries()
+    {
+        var plan = Fixture();
+        var samples = plan["records"]!.AsArray();
+        samples[0]!["fileExpected"] = "Unset";
+        samples[1]!["fileExpected"] = "OK";
+        samples[2]!["fileExpected"] = "Unset";
+        var labels = samples[2]!["labels"]!;
+        labels[5]!["expected"] = "Unset"; // Error
+        labels[6]!["expected"] = "Unset"; // Missing step
+        var test = Export(plan).Split("<h2>Tuning")[0];
+        Assert.Contains("판정 12 · 제외 4", test);
+        Assert.Contains("정답 미지정 1 · 오류 1 · 미측정 2 · 미검사 0 · 경고 0", test);
+        Assert.Contains("과검 2/8 ", test);
+        Assert.Contains("미검 1/4 ", test);
+        var files = test.Split("<h3>파일 판정")[1];
+        Assert.Contains("판정 1 · 제외 1", files);
+        Assert.Contains("정답 미지정 0 · 오류 1", files);
+        Assert.Contains("<th>로트</th>", files);
+        Assert.Contains("<td>L2</td><td>1</td><td>0</td><td>1</td><td>—</td><td>—</td>", files);
+    }
+
+    [Fact]
+    public void DefectSummaryDistinguishesFailedMeasurementFromMissingStepAndEscape()
+    {
+        var plan = Fixture();
+        var labels = plan["records"]![2]!["labels"]!;
+        foreach (var i in new[] { 0, 1, 5, 7 })
+        {
+            labels[i]!["expected"] = "NG";
+            labels[i]!["defect"] = "Scratch";
+        }
+        var html = Export(plan);
+        Assert.Contains("<th>결함</th><th>대상</th><th>검출</th><th>미검 / 정답 NG</th>", html);
+        Assert.Contains("<td>Scratch</td><td>4</td><td>1</td><td>1/2 ", html);
+        Assert.Contains("오류 1 · 미측정 1</td>", html);
+    }
+
+    [Fact]
     public void FileVerdictsAreIndependentOfPadCountsAndDefectsKeepUnmeasuredObjects()
     {
         var labels = Fixture();
@@ -471,7 +521,7 @@ public sealed class ObjectValidationReportTests : IDisposable
         Assert.Contains("파일 판정 · 2개", html);
         Assert.Contains("과검 1/1 <b title=\"1\">100%</b> · 미검 —", html);
         Assert.Contains("<tr><td>OK</td><td>0</td><td>1</td><td>1</td></tr>", html);
-        Assert.Contains("<tr><td>Scratch</td><td>5</td><td>1</td><td>1/4", html);
+        Assert.Contains("<tr><td>Scratch</td><td>5</td><td>3</td><td>1/4", html);
         Assert.Contains("과검 2/8", html);
         Assert.DoesNotContain("%", html.Split("<h2>Tuning")[1]);
     }

@@ -8,6 +8,7 @@ namespace OpenVisionLab.ThreeD.Viewer.Loading;
 internal sealed class ViewerSourceLoadOperationCoordinator : IDisposable
 {
     private readonly object gate = new();
+    private readonly SemaphoreSlim validationReader = new(1, 1);
     private ViewerSourceLoadOperation? current;
     private long nextGeneration;
     private bool disposed;
@@ -30,6 +31,23 @@ internal sealed class ViewerSourceLoadOperationCoordinator : IDisposable
 
         previous?.Cancel();
         return operation;
+    }
+
+    // A cancelled decoder may still be finishing a block. Do not start a second one.
+    internal async Task<T> PrepareValidationAsync<T>(ViewerSourceLoadOperation operation, Func<CancellationToken, T> prepare)
+    {
+        var token = operation.Token;
+        await validationReader.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var result = await Task.Run(() => prepare(token), token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return result;
+        }
+        finally
+        {
+            validationReader.Release();
+        }
     }
 
     public void CancelCurrent()

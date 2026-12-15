@@ -436,8 +436,8 @@ public sealed partial class OpenVisionThreeDViewerControl : UserControl, IOpenVi
             {
                 Viewport.UpdateLayout();
                 Viewport.RenderTrigger = RenderTrigger.Manual;
-                Viewport.DoRender();
-                Viewport.RenderTrigger = RenderTrigger.TimerBased;
+                SharpGlFramePresenter.Render(Viewport, FrameTimingForSmoke);
+                RestoreViewportRenderTrigger();
                 Viewport.InvalidateVisual();
             });
         workbenchOverlayRenderer = new ViewerWorkbenchOverlayRenderer(

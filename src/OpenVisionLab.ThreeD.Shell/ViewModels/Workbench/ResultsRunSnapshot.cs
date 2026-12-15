@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using OpenVisionLab.ThreeD.Core;
@@ -56,11 +57,13 @@ public sealed record ResultsRunSnapshot(
             : record.Metrics.Select(metric => CreateMetric(
                 record.Step?.Id ?? record.ToolName, record.ToolName, record.Recipe.Sha256, record.Status, record.Message, metric)).ToArray();
         var failures = record.Steps?.Where(step => step.Status is ResultStatus.Fail or ResultStatus.Error)
-            .Select(step => new ResultsStoredFailure(step.ToolName, step.Status, step.Message,
-                string.Join(" · ", step.Metrics.Select(metric => $"{metric.Name} {metric.Value:0.##} {metric.Unit}".TrimEnd()))))
+            .Select(step => ResultsStoredFailure.FromStep(step, record.Source))
             .ToArray() ?? [];
         if (failures.Length == 0 && record.Status is ResultStatus.Fail or ResultStatus.Error)
-            failures = [new ResultsStoredFailure(record.ToolName, record.Status, record.Message, string.Empty)];
+            failures = [new ResultsStoredFailure(record.ToolName, record.Status, record.Message, string.Empty)
+            {
+                StepId = record.Step?.Id ?? string.Empty
+            }];
         var statuses = record.Steps is { Count: > 0 } savedSteps
             ? savedSteps.Select(step => step.Status).ToArray() : [record.Status];
         return new ResultsRunSnapshot(record.RunId, record.RecordedAtUtc, Path.GetFileName(record.Recipe.Path) ?? string.Empty,
@@ -68,7 +71,9 @@ public sealed record ResultsRunSnapshot(
             record.Source.Sha256, record.Source.Unit, record.Source.FrameId ?? record.Source.EntityId, record.Status,
             record.Message, record.ElapsedMilliseconds, record.Steps?.Count ?? (record.Step is null ? 0 : 1),
             statuses.Count(status => status == ResultStatus.Pass), statuses.Count(status => status == ResultStatus.Fail),
-            statuses.Count(status => status == ResultStatus.Error), metrics, failures)
+            statuses.Count(status => status == ResultStatus.Error),
+            new ReadOnlyObservableCollection<ResultsStoredMetric>(new ObservableCollection<ResultsStoredMetric>(metrics)),
+            new ReadOnlyObservableCollection<ResultsStoredFailure>(new ObservableCollection<ResultsStoredFailure>(failures)))
         { HasRecordedFrame = !string.IsNullOrWhiteSpace(record.Source.FrameId) };
     }
 
@@ -97,7 +102,97 @@ public sealed record ResultsStoredMetric(
     public string StatusText => Status?.ToString() ?? "—";
 }
 
-public sealed record ResultsStoredFailure(string ToolName, ResultStatus Status, string Message, string ValueText);
+public sealed record FailureMetric(InspectionRunMetric Metric)
+{
+    public string Label => Metric.Name switch
+    {
+        "Minimum" => L("최소", "Minimum"),
+        "Maximum" => L("최대", "Maximum"),
+        "Range" => L("범위", "Range"),
+        "Reference fit H RMS" => L("기준면 RMS", "Reference RMS"),
+        "Reference sample count" => L("기준면 샘플 수", "Reference samples"),
+        "ValidSampleCount" => L("사용 샘플 수", "Samples used"),
+        "LowerLimit" => L("하한", "Lower limit"),
+        "UpperLimit" => L("상한", "Upper limit"),
+        "BelowLowerLimitCount" => L("하한 미달 수", "Below lower limit"),
+        "AboveUpperLimitCount" => L("상한 초과 수", "Above upper limit"),
+        "PeakToValley" => "PV",
+        "MaximumPeakToValley" => L("PV 상한", "PV limit"),
+        "Rms" => "RMS",
+        "MaximumRms" => L("RMS 상한", "RMS limit"),
+        _ => ViewerLocalization.Shared.LocalizeRuntimeText(Metric.Name, "MeasurementMetric")
+    };
+
+    public string DisplayValue => Metric.Unit == "count" ? Metric.Value.ToString("G", CultureInfo.CurrentCulture)
+        : $"{Metric.Value:G} {Metric.Unit}".TrimEnd();
+
+    public bool Failed => Metric.Status is ResultStatus.Fail or ResultStatus.Error;
+    private static string L(string ko, string en) => OpenVisionLanguageService.CurrentLanguage == OpenVisionLanguage.English ? en : ko;
+}
+
+public sealed record ResultsStoredFailure(string ToolName, ResultStatus Status, string Message, string ValueText)
+{
+    public string Verdict => ThreeDLocalization.Shared.ResultStatusLabel(Status);
+    public string StepId { get; init; } = string.Empty;
+    public InspectionAppliedMeasurementRoi? Roi { get; init; }
+    public IReadOnlyList<FailureMetric> Metrics { get; init; } = [];
+    public int? StepNumber { get; init; }
+    public string Title => StepNumber is { } number ? $"{number:00}  {ToolName}" : ToolName;
+    public string Summary { get; init; } = ValueText;
+    public string Location => Roi?.Rectangle is { } r
+        ? $"X {r.Column}  Y {r.Row}  ·  {r.ColumnCount} × {r.RowCount}" : string.Empty;
+
+    internal static ResultsStoredFailure FromStep(InspectionRunStepResult step, InspectionRunSource source)
+    {
+        // Keep the recorded precision: a rounded value can appear to be exactly on the acceptance limit.
+        var all = string.Join(" · ", step.Metrics.Select(m => $"{m.Name} {m.Value:G} {m.Unit}".TrimEnd()));
+        var primary = step.ToolId switch
+        {
+            "thickness" => Thickness(),
+            "warpage" => string.Join(" · ", new[] { Value("PeakToValley", "PV", "MaximumPeakToValley"),
+                Value("Rms", "RMS", "MaximumRms") }.Where(value => value.Length > 0)),
+            _ => string.Empty
+        };
+        return new(step.ToolName, step.Status, step.Message, all)
+        {
+            StepId = step.Id,
+            StepNumber = step.RecipeIndex + 1,
+            Metrics = new ReadOnlyObservableCollection<FailureMetric>(
+                new ObservableCollection<FailureMetric>(step.Metrics.Select(m => new FailureMetric(m)))),
+            Roi = step.AppliedMeasurementRoi is { } roi && roi.Matches(step, source) ? roi : null,
+            Summary = primary.Length > 0 ? primary : step.Message
+        };
+
+        string Thickness()
+        {
+            var mean = step.Metrics.FirstOrDefault(m => m.Name == "Mean");
+            if (mean?.Status == ResultStatus.Fail) return Value("Mean", "Mean", "UpperLimit", "LowerLimit");
+            var extremes = step.Metrics.Where(m => m.Status == ResultStatus.Fail && m.Name is "Minimum" or "Maximum")
+                .Select(m => Value(m.Name, m.Name == "Minimum" ? "Min" : "Max", "UpperLimit", "LowerLimit"))
+                .Where(text => text.Length > 0);
+            var cause = string.Join(" · ", extremes);
+            return cause.Length > 0 ? cause : Value("Mean", "Mean", "UpperLimit", "LowerLimit");
+        }
+
+        string Value(string name, string label, string upperName, string? lowerName = null)
+        {
+            InspectionRunMetric? Find(string key) => step.Metrics.FirstOrDefault(m =>
+                m.Name == key && m.Unit == source.Unit && double.IsFinite(m.Value));
+            if (Find(name) is not { } metric) return string.Empty;
+            var lower = lowerName is null ? null : Find(lowerName);
+            var upper = Find(upperName);
+            var limits = (lower, upper) switch
+            {
+                (not null, not null) => $"  ({lower.Value:G} ~ {upper.Value:G})",
+                (null, not null) => $"  (≤ {upper.Value:G})",
+                (not null, null) => $"  (≥ {lower.Value:G})",
+                _ => string.Empty
+            };
+            return $"{label} {metric.Value:G} {metric.Unit}{limits}";
+        }
+    }
+}
+
 public sealed record ResultsMeasurementOption(string Key, string DisplayName, string Unit)
 {
     internal (string StepId, string Name, MetricKind Kind) MetricIdentity { get; init; }

@@ -3,9 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         xmlns:app="clr-namespace:OpenVisionLab.ThreeD.Shell"
+        xmlns:sys="clr-namespace:System;assembly=System.Runtime"
         xmlns:local="clr-namespace:OpenVisionLab.ThreeD.Shell.Views.Workbench"
         xmlns:chrome="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="{app:ThreeDText Key=ThreeD.ProfileReview.Title, Korean='단면 검사', English='Profile inspection'}" AutomationProperties.AutomationId="ProfileReviewWindow"
+        Title="{app:ThreeDText Key=ThreeD.ProfileReview.Title, Korean='Profile', English='Profile'}" AutomationProperties.AutomationId="ProfileReviewWindow"
         Width="1100" Height="710" MinWidth="900" MinHeight="570" WindowStyle="None" WindowStartupLocation="CenterOwner"
         FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic" FontSize="13"
         Background="{DynamicResource ThreeD.AppBackgroundBrush}" Foreground="{DynamicResource ThreeD.TextBrush}">
@@ -24,25 +25,41 @@
             <Setter Property="MinHeight" Value="30"/>
             <Setter Property="Margin" Value="3,2"/>
         </Style>
+        <Style x:Key="OutsideStep" TargetType="FrameworkElement">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding EditingStep}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+            </Style.Triggers>
+        </Style>
     </Window.Resources>
     <Border BorderBrush="{DynamicResource ThreeD.DividerBrush}" BorderThickness="1" Background="{DynamicResource ThreeD.AppBackgroundBrush}">
         <DockPanel>
             <DockPanel DockPanel.Dock="Top" Height="44" Background="{DynamicResource ThreeD.StudioChromeBrush}">
                 <ui:Button x:Name="Dismiss" Content="{app:ThreeDText Key=ThreeD.ProfileReview.Dismiss, Korean='닫기', English='Close'}" Click="Close_Click" DockPanel.Dock="Right" Margin="0,6,10,6" chrome:WindowChrome.IsHitTestVisibleInChrome="True"/>
-                <TextBlock Text="{app:ThreeDText Key=ThreeD.ProfileReview.Title, Korean='단면 검사', English='Profile inspection'}" VerticalAlignment="Center" Margin="16,0" FontSize="16" FontWeight="SemiBold"/>
+                <TextBlock Text="{app:ThreeDText Key=ThreeD.ProfileReview.Title, Korean='Profile', English='Profile'}" VerticalAlignment="Center" Margin="16,0" FontSize="16" FontWeight="SemiBold"/>
                 <TextBlock x:Name="StatusText" Text="{Binding Status}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
-            <DockPanel DockPanel.Dock="Top" Margin="12,10" IsEnabled="{Binding Idle}">
+            <DockPanel DockPanel.Dock="Top" Margin="12,10" IsEnabled="{Binding Idle}" Visibility="{Binding EditingStep, Converter={StaticResource Show}}">
+                <ui:Button x:Name="SaveStep" DockPanel.Dock="Right" Appearance="Primary" Click="Browse_Click" Tag="SaveStep"
+                           Content="{app:ThreeDText Key=ThreeD.ProfileReview.SaveStep, Korean='조건 저장', English='Save settings'}" IsEnabled="{Binding CanSaveStep}" />
+                <ui:Button x:Name="CancelStep" DockPanel.Dock="Right" Click="CancelStep_Click" Margin="0,0,6,0"
+                           Content="{app:ThreeDText Key=ThreeD.ProfileReview.CancelStep, Korean='취소', English='Cancel'}" />
+                <TextBlock Text="Step Height" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding PlanName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding PlanName}" Margin="14,0" Style="{StaticResource Caption}" />
+            </DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="12,10" IsEnabled="{Binding Idle}" Style="{StaticResource OutsideStep}">
                 <ui:Button x:Name="RecipeBrowse" Content="{app:ThreeDText Key=ThreeD.ProfileReview.RecipeBrowse, Korean='레시피', English='Recipe'}" Click="Browse_Click" Tag="Recipe" IsEnabled="{Binding Idle}"/>
-                <ui:Button x:Name="PlanBrowse" Content="{app:ThreeDText Key=ThreeD.ProfileReview.PlanBrowse, Korean='단면 열기', English='Open line'}" Click="Browse_Click" Tag="Plan" IsEnabled="{Binding Loaded}" Margin="6,0"/>
+                <ui:Button x:Name="PlanBrowse" Content="{app:ThreeDText Key=ThreeD.ProfileReview.PlanBrowse, Korean='Profile 열기', English='Open Profile'}" Click="Browse_Click" Tag="Plan" IsEnabled="{Binding Loaded}" Margin="6,0"/>
                 <ui:Button x:Name="PathBrowse" Content="{app:ThreeDText Key=ThreeD.ProfileReview.PathBrowse, Korean='경로 열기', English='Open path'}" Click="Browse_Click" Tag="Path" IsEnabled="{Binding Loaded}"/>
                 <ui:Button x:Name="RunProfile" Content="{app:ThreeDText Key=ThreeD.ProfileReview.RunProfile, Korean='실행', English='Run'}" Click="Run_Click" Appearance="Primary" IsEnabled="{Binding CanRun}" DockPanel.Dock="Right" Margin="6,0,0,0"/>
-                <ui:Button x:Name="SavePlan" Content="{app:ThreeDText Key=ThreeD.ProfileReview.SavePlan, Korean='단면 저장', English='Save line'}" Click="Browse_Click" Tag="Save" IsEnabled="{Binding CanSave}" DockPanel.Dock="Right"/>
+                <ui:Button x:Name="SavePlan" Content="{app:ThreeDText Key=ThreeD.ProfileReview.SavePlan, Korean='Profile 저장', English='Save Profile'}" Click="Browse_Click" Tag="Save" IsEnabled="{Binding CanSave}" DockPanel.Dock="Right"/>
+                <ui:Button x:Name="EditStep" Content="Step Height" Click="EditStep_Click" DockPanel.Dock="Right" Margin="0,0,6,0"
+                           IsEnabled="{Binding CanEditStep}" ToolTipService.ShowOnDisabled="True"
+                           ToolTip="{app:ThreeDText Key=ThreeD.ProfileReview.StepTip, Korean='저장한 A–B Profile 실행 후 설정', English='Run a saved A–B profile first'}" />
                 <TextBlock Text="{Binding PlanName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding PlanName}" Style="{StaticResource Caption}" Margin="10,0"/>
             </DockPanel>
             <Grid Margin="12,0,12,12" IsEnabled="{Binding Idle}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="254"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <Border Background="{DynamicResource ThreeD.PanelBrush}" Padding="9,8,6,8" Margin="0,0,10,0" IsEnabled="{Binding Loaded}">
+                <Border Style="{StaticResource OutsideStep}" Background="{DynamicResource ThreeD.PanelBrush}" Padding="9,8,6,8" Margin="0,0,10,0" IsEnabled="{Binding Loaded}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="0,0,6,0">
                             <StackPanel Visibility="{Binding IsLine, Converter={StaticResource Show}}">
@@ -99,7 +116,7 @@
                             </StackPanel>
                             <StackPanel Visibility="{Binding HasPath, Converter={StaticResource Show}}">
                                 <ui:Button x:Name="ReturnLine" Content="{app:ThreeDText Key=ThreeD.ProfileReview.ReturnLine, Korean='A–B 복귀', English='Back to A–B'}" Click="Line_Click"/>
-                                <TextBlock Text="{app:ThreeDText Key=ThreeD.ProfileReview.Section, Korean='경로 단면', English='Path sections'}" Margin="4,6,0,10" FontWeight="SemiBold"/>
+                                <TextBlock Text="{app:ThreeDText Key=ThreeD.ProfileReview.Section, Korean='경로 Profile', English='Path sections'}" Margin="4,6,0,10" FontWeight="SemiBold"/>
                                 <DockPanel>
                                     <ui:Button x:Name="PreviousSection" Content="{app:ThreeDText Key=ThreeD.ProfileReview.PreviousSection, Korean='이전', English='Prev'}" Click="Section_Click" IsEnabled="{Binding PreviousSection}"/>
                                     <ui:Button x:Name="NextSection" Content="{app:ThreeDText Key=ThreeD.ProfileReview.NextSection, Korean='다음', English='Next'}" Click="Section_Click" DockPanel.Dock="Right" IsEnabled="{Binding NextSection}"/>
@@ -117,9 +134,93 @@
                         </StackPanel>
                     </ScrollViewer>
                 </Border>
+                <Border Background="{DynamicResource ThreeD.PanelBrush}" Padding="10" Margin="0,0,10,0" Visibility="{Binding EditingStep, Converter={StaticResource Show}}">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock Text="{app:ThreeDText Key=ThreeD.ProfileReview.Direction, Korean='에지 방향', English='Edge direction'}" Style="{StaticResource Caption}" Width="102" />
+                                <ComboBox x:Name="StepDirection" SelectedValuePath="Tag" SelectedValue="{Binding Step.Rising, Mode=TwoWay}"
+                                          AutomationProperties.Name="{app:ThreeDText Key=ThreeD.ProfileReview.Direction, Korean='에지 방향', English='Edge direction'}">
+                                    <ComboBoxItem Content="Rising"><ComboBoxItem.Tag><sys:Boolean>True</sys:Boolean></ComboBoxItem.Tag></ComboBoxItem>
+                                    <ComboBoxItem Content="Falling"><ComboBoxItem.Tag><sys:Boolean>False</sys:Boolean></ComboBoxItem.Tag></ComboBoxItem>
+                                </ComboBox>
+                            </DockPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="76"/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="24"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <TextBlock Text="{Binding XYUnit}" Style="{StaticResource Caption}" />
+                                <TextBlock Grid.Column="1" Margin="0,0,6,0" Text="{app:ThreeDText Key=ThreeD.ProfileReview.From, Korean='시작', English='Start'}" HorizontalAlignment="Right" Style="{StaticResource Caption}" />
+                                <TextBlock Grid.Column="2" Margin="0,0,6,0" Text="{app:ThreeDText Key=ThreeD.ProfileReview.To, Korean='끝', English='End'}" HorizontalAlignment="Right" Style="{StaticResource Caption}" />
+                                <TextBlock Grid.Row="1" Text="{app:ThreeDText Key=ThreeD.ProfileReview.Left, Korean='왼쪽 피팅', English='Left fit'}" Style="{StaticResource Caption}" Foreground="{DynamicResource ThreeD.InfoBrush}" />
+                                <TextBox Grid.Row="1" Grid.Column="1" x:Name="LeftStart" Style="{StaticResource Field}" Tag="1" GotKeyboardFocus="RangeFocus"
+                                         Text="{Binding Step.LeftStart, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                         AutomationProperties.Name="{app:ThreeDText Key=ThreeD.ProfileReview.LeftStart, Korean='왼쪽 피팅 시작', English='Left fit start'}" />
+                                <TextBox Grid.Row="1" Grid.Column="2" x:Name="LeftEnd" Style="{StaticResource Field}" Tag="1" GotKeyboardFocus="RangeFocus"
+                                         Text="{Binding Step.LeftEnd, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                         AutomationProperties.Name="{app:ThreeDText Key=ThreeD.ProfileReview.LeftEnd, Korean='왼쪽 피팅 끝', English='Left fit end'}" />
+                                <TextBlock Grid.Row="2" Text="{app:ThreeDText Key=ThreeD.ProfileReview.Search, Korean='교차점 검색', English='Crossing'}" Style="{StaticResource Caption}" Foreground="{DynamicResource ThreeD.WarningBrush}" />
+                                <TextBox Grid.Row="2" Grid.Column="1" x:Name="SearchStart" Style="{StaticResource Field}" Tag="0" GotKeyboardFocus="RangeFocus"
+                                         Text="{Binding Step.SearchStart, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                         AutomationProperties.Name="{app:ThreeDText Key=ThreeD.ProfileReview.SearchStart, Korean='교차점 검색 시작', English='Crossing start'}" />
+                                <TextBox Grid.Row="2" Grid.Column="2" x:Name="SearchEnd" Style="{StaticResource Field}" Tag="0" GotKeyboardFocus="RangeFocus"
+                                         Text="{Binding Step.SearchEnd, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                         AutomationProperties.Name="{app:ThreeDText Key=ThreeD.ProfileReview.SearchEnd, Korean='교차점 검색 끝', English='Crossing end'}" />
+                                <TextBlock Grid.Row="3" Text="{app:ThreeDText Key=ThreeD.ProfileReview.Right, Korean='오른쪽 피팅', English='Right fit'}" Style="{StaticResource Caption}" Foreground="{DynamicResource ThreeD.AccentBrush}" />
+                                <TextBox Grid.Row="3" Grid.Column="1" x:Name="RightStart" Style="{StaticResource Field}" Tag="2" GotKeyboardFocus="RangeFocus"
+                                         Text="{Binding Step.RightStart, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                         AutomationProperties.Name="{app:ThreeDText Key=ThreeD.ProfileReview.RightStart, Korean='오른쪽 피팅 시작', English='Right fit start'}" />
+                                <TextBox Grid.Row="3" Grid.Column="2" x:Name="RightEnd" Style="{StaticResource Field}" Tag="2" GotKeyboardFocus="RangeFocus"
+                                         Text="{Binding Step.RightEnd, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                         AutomationProperties.Name="{app:ThreeDText Key=ThreeD.ProfileReview.RightEnd, Korean='오른쪽 피팅 끝', English='Right fit end'}" />
+                            </Grid>
+                            <Border Height="1" Background="{DynamicResource ThreeD.DividerBrush}" Margin="0,10"/>
+                            <DockPanel>
+                                <StackPanel Orientation="Horizontal" Width="132">
+                                    <TextBlock Text="{app:ThreeDText Key=ThreeD.ProfileReview.StepMinimumSupport, Korean='최소 샘플 수', English='Min samples'}" Style="{StaticResource Caption}"/>
+                                </StackPanel>
+                                <TextBox x:Name="StepMinimumSupport" Style="{StaticResource Field}" AutomationProperties.Name="{app:ThreeDText Key=ThreeD.ProfileReview.StepMinimumSupport, Korean='최소 샘플 수', English='Min samples'}"
+                                         Text="{Binding Step.MinimumSupport, UpdateSourceTrigger=PropertyChanged}" />
+                            </DockPanel>
+                            <DockPanel>
+                                <StackPanel Orientation="Horizontal" Width="132">
+                                    <TextBlock Text="{app:ThreeDText Key=ThreeD.ProfileReview.StepMaximumFitRms, Korean='RMS 상한', English='Max RMS'}" Style="{StaticResource Caption}"/><TextBlock Style="{StaticResource Caption}" Margin="4,0,0,0" Text="{Binding ZUnit, StringFormat='({0})'}"/>
+                                </StackPanel>
+                                <TextBox x:Name="StepMaximumFitRms" Style="{StaticResource Field}" AutomationProperties.Name="{app:ThreeDText Key=ThreeD.ProfileReview.StepMaximumFitRms, Korean='RMS 상한', English='Max RMS'}"
+                                         Text="{Binding Step.MaximumFitRms, UpdateSourceTrigger=PropertyChanged}" />
+                            </DockPanel>
+                            <DockPanel>
+                                <StackPanel Orientation="Horizontal" Width="132">
+                                    <TextBlock Text="{app:ThreeDText Key=ThreeD.ProfileReview.StepMaximumExtension, Korean='최대 연장', English='Max extension'}" Style="{StaticResource Caption}"/><TextBlock Style="{StaticResource Caption}" Margin="4,0,0,0" Text="{Binding XYUnit, StringFormat='({0})'}"/>
+                                </StackPanel>
+                                <TextBox x:Name="StepMaximumExtension" Style="{StaticResource Field}" AutomationProperties.Name="{app:ThreeDText Key=ThreeD.ProfileReview.StepMaximumExtension, Korean='최대 연장', English='Max extension'}"
+                                         Text="{Binding Step.MaximumExtension, UpdateSourceTrigger=PropertyChanged}" />
+                            </DockPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
                 <Grid Grid.Column="1">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="3*"/><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <DockPanel Margin="0,0,0,6" IsEnabled="{Binding Loaded}">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="3*"/><RowDefinition Height="Auto"/>
+                        <RowDefinition>
+                            <RowDefinition.Style>
+                                <Style TargetType="RowDefinition">
+                                    <Setter Property="Height" Value="2*"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding EditingStep}" Value="True"><Setter Property="Height" Value="5*"/></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </RowDefinition.Style>
+                        </RowDefinition><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,6" Visibility="{Binding EditingStep, Converter={StaticResource Show}}">
+                        <TextBlock Text="{app:ThreeDText Key=ThreeD.ProfileReview.DragRange, Korean='드래그 구간', English='Drag range'}" Margin="0,0,8,0" Style="{StaticResource Caption}" />
+                        <ComboBox x:Name="StepRange" Width="140" SelectedIndex="0" SelectionChanged="StepRange_Changed"
+                                  AutomationProperties.Name="{app:ThreeDText Key=ThreeD.ProfileReview.DragRange, Korean='드래그 구간', English='Drag range'}">
+                            <ComboBoxItem Content="{app:ThreeDText Key=ThreeD.ProfileReview.Search, Korean='교차점 검색', English='Crossing'}" />
+                            <ComboBoxItem Content="{app:ThreeDText Key=ThreeD.ProfileReview.Left, Korean='왼쪽 피팅', English='Left fit'}" />
+                            <ComboBoxItem Content="{app:ThreeDText Key=ThreeD.ProfileReview.Right, Korean='오른쪽 피팅', English='Right fit'}" />
+                        </ComboBox>
+                        <TextBlock Text="A → B" Margin="12,0" Style="{StaticResource Caption}" />
+                    </DockPanel>
+                    <DockPanel Margin="0,0,0,6" IsEnabled="{Binding Loaded}" Style="{StaticResource OutsideStep}">
                         <ui:Button x:Name="ShowHeight" Content="{app:ThreeDText Key=ThreeD.ProfileReview.ShowHeight, Korean='높이', English='Height'}" Click="View_Click" IsEnabled="{Binding In3D}"/>
                         <ui:Button x:Name="Show3D" Content="{app:ThreeDText Key=ThreeD.ProfileReview.Show3D, Korean='3D', English='3D'}" Click="View_Click" Margin="5,0" IsEnabled="{Binding IsLine}"/>
                         <ui:Button x:Name="PickLine" Content="{app:ThreeDText Key=ThreeD.ProfileReview.PickLine, Korean='A–B 지정', English='Pick A–B'}" Click="Pick_Click" Visibility="{Binding In3D, Converter={StaticResource Show}}"/>
@@ -134,7 +235,10 @@
                         <Grid.Style>
                             <Style TargetType="Grid">
                                 <Setter Property="Grid.RowSpan" Value="3"/>
-                                <Style.Triggers><DataTrigger Binding="{Binding HasResult}" Value="True"><Setter Property="Grid.RowSpan" Value="1"/></DataTrigger></Style.Triggers>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasResult}" Value="True"><Setter Property="Grid.RowSpan" Value="1"/></DataTrigger>
+                                    <DataTrigger Binding="{Binding EditingStep}" Value="True"><Setter Property="IsHitTestVisible" Value="False"/></DataTrigger>
+                                </Style.Triggers>
                             </Style>
                         </Grid.Style>
                         <local:ProfileSurface x:Name="Map" Visibility="{Binding InMap, Converter={StaticResource Show}}"/>

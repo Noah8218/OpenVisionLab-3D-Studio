@@ -280,7 +280,11 @@ public sealed partial class ToolWorkbenchViewModel
         ValidationWorkspace?.RefreshMismatchCommandStates();
     }
 
-    private void OnValidationSetSamplesChanged(object? sender, EventArgs args) => RebuildRenderableC3DConsumers();
+    private void OnValidationSetSamplesChanged(object? sender, EventArgs args)
+    {
+        ClearValidationHeights();
+        RebuildRenderableC3DConsumers();
+    }
 
     private void OnSelectValidationSetSourcesRequested(object? sender, EventArgs args) =>
         SelectValidationSetSourcesRequested?.Invoke(this, args);

@@ -65,6 +65,18 @@ internal static class ResultsWorkspaceSectionBindingVerification
             Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
             var storedMetric = snapshot.Metrics.Single(item => item.Name == "ValidSampleCount");
             var key = storedMetric.Key;
+            var previousOptions = workspace.Measurements;
+            workspace.SelectedMeasurement = null;
+            workspace.RefreshHistory([new("copy-state.json", "copy-state", "", "Pass", 1, true) { Snapshot = snapshot }]);
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            checks.Add(("RepeatedHistoryRestoresDefaultAfterClear", ReferenceEquals(previousOptions, workspace.Measurements)
+                && ReferenceEquals(workspace.SelectedMeasurement, previousOptions[0])));
+            selector.SelectedIndex = 1;
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            workspace.RefreshHistory([new("copy-state.json", "copy-state", "", "Pass", 1, true) { Snapshot = snapshot }]);
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            checks.Add(("RepeatedHistoryPreservesSelectorItems", ReferenceEquals(previousOptions, workspace.Measurements)
+                && selector.SelectedItem is ResultsMeasurementOption retained && retained.Key == key));
             var points = workspace.TrendPoints;
             checks.Add(("ControlSelectionUpdatesMetric", workspace.SelectedMeasurement?.Key == key
                 && workspace.TrendPoints.Single().Metric.Value == 12960));

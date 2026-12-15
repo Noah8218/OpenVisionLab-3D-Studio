@@ -19,8 +19,8 @@ public static class ProfileFeatureReport
         WriteIndented = true
     };
 
-    internal sealed record Window(double Start, double End);
-    internal sealed record Plan(int SchemaVersion, string LinePlanSha256, string Mode, Window FirstSearch, string FirstDirection,
+    public sealed record Window(double Start, double End);
+    public sealed record Plan(int SchemaVersion, string LinePlanSha256, string Mode, Window FirstSearch, string FirstDirection,
         int MinimumSupport, double MaximumFitRms, double MaximumExtension, double MinimumSlopeDifference, bool IncludeAngles,
         Window? SecondSearch = null, string? SecondDirection = null, Window? LeftFit = null, Window? RightFit = null,
         Window? LeftReference = null, Window? RightReference = null, Window? BottomFit = null);
@@ -58,6 +58,44 @@ public static class ProfileFeatureReport
             IncludeAngles = plan.IncludeAngles
         };
         return (plan, Convert.ToHexString(SHA256.HashData(bytes)), options);
+    }
+
+    // Checking the line and options must not sample the height map or evaluate a feature.
+    public static (Plan Plan, string Hash) OpenSettings(string featurePath, string linePath, string lineHash)
+    {
+        var (_, hash) = C3DLineProfileReport.ReadPlan(linePath, lineHash);
+        var settings = ReadSettings(featurePath);
+        if (!hash.Equals(settings.Plan.LinePlanSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Feature settings refer to a different line.");
+        if (settings.Plan.Mode == "Step" && !ValidStep(settings.Plan, double.MaxValue))
+            throw new InvalidDataException("Invalid step settings.");
+        return (settings.Plan, settings.Hash);
+    }
+
+    public static bool ValidStep(Plan plan, double length)
+    {
+        bool Range(Window? range) => range is not null && range.Start >= 0 && range.Start < range.End && range.End <= length;
+        return double.IsFinite(length) && plan.SchemaVersion == 1 && plan.Mode == "Step"
+            && plan.FirstDirection is "Rising" or "Falling"
+            && Range(plan.FirstSearch) && Range(plan.LeftFit) && Range(plan.RightFit)
+            && plan.LeftFit!.End <= plan.FirstSearch.Start && plan.FirstSearch.End <= plan.RightFit!.Start
+            && plan.MinimumSupport >= 2 && double.IsFinite(plan.MaximumFitRms) && plan.MaximumFitRms >= 0
+            && double.IsFinite(plan.MaximumExtension) && plan.MaximumExtension >= 0
+            && plan.SecondSearch is null && plan.SecondDirection is null && plan.LeftReference is null
+            && plan.RightReference is null && plan.BottomFit is null;
+    }
+
+    public static string SaveStep(string output, string recipePath, string linePath, Plan plan, double length)
+    {
+        if (!output.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || Path.Exists(output))
+            throw new IOException("A new step file is required.");
+        if (!ValidStep(plan, length) || string.IsNullOrWhiteSpace(plan.LinePlanSha256))
+            throw new InvalidDataException("Invalid step settings.");
+        // Recheck the saved line, recipe and source; no calculation or overwrite during authoring.
+        ProfileReview.Open(recipePath, linePath, plan.LinePlanSha256);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(plan, Options);
+        InspectionRunRecordReports.WriteAtomically(output, writer => writer.BaseStream.Write(bytes), overwrite: false);
+        return Convert.ToHexString(SHA256.HashData(bytes));
     }
 
     internal static ProfileFeatureResult Evaluate(HeightMapLineProfileResult profile, ProfileFeatureOptions options)
@@ -134,7 +172,7 @@ public static class ProfileFeatureReport
             ProfileFeatureStatus.MissingCrossing => "교차점 없음",
             ProfileFeatureStatus.AmbiguousCrossing => "교차점 중복",
             ProfileFeatureStatus.Plateau => "기준 높이와 겹치는 구간",
-            ProfileFeatureStatus.UnsupportedSegment => "단면 단절",
+            ProfileFeatureStatus.UnsupportedSegment => "Profile 데이터 끊김",
             ProfileFeatureStatus.InsufficientSupport => "샘플 부족",
             ProfileFeatureStatus.FitErrorExceeded => "피팅 오차 초과",
             ProfileFeatureStatus.ExtensionExceeded => "연장 범위 초과",
@@ -147,14 +185,14 @@ public static class ProfileFeatureReport
         writer.WriteLine("""
             <!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none'">
-            <title>A–B 단면</title><style>
+            <title>A–B Profile</title><style>
             body{max-width:65rem;margin:1.5rem auto;padding:0 1rem;background:#12181e;color:#e5ebef;font:1rem/1.5 system-ui,sans-serif;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
             h1{font-size:1.4rem}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.8rem}
             div,svg{background:#1d2832;border-radius:6px}div{padding:1rem}b{display:block;font-size:1.25rem;color:#82dabe}
             p,small{color:#b8c7d3}svg{display:block;width:100%;height:auto;margin:1rem 0}strong{color:#ffbd87}
             </style><body>
             """);
-        writer.WriteLine($"<h1>A–B 단면 · {mode}</h1><strong>{state}</strong>");
+        writer.WriteLine($"<h1>A–B Profile · {mode}</h1><strong>{state}</strong>");
         writer.WriteLine($"<p>거리 {Format(profile.TotalLength)} {xy} · 기준 높이 {Format(profile.Level)} {z} · 사용 샘플 {profile.ValidSampleCount} / {profile.Samples.Count}</p>");
         // Draw only supported segments. The plot scales are independent and never used for measurement.
         var measured = profile.Samples.Where(p => p.Status == HeightMapProfileSampleStatus.Measured).ToArray();
@@ -167,7 +205,7 @@ public static class ProfileFeatureReport
             {
                 string X(double distance) => Format(30 + 900 * (distance / profile.TotalLength));
                 string Y(double height) => span == 0 ? "150" : Format(265 - 230 * ((height - low) / span));
-                writer.WriteLine($"<svg viewBox='0 0 960 300' role='img' aria-label='A–B 단면과 기준 높이'><path stroke='#95b0c7' stroke-dasharray='8 6' d='M30 {Y(profile.Level)}H930'/>");
+                writer.WriteLine($"<svg viewBox='0 0 960 300' role='img' aria-label='A–B Profile 및 기준 높이'><path stroke='#95b0c7' stroke-dasharray='8 6' d='M30 {Y(profile.Level)}H930'/>");
                 writer.Write("<path fill='none' stroke='#71e3cf' stroke-width='3' d='");
                 for (var i = 1; i < profile.Samples.Count; i++)
                 {

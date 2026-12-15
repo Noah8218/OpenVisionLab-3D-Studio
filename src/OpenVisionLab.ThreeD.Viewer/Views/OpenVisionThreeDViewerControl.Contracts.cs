@@ -16,6 +16,7 @@ using Microsoft.Win32;
 using OpenVisionLab.ThreeD.Core;
 using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Viewer.Hosting;
+using OpenVisionLab.ThreeD.Viewer.Loading;
 using OpenVisionLab.ThreeD.Viewer.Models;
 using OpenVisionLab.ThreeD.Viewer.Recipes;
 using OpenVisionLab.ThreeD.Viewer.Rendering;
@@ -28,6 +29,28 @@ namespace OpenVisionLab.ThreeD.Viewer;
 
 public sealed partial class OpenVisionThreeDViewerControl
 {
+    /// <summary>Optional timings for explicit draws on this Viewer, in Stopwatch ticks.</summary>
+    public event Action<string, long, long>? FrameTimingForSmoke;
+
+    /// <summary>Captures cache sample sizes and renderer lifetime counters for the shell smoke test.</summary>
+    public object CaptureC3DMemoryForSmoke()
+    {
+        var (cachedGrids, cachedSampleBytes) = C3DSourceLoadCache.CaptureSampleMemoryForSmoke();
+        var grid = c3dSample;
+        return new
+        {
+            cachedGrids,
+            cachedSampleBytes,
+            currentGridBytes = grid is null ? 0L : (long)grid.Width * grid.Height * sizeof(float),
+            textureUploads = importedMeshTextureState.UploadCount,
+            textureReleases = importedMeshTextureState.ReleaseCount,
+            textureReleaseFailures = importedMeshTextureState.ReleaseFailureCount,
+            gpuBufferUploads = c3dGpuTelemetry.UploadCount,
+            gpuBufferReleases = c3dGpuTelemetry.ReleaseCount,
+            gpuBufferReleaseFailures = c3dGpuTelemetry.ReleaseFailureCount
+        };
+    }
+
     private void WriteSceneContracts(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
@@ -679,7 +702,7 @@ public sealed partial class OpenVisionThreeDViewerControl
             && renderHandle != IntPtr.Zero)
         {
             var renderStart = Stopwatch.GetTimestamp();
-            Viewport.DoRender();
+            SharpGlFramePresenter.Render(Viewport, FrameTimingForSmoke);
             c3dSourceApplyRenderState.RecordRenderExecution(
                 Stopwatch.GetElapsedTime(renderStart).TotalMilliseconds);
         }

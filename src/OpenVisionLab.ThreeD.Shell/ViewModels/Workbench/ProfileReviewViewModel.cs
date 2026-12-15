@@ -14,6 +14,8 @@ namespace OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
 internal sealed class ProfileReviewViewModel : BindableObject
 {
     private ProfileDraft? draft;
+    private ProfileFeatureReport.Plan? savedStep;
+    private string? featureHash;
     private string recipe = "", plan = "", comparison = "", feature = "", pathPlan = "";
     private string ax = "", ay = "", bx = "", by = "", count = "101", width = "0", offsets = "1", support = "1", level = "0";
     private bool partial = true, busy, in3D, picking;
@@ -22,21 +24,37 @@ internal sealed class ProfileReviewViewModel : BindableObject
     private int[] crossings = [], gaps = [];
     private BitmapSource? image;
 
+    public ProfileReviewViewModel()
+    {
+        Step.PropertyChanged += (_, _) =>
+        {
+            if (!EditingStep || Busy) return;
+            OnPropertyChanged(nameof(CanSaveStep));
+            Status = CanSaveStep ? SourceName : L("Step Height 구간·피팅 조건 확인", "Check step ranges and fit settings");
+        };
+    }
+
+    public ProfileStepSettings Step { get; } = new();
+    public bool EditingStep { get; private set; }
+    public bool HasStepResult => savedStep is not null && Primary?.Feature is not null;
+    public bool CanEditStep => Idle && !Picking && CanFeature && Primary is { Samples.Count: > 1, TotalLength: > 0 }
+        && draft?.PlanHash is { } hash && Result?.PlanHash == hash;
+    public bool CanSaveStep => Idle && !Picking && EditingStep && StepPlan() is not null;
     public ProfileReviewResult? Result { get; private set; }
     public C3DHeightFieldSnapshot? Source => draft?.Source;
     public BitmapSource? Image => image;
-    public bool Busy { get => busy; private set { SetProperty(ref busy, value); Notify(nameof(Idle), nameof(CanRun), nameof(CanSave)); } }
+    public bool Busy { get => busy; private set { SetProperty(ref busy, value); Notify(nameof(Idle), nameof(CanRun), nameof(CanSave), nameof(CanEditStep), nameof(CanSaveStep)); } }
     public bool Idle => !Busy;
     public bool Loaded => draft is not null;
     public bool IsLine => pathPlan.Length == 0;
     public bool HasPath => !IsLine;
     public bool In3D { get => in3D; set { if (SetProperty(ref in3D, value)) OnPropertyChanged(nameof(InMap)); } }
     public bool InMap => !In3D;
-    public bool Picking { get => picking; set { if (SetProperty(ref picking, value)) Notify(nameof(CanSave), nameof(CanRun)); } }
-    public bool CanSave => Idle && !Picking && Loaded && IsLine && TryLine(out _);
+    public bool Picking { get => picking; set { if (SetProperty(ref picking, value)) Notify(nameof(CanSave), nameof(CanRun), nameof(CanEditStep), nameof(CanSaveStep)); } }
+    public bool CanSave => Idle && !Picking && !EditingStep && Loaded && IsLine && TryLine(out _);
     public bool CanRun => Idle && Loaded && (HasPath || CanSave);
-    public bool CanFeature => IsLine && plan.Length > 0;
-    public bool CanCompare => IsLine && draft?.Grid is { PlanarUnit: "grid-index", HeightUnit: "raw-height" };
+    public bool CanFeature => !EditingStep && IsLine && plan.Length > 0;
+    public bool CanCompare => !EditingStep && IsLine && draft?.Grid is { PlanarUnit: "grid-index", HeightUnit: "raw-height" };
     public bool HasCompare => comparison.Length > 0;
     public bool HasFeature => feature.Length > 0;
     public string SourceName => (Path.GetFileName(Source?.SourcePath) ?? "") + (comparison.Length > 0 ? $"  /  {CompareName}" : "");
@@ -136,8 +154,10 @@ internal sealed class ProfileReviewViewModel : BindableObject
             {
                 "MissingCrossing" => L("교차점 없음", "No crossing"),
                 "AmbiguousCrossing" => L("교차점 중복", "Multiple crossings"),
-                "UnsupportedSegment" => L("단면 단절", "Unsupported segment"),
+                "UnsupportedSegment" => L("Profile 끊김", "Unsupported segment"),
                 "InsufficientSupport" => L("샘플 부족", "Insufficient samples"),
+                "FitErrorExceeded" => L("피팅 오차 초과", "Fit RMS exceeded"),
+                "ExtensionExceeded" => L("연장 범위 초과", "Extension limit exceeded"),
                 "Plateau" => L("기준 높이와 겹침", "Level plateau"),
                 _ => L("측정 불가", "No measurement")
             };
@@ -146,7 +166,7 @@ internal sealed class ProfileReviewViewModel : BindableObject
             {
                 if (value is { } n && double.IsFinite(n)) items.Add($"{label} {n:G6} {unit}");
             }
-            Add(L("단차", "Step"), f.StepHeight, ZUnit);
+            Add("Step Height", f.StepHeight, ZUnit);
             Add(L("폭", "Width"), f.Width, XYUnit);
             Add(L("깊이", "Depth"), f.Depth, ZUnit);
             Add(L("각도", "Angle"), f.OpeningDegrees, "°");
@@ -191,17 +211,93 @@ internal sealed class ProfileReviewViewModel : BindableObject
         return true;
     }
 
+    public void BeginStep()
+    {
+        if (!CanEditStep || Result is not { } current) return;
+        Step.Restore(savedStep);
+        // Retain the displayed trace for picking, but never show a previous measurement against edited windows.
+        if (current.Primary.Feature is not null)
+        {
+            Result = current with { Primary = current.Primary with { Feature = null } };
+            Notify(nameof(Result), nameof(Primary), nameof(FeatureText));
+        }
+        EditingStep = true;
+        Status = SourceName;
+        RefreshPlan();
+    }
+
+    public void CancelStep()
+    {
+        if (Busy || !EditingStep) return;
+        EditingStep = false;
+        Step.Restore(savedStep);
+        Status = SourceName;
+        RefreshPlan();
+    }
+
+    private ProfileFeatureReport.Plan? StepPlan() =>
+        draft?.PlanHash is { } hash && plan.Length > 0 && IsLine && Result is { } current && current.PlanHash == hash
+            ? Step.ToPlan(hash, current.Primary.TotalLength) : null;
+
+    public async Task SaveStepAsync(string path)
+    {
+        if (Busy || Picking || !EditingStep || string.IsNullOrWhiteSpace(path)) return;
+        if (StepPlan() is not { } settings)
+        {
+            Status = L("Step Height 구간·피팅 조건 확인", "Check step ranges and fit settings");
+            return;
+        }
+        var length = Result!.Primary.TotalLength;
+        await Work(async () =>
+        {
+            var hash = await Task.Run(() => ProfileFeatureReport.SaveStep(path, recipe, plan, settings, length));
+            feature = path;
+            featureHash = hash;
+            savedStep = settings;
+            EditingStep = false;
+            Status = L("저장됨", "Saved");
+        });
+    }
+
+    private void ClearFeature()
+    {
+        EditingStep = false;
+        feature = "";
+        featureHash = null;
+        savedStep = null;
+        Step.Restore(null);
+    }
+
     public async Task ChooseAsync(string field, string path)
     {
         if (Busy) return;
         await Work(async () =>
         {
-            if (field == "Compare") { comparison = path; ClearTrace(); }
-            else if (field == "Feature") { feature = path; ClearTrace(); }
+            if (field == "Compare")
+            {
+                if (EditingStep) return;
+                comparison = path;
+                ClearTrace();
+            }
+            else if (field == "Feature")
+            {
+                ClearTrace();
+                ClearFeature();
+                if (path.Length > 0)
+                {
+                    if (!CanFeature || draft?.PlanHash is not { } lineHash) throw new InvalidDataException();
+                    var loaded = await Task.Run(() => ProfileFeatureReport.OpenSettings(path, plan, lineHash));
+                    feature = path;
+                    featureHash = loaded.Hash;
+                    savedStep = loaded.Plan.Mode == "Step" ? loaded.Plan : null;
+                    Step.Restore(savedStep);
+                }
+            }
             else if (field == "Path")
             {
                 pathPlan = path;
-                comparison = feature = "";
+                comparison = "";
+                ClearFeature();
                 ClearTrace();
             }
             else
@@ -221,7 +317,8 @@ internal sealed class ProfileReviewViewModel : BindableObject
                 draft = loaded.data;
                 image = loaded.bitmap;
                 plan = saved ?? "";
-                pathPlan = comparison = feature = "";
+                pathPlan = comparison = "";
+                ClearFeature();
                 var line = draft.Line;
                 ax = line?.FirstColumn.ToString() ?? "";
                 ay = line?.FirstRow.ToString() ?? "";
@@ -247,11 +344,8 @@ internal sealed class ProfileReviewViewModel : BindableObject
         await Work(async () =>
         {
             var hash = await Task.Run(() => ProfileReview.Save(path, recipe, draft, line));
-            if (draft.PlanHash != hash && HasFeature)
-            {
-                feature = "";
-                ClearTrace();
-            }
+            if (draft.PlanHash != hash) ClearFeature();
+            if (Result is { } current && current.PlanHash != hash) ClearTrace();
             draft = draft with { Line = line, PlanHash = hash };
             plan = path;
             Status = L("저장됨", "Saved");
@@ -268,7 +362,7 @@ internal sealed class ProfileReviewViewModel : BindableObject
             var result = await Task.Run(() =>
             {
                 if (HasPath) return ProfileReview.LoadPath(recipe, pathPlan);
-                if (plan.Length > 0) return ProfileReview.Load(recipe, plan, Optional(comparison), Optional(feature), draft.PlanHash);
+                if (plan.Length > 0) return ProfileReview.Load(recipe, plan, Optional(comparison), Optional(feature), draft.PlanHash, featureHash);
                 if (!TryLine(out var line)) throw new InvalidDataException();
                 return ProfileReview.LoadDraft(recipe, draft, line, Optional(comparison));
             });
@@ -290,13 +384,16 @@ internal sealed class ProfileReviewViewModel : BindableObject
             Status = error switch
             {
                 InvalidDataException { Message: "Comparison source dimensions differ." } => L("비교 시편 해상도 불일치", "Comparison size mismatch"),
-                InvalidDataException { Message: "The line profile plan changed." } => L("단면 파일 변경 · 다시 열기", "Line changed · reopen"),
-                InvalidDataException { Message: "Feature settings refer to a different line." } => L("측정 조건과 단면 불일치", "Feature plan mismatch"),
+                InvalidDataException { Message: "The line profile plan changed." } => L("Profile 변경 · 다시 열기", "Line changed · reopen"),
+                InvalidDataException { Message: "Feature settings refer to a different line." } => L("측정 조건과 Profile 불일치", "Feature plan mismatch"),
                 InvalidDataException { Message: "Invalid Viewer endpoints or sampling settings." } => L("A–B 위치·샘플 수 확인", "Check endpoints and samples"),
                 InvalidDataException { Message: "A Viewer endpoint must identify one exact grid cell." } => L("격자점 밖의 A–B 좌표", "Endpoints off grid"),
+                InvalidDataException { Message: "Feature settings changed." } => L("측정 조건 변경 · 다시 열기", "Feature settings changed · reopen"),
+                InvalidDataException { Message: "Invalid step settings." } => L("Step Height 구간·피팅 조건 확인", "Check step ranges and fit settings"),
+                IOException { Message: "A new step file is required." } => L("새 파일명 필요", "Choose a new file name"),
                 JsonException => L("파일 형식 오류", "Invalid file format"),
                 UnauthorizedAccessException or IOException => L("파일 읽기·저장 실패", "Cannot read or save file"),
-                _ => L("단면 설정·입력 파일 확인 실패", "Check profile settings and inputs")
+                _ => L("Profile 설정·입력 파일 확인 실패", "Check profile settings and inputs")
             };
         }
         finally { Busy = false; RefreshPlan(); }
@@ -309,13 +406,15 @@ internal sealed class ProfileReviewViewModel : BindableObject
 
     private void InvalidateLine()
     {
-        plan = feature = "";
+        plan = "";
+        ClearFeature();
         ClearTrace();
         RefreshPlan();
         Status = SourceName;
     }
 
-    private void RefreshPlan() => Notify(nameof(IsLine), nameof(BandEnabled), nameof(BandCaption), nameof(HasPath), nameof(CanCompare), nameof(CanFeature),
+    private void RefreshPlan() => Notify(nameof(EditingStep), nameof(CanEditStep), nameof(CanSaveStep),
+        nameof(IsLine), nameof(BandEnabled), nameof(BandCaption), nameof(HasPath), nameof(CanCompare), nameof(CanFeature),
         nameof(PlanName), nameof(SourceName), nameof(CompareName), nameof(FeatureName), nameof(HasCompare), nameof(HasFeature), nameof(CanRun), nameof(CanSave), nameof(XYUnit), nameof(ZUnit));
 
     private void ClearTrace()

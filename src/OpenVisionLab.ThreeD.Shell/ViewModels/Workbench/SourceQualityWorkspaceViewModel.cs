@@ -465,7 +465,7 @@ public sealed class SourceQualityWorkspaceViewModel : INotifyPropertyChanged, ID
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    preview = C3DHeightImageFrame.Create(snapshot, cancellationToken).DefaultDisplayFrame;
+                    preview = C3DHeightImageFrame.GetOrCreate(snapshot, cancellationToken).DefaultDisplayFrame;
                 }
                 catch (Exception exception) when (exception is InvalidDataException or ArgumentException or OverflowException)
                 {

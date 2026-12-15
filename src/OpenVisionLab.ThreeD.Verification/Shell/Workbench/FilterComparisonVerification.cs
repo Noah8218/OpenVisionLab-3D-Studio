@@ -113,8 +113,8 @@ internal static class FilterComparisonVerification
         window.Content = surface;
         void Arrange(int width, int height)
         {
-            panel.Width = width == 1920 ? 740 : 520;
-            panel.Height = width == 1920 ? 588 : 438;
+            panel.Width = width == 1920 ? window.Width : window.MinWidth;
+            panel.Height = width == 1920 ? window.Height : window.MinHeight;
             surface.Measure(new Size(width, height));
             surface.Arrange(new Rect(0, 0, width, height));
             surface.UpdateLayout();
@@ -266,7 +266,51 @@ internal static class FilterComparisonVerification
         await Dispatcher.Yield(DispatcherPriority.ContextIdle);
         check("optional recipe restored, stale output unavailable", !vm.CanOpenOutput && !open.IsEnabled
             && vm.OutputPath is null && vm.CanCreate && vm.CanCompare && string.IsNullOrEmpty(outputText.Text), vm.Status);
-        await ExerciseButtons(fixture, Directory.CreateDirectory(Output($"controls-{Guid.NewGuid():N}")).FullName, check, token);
+        // Legacy form fixtures have no C3D copies. Never follow paths embedded in saved records.
+        var sourceDirectory = Input("originals");
+        var sources = Directory.Exists(sourceDirectory)
+            ? new[] { "A01", "A02", "A03", "B01", "B02", "B03" }.Select(id => Path.Combine(sourceDirectory, id + ".C3D")).ToArray()
+            : Array.Empty<string>();
+        var sourceHashes = sources.ToDictionary(path => path, Hash);
+        if (sources.Length > 0)
+        {
+            var summary = (TextBox)controls["FilterSources"];
+            vm.SetSources(sources);
+            await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+            check("C3D multi-selection is passive", vm.Sources.SequenceEqual(sources) && vm.CanCompare && !open.IsEnabled
+                && summary.IsReadOnly && Light(summary.Foreground) && !string.IsNullOrWhiteSpace(summary.Text), summary.Text);
+            check("compact C3D count", summary.Text.Contains('6') && !summary.Text.Contains(sources[0], StringComparison.Ordinal), summary.Text);
+            await Capture("sources");
+            var priorLanguage = OpenVisionLanguageService.CurrentLanguage;
+            try
+            {
+                var alternate = priorLanguage == OpenVisionLanguage.English ? OpenVisionLanguage.Korean : OpenVisionLanguage.English;
+                OpenVisionLanguageService.SetLanguage(alternate, save: false);
+                vm.SetSources(sources);
+                await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                check("alternate C3D count", summary.Text == (alternate == OpenVisionLanguage.English ? "6 files selected" : "6개 선택"), summary.Text);
+                await Capture("sources-alternate");
+            }
+            finally
+            {
+                OpenVisionLanguageService.SetLanguage(priorLanguage, save: false);
+                vm.SetSources(sources);
+            }
+            toggle.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+            await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+            check("expanded C3D paths", sources.All(path => summary.Text.Contains(path, StringComparison.Ordinal))
+                && vm.Sources.SequenceEqual(sources), $"selected={vm.Sources.Count}");
+            await Capture("source-paths");
+            vm.RecordsFolder = "";
+            check("record change clears source links", vm.Sources.Count == 0 && !vm.CanCompare, vm.Status);
+            vm.RecordsFolder = records;
+            vm.SetSources(sources);
+            vm.OutlierRecipe = "";
+            check("recipe change clears source links", vm.Sources.Count == 0 && vm.OutputPath is null, vm.Status);
+        }
+        await ExerciseButtons(fixture, Directory.CreateDirectory(Output($"controls-{Guid.NewGuid():N}")).FullName, sources, check, token);
+        if (sources.Length > 0)
+            check("original C3D files unchanged", sourceHashes.All(pair => Hash(pair.Key) == pair.Value), $"files={sourceHashes.Count}");
         check("no inspection or input mutation", executions == 0 && ReferenceEquals(before, shell.Workbench.CurrentOrderedRunResult)
             && originals.All(item => Hash(item.Key) == item.Value) && Directory.GetFiles(records, "*.json").Length == originals.Count - 6,
             $"executions={executions}, files={originals.Count}");
@@ -292,7 +336,7 @@ internal static class FilterComparisonVerification
                 var scroll = Children(panel).OfType<ScrollViewer>().FirstOrDefault();
                 var dark = fieldLabels.Append(title).Append(status).Where(t => !Light(t.Foreground)).ToArray();
                 check(name + " graphite text", title.Text == window.Title && !string.IsNullOrWhiteSpace(title.Text)
-                    && fieldLabels.Length == 6 && fieldLabels.All(t => !string.IsNullOrWhiteSpace(t.Text) && t.ActualHeight > 0)
+                    && fieldLabels.Length == 7 && fieldLabels.All(t => !string.IsNullOrWhiteSpace(t.Text) && t.ActualHeight > 0)
                     && dark.Length == 0 && paths.All(p => Light(p.Foreground)) && Light(toggle.Foreground),
                     $"title={title.Text}, labels={fieldLabels.Length}, dark={string.Join(",", dark.Select(t => t.Text))}, toggle={toggle.Foreground}");
                 check(name, image.Quality.IsAcceptable && clipped.Length == 0 && status.Text == vm.Status
@@ -353,7 +397,7 @@ internal static class FilterComparisonVerification
         static bool Light(Brush brush) => brush is SolidColorBrush { Color: { R: >= 140, G: >= 140, B: >= 140, A: >= 200 } };
     }
 
-    private static async Task ExerciseButtons(string fixture, string folder, Action<string, bool, string> check, CancellationToken token)
+    private static async Task ExerciseButtons(string fixture, string folder, string[] sources, Action<string, bool, string> check, CancellationToken token)
     {
         string Input(string file) => Path.Combine(fixture, file);
         string Output(string file) => Path.Combine(folder, file);
@@ -361,6 +405,8 @@ internal static class FilterComparisonVerification
         var launches = new List<string>();
         string? nextSelection = null;
         var throwOnLaunch = false;
+        string[]? sourceSelection = null;
+        OpenFileDialog? sourcePicker = null;
         var dialog = new FilterComparisonWindow(picker =>
         {
             picks.Add(picker);
@@ -369,6 +415,10 @@ internal static class FilterComparisonVerification
         {
             launches.Add(path);
             if (throwOnLaunch) throw new IOException("Synthetic launcher unavailable.");
+        }, picker =>
+        {
+            sourcePicker = picker;
+            return sourceSelection;
         });
         try
         {
@@ -504,7 +554,7 @@ internal static class FilterComparisonVerification
                 && new FileInfo(comparison).Length == new FileInfo(Input("size.html")).Length
                 && File.GetLastWriteTimeUtc(comparison) == timestamp
                 && vm.Status is "저장 파일 변경 · 다시 저장" or "Saved file changed. Save again.", vm.Status);
-            foreach (var (width, height) in new[] { (740, 588), (520, 438) })
+            foreach (var (width, height) in new[] { (dialog.Width, dialog.Height), (dialog.MinWidth, dialog.MinHeight) })
             {
                 Arrange(width, height);
                 await Dispatcher.Yield(DispatcherPriority.ContextIdle);
@@ -529,6 +579,92 @@ internal static class FilterComparisonVerification
             await Settle(() => launches.Count >= 3);
             check("open comparison recovers without extra launches", launches.SequenceEqual([form, unavailable, restored])
                 && open.IsEnabled && vm.OutputPath == restored && !dialog.IsVisible, $"callbacks={launches.Count}");
+            if (sources.Length == 0) return;
+
+            var choose = ActionButton("FilterSourcesBrowse");
+            var clear = ActionButton("FilterSourcesClear");
+            async Task ChooseSources(string[]? selection)
+            {
+                sourcePicker = null;
+                sourceSelection = selection;
+                Click(choose);
+                await Settle(() => sourcePicker is not null);
+                check("C3D picker", sourcePicker is { Multiselect: true, CheckFileExists: true }
+                    && sourcePicker.Filter.Contains("*.c3d", StringComparison.OrdinalIgnoreCase), sourcePicker?.Filter ?? "");
+            }
+
+            check("no C3D by default", !clear.IsEnabled && vm.Sources.Count == 0, vm.Status);
+            await ChooseSources([sources[0]]);
+            check("choosing a source retires the old output", clear.IsEnabled && !open.IsEnabled
+                && vm.OutputPath is null && vm.Labels == labels && vm.CanCompare, vm.Status);
+            var one = Output("one.html");
+            await Pick(compare, one, "one source", true);
+            check("one source matches Runner", open.IsEnabled && vm.OutputPath == one
+                && Hash(one) == Hash(Input("originals/one.html")), vm.Status);
+            await ChooseSources(null);
+            check("cancel keeps selection and output", vm.Sources.SequenceEqual([sources[0]])
+                && vm.OutputPath == one && open.IsEnabled && launches.Count == 3, vm.Status);
+            Click(clear);
+            await Settle(() => vm.Sources.Count == 0);
+            check("clear keeps labels and retires output", vm.Labels == labels && !clear.IsEnabled
+                && !open.IsEnabled && vm.OutputPath is null && compare.IsEnabled, vm.Status);
+            await SaveComparison("after-clear");
+
+            var duplicate = Output("copy.C3D");
+            File.Copy(sources[0], duplicate);
+            foreach (var other in new[] { duplicate, Input("originals/teaching.C3D") })
+            {
+                await ChooseSources([sources[0], other]);
+                var rejected = Output(Path.GetFileNameWithoutExtension(other) + ".html");
+                await Pick(compare, rejected, "reject " + Path.GetFileName(other));
+                check("reject invalid source without partial output", !File.Exists(rejected) && vm.OutputPath is null
+                    && vm.Labels == labels && !open.IsEnabled && compare.IsEnabled && !string.IsNullOrWhiteSpace(vm.Status), vm.Status);
+            }
+            await ChooseSources(sources.Reverse().ToArray());
+            var six = Output("six.html");
+            await Pick(compare, six, "six sources", true);
+            check("reselection matches Runner independent of input order", vm.OutputPath == six && open.IsEnabled
+                && Hash(six) == Hash(Input("originals/six.html")) && launches.Count == 3, vm.Status);
+
+            // A removed neighbor does not imply that the labeled center was removed.
+            var center = JsonNode.Parse(File.ReadAllBytes(labels))!;
+            var size = center["samples"]!.AsArray().Single(s => s!["specimen"]!.GetValue<string>() == "A01")!["size"]!;
+            size["column"] = 8;
+            size["row"] = 8;
+            var centerLabels = Output("center.json");
+            using (var file = File.Open(centerLabels, FileMode.CreateNew, FileAccess.Write))
+                JsonSerializer.Serialize(file, center);
+            await Pick(browse["Labels"], centerLabels, "center labels");
+            await ChooseSources([sources[0]]);
+            var centerOutput = Output("center.html");
+            await Pick(compare, centerOutput, "center", true);
+            var html = File.ReadAllText(centerOutput);
+            check("center Z retained", html.Split("Z 140", StringSplitOptions.None).Length == 4
+                && html.Contains("제외 4셀", StringComparison.Ordinal) && !html.Contains("라벨 셀 제외", StringComparison.Ordinal), vm.Status);
+
+            // A two-route Median report is valid without coordinates until a specific source is requested.
+            var noCell = JsonNode.Parse(File.ReadAllBytes(labels))!.AsObject();
+            noCell["schemaVersion"] = 1;
+            noCell.Remove("detectionStudy");
+            noCell["recipeSha256"]!.AsArray().RemoveAt(2);
+            foreach (var sample in noCell["samples"]!.AsArray())
+            {
+                sample!["recordSha256"]!.AsArray().RemoveAt(2);
+                sample["size"] = null;
+                sample.AsObject().Remove("referenceValue");
+            }
+            var noCellPath = Output("no-cell.json");
+            using (var file = File.Open(noCellPath, FileMode.CreateNew, FileAccess.Write))
+                JsonSerializer.Serialize(file, noCell);
+            await Pick(browse["Labels"], noCellPath, "new labels");
+            check("label change clears source links", vm.Sources.Count == 0 && !open.IsEnabled, vm.Status);
+            vm.OutlierRecipe = "";
+            var ordinary = Output("no-cell-baseline.html");
+            check("unlocated Median comparison", await vm.SaveAsync(ordinary, true) && File.Exists(ordinary), vm.Status);
+            await ChooseSources([sources[0]]);
+            var missing = Output("no-cell-located.html");
+            check("Median location requires a labeled cell", !await vm.SaveAsync(missing, true) && !File.Exists(missing)
+                && vm.OutputPath is null && vm.Labels == noCellPath && vm.CanCompare, vm.Status);
         }
         finally { dialog.Close(); }
     }

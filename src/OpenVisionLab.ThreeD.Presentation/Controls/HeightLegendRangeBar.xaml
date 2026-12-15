@@ -65,7 +65,7 @@
                         <Style.Triggers><MultiDataTrigger>
                             <MultiDataTrigger.Conditions>
                                 <Condition Binding="{Binding CanStartSlice, ElementName=Root}" Value="True" />
-                                <Condition Binding="{Binding IsEffectivelyCollapsed, ElementName=Root}" Value="False" />
+                                <Condition Binding="{Binding IsCompactLayout, ElementName=Root}" Value="False" />
                             </MultiDataTrigger.Conditions>
                             <Setter Property="Visibility" Value="Visible" />
                         </MultiDataTrigger></Style.Triggers>

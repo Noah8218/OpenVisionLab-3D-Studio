@@ -39,7 +39,7 @@ internal static class ToolWorkbenchToolCatalog
             ["point-pair-dimensions"] = ("ThreeD.Tool.PointPairDimensions", "두 점 치수", ["점", "치수"]),
             ["gap-flush"] = ("ThreeD.Tool.GapFlush", "간격 / 단차", ["간격", "단차"]),
             ["volume"] = ("ThreeD.Tool.Volume", "체적", ["체적", "부피"]),
-            ["cross-section-dimensions"] = ("ThreeD.Tool.CrossSectionDimensions", "단면 치수", ["단면", "치수"]),
+            ["cross-section-dimensions"] = ("ThreeD.Tool.CrossSectionDimensions", "Cross-section Dimensions", ["단면", "치수"]),
             ["completeness-grid"] = ("ThreeD.Tool.CompletenessGrid", "Grid Coverage", ["완전성", "그리드"]),
             ["connected-region-gate"] = ("ThreeD.Tool.ConnectedRegionGate", "영역별 Coverage / 높이 조건", ["연결", "영역", "커버리지", "높이", "게이트"]),
             ["overlay-control-review"] = ("ThreeD.Tool.OverlayControlReview", "오버레이 / 제어 검토", ["오버레이", "검토"])
@@ -168,7 +168,7 @@ internal static class ToolWorkbenchToolCatalog
                 "Input: a transformed height map and Reference/Measurement ROIs. Result: signed volume of the measurement region relative to the reference plane."),
             ["cross-section-dimensions"] = (
                 "ThreeD.Tool.Description.CrossSectionDimensions",
-                "입력: 변환 높이 맵과 한 줄 ROI. 결과: 단면의 폭과 높이 범위.",
+                "변환한 높이 맵에서 한 줄 ROI의 폭과 높이 범위를 측정합니다.",
                 "Input: a transformed height map and a one-row ROI. Result: cross-section width and height range."),
             ["completeness-grid"] = (
                 "ThreeD.Tool.Description.CompletenessGrid",

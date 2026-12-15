@@ -21,7 +21,7 @@ internal static class ProfileFeatureExecution
         try
         {
             ProfileFeatureReport.Write(features, line, recipe, report);
-            Console.WriteLine("단면 에지·홈·단차 보고서 저장 완료");
+            Console.WriteLine("Profile 보고서 저장 완료");
             return 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
@@ -30,8 +30,8 @@ internal static class ProfileFeatureExecution
             Console.Error.WriteLine(ex switch
             {
                 IOException or UnauthorizedAccessException => "입력 읽기 또는 보고서 저장 실패",
-                JsonException => "단면 측정 계획 또는 레시피 형식 오류",
-                _ => "단면 원본·탐색 방향·측정 구간과 기준값 확인 필요"
+                JsonException => "Profile 측정 조건 또는 레시피 형식 오류",
+                _ => "Profile 원본·탐색 방향·측정 구간과 기준값 확인 필요"
             });
             return 1;
         }

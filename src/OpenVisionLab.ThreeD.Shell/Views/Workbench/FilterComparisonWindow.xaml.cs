@@ -15,12 +15,15 @@ public partial class FilterComparisonWindow : Window
 
     private readonly Func<CommonDialog, string?> pick;
     private readonly Action<string> launch;
+    private readonly Func<OpenFileDialog, string[]?> pickSources;
 
     public FilterComparisonWindow() : this(null, null) { }
 
-    internal FilterComparisonWindow(Func<CommonDialog, string?>? pick, Action<string>? launch)
+    internal FilterComparisonWindow(Func<CommonDialog, string?>? pick, Action<string>? launch,
+        Func<OpenFileDialog, string[]?>? pickSources = null)
     {
         this.pick = pick ?? SelectPath;
+        this.pickSources = pickSources ?? (dialog => dialog.ShowDialog(this) == true ? dialog.FileNames : null);
         this.launch = launch ?? (path => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }));
         InitializeComponent();
         DataContext = session;
@@ -70,6 +73,22 @@ public partial class FilterComparisonWindow : Window
             case "Labels": session.Labels = selected; break;
         }
     }
+
+    private void BrowseSources_Click(object sender, RoutedEventArgs e)
+    {
+        if (session.IsBusy) return;
+        var dialog = new OpenFileDialog
+        {
+            Title = System.Windows.Automation.AutomationProperties.GetName(BrowseSources),
+            Filter = "C3D|*.c3d",
+            Multiselect = true,
+            CheckFileExists = true,
+            InitialDirectory = Path.GetDirectoryName(session.Sources.FirstOrDefault() ?? session.RawRecipe) ?? ""
+        };
+        if (pickSources(dialog) is { Length: > 0 } paths) session.SetSources(paths);
+    }
+
+    private void ClearSources_Click(object sender, RoutedEventArgs e) => session.SetSources([]);
 
     private void ClearOutlier_Click(object sender, RoutedEventArgs e) => session.OutlierRecipe = "";
     private void ClearLabels_Click(object sender, RoutedEventArgs e) => session.Labels = "";

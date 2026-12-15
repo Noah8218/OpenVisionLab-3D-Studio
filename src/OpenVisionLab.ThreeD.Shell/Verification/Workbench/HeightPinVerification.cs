@@ -1,6 +1,8 @@
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Shapes;
+using System.Windows.Input;
+using OpenVisionLab.ThreeD.Shell.Behaviors;
 using OpenVisionLab.ThreeD.Data;
 using OpenVisionLab.ThreeD.Shell.ViewModels.Workbench;
 using OpenVisionLab.ThreeD.Shell.Views.Workbench;
@@ -46,6 +48,14 @@ internal static class HeightPinVerification
             && vertical.Values.SequenceEqual(Enumerable.Range(0, frame.Height).Select(i => frame.DisplayValues.Span[i * frame.Width + column]))
             && restored.Values.SequenceEqual(original.Values) && vertical.Values[row] == restored.Values[column],
             $"width={original?.Values.Count};height={vertical?.Values.Count};restored={model.PinnedProfile?.Axis}");
+        check("U12 editing a value leaves the pin intact on Escape",
+            !HeightImageViewerKeyboardBehavior.TryExecute(view, new TextBox(), Key.Escape, ModifierKeys.None) && model.HasPinnedPoint,
+            $"pinned={model.HasPinnedPoint}");
+        check("U12 Escape on the height image releases a pin",
+            HeightImageViewerKeyboardBehavior.TryExecute(view, view, Key.Escape, ModifierKeys.None)
+            && !model.HasPinnedPoint && workbench.SharedHeightCursor.PinnedPoint is null,
+            $"pinned={model.HasPinnedPoint}");
+        view.PinCellCommand.Execute((column, row));
         var clear = (Button)view.FindName("HeightUnpin");
         clear.Command!.Execute(null);
         view.UpdateLayout();

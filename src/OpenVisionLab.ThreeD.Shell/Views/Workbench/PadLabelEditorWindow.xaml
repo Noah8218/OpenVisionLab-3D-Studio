@@ -1,0 +1,211 @@
+<Window x:Class="OpenVisionLab.ThreeD.Shell.Views.Workbench.PadLabelEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        xmlns:app="clr-namespace:OpenVisionLab.ThreeD.Shell"
+        xmlns:chrome="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="{app:ThreeDText Key=ThreeD.PadLabels.Title, Korean='패드 라벨 작성', English='Edit pad labels'}"
+        Width="1040" Height="680" MinWidth="800" MinHeight="620"
+        WindowStyle="None" WindowStartupLocation="CenterOwner" FontSize="13"
+        FontFamily="Segoe UI Variable Text, Segoe UI, Malgun Gothic"
+        Background="{DynamicResource ThreeD.AppBackgroundBrush}" Foreground="{DynamicResource ThreeD.TextBrush}">
+    <chrome:WindowChrome.WindowChrome>
+        <chrome:WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" UseAeroCaptionButtons="False" />
+    </chrome:WindowChrome.WindowChrome>
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="Show" />
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource ThreeD.SecondaryTextBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="EditorList" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="{DynamicResource ThreeD.PanelBrush}" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="6,4" />
+                        <Setter Property="Foreground" Value="{DynamicResource ThreeD.TextBrush}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="2,0,0,0" Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource ThreeD.HoverSurfaceBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource ThreeD.SelectedSurfaceBrush}" />
+                                            <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource ThreeD.AccentBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                            <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource ThreeD.FocusBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Border BorderBrush="{DynamicResource ThreeD.DividerBrush}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="44" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <DockPanel Background="{DynamicResource ThreeD.StudioChromeBrush}">
+                <ui:Button DockPanel.Dock="Right" Click="Close_Click" Margin="0,6,10,6" chrome:WindowChrome.IsHitTestVisibleInChrome="True"
+                           Content="{app:ThreeDText Key=ThreeD.PadReview.Close, Korean='닫기', English='Close'}" />
+                <TextBlock Margin="16,0" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"
+                           Text="{app:ThreeDText Key=ThreeD.PadLabels.Title, Korean='패드 라벨 작성', English='Edit pad labels'}" />
+            </DockPanel>
+            <Grid Grid.Row="1" Margin="16,12,16,0">
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsBusy}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <DockPanel Margin="0,0,0,12">
+                    <ui:Button DockPanel.Dock="Right" x:Name="OpenDraft" Click="OpenDraft_Click" Margin="16,0,0,0"
+                               Content="{app:ThreeDText Key=ThreeD.PadLabels.OpenDraft, Korean='임시 저장 열기', English='Open draft'}" />
+                    <CheckBox DockPanel.Dock="Right" x:Name="IncludeFile" IsEnabled="{Binding CanEditLabels}" Margin="16,0,0,0" VerticalAlignment="Center"
+                              IsChecked="{Binding IncludeFileLabels, Mode=TwoWay}"
+                              Content="{app:ThreeDText Key=ThreeD.PadLabels.File, Korean='파일 라벨', English='File labels'}" />
+                    <ComboBox DockPanel.Dock="Right" x:Name="OriginChoice" IsEnabled="{Binding CanEditLabels}" Width="156" SelectedValuePath="Tag"
+                              SelectedValue="{Binding Origin, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=OriginLabel}">
+                        <ComboBoxItem Tag="reference" Content="{app:ThreeDText Key=ThreeD.PadLabels.Reference, Korean='기준 라벨', English='Reference labels'}" />
+                        <ComboBoxItem Tag="synthetic" Content="{app:ThreeDText Key=ThreeD.PadLabels.Example, Korean='예제 라벨', English='Example labels'}" />
+                    </ComboBox>
+                    <TextBlock DockPanel.Dock="Right" x:Name="OriginLabel" Style="{StaticResource Label}" Margin="12,0,8,0"
+                               Text="{app:ThreeDText Key=ThreeD.PadLabels.Origin, Korean='출처', English='Source'}" />
+                    <TextBlock x:Name="GroupLabel" Style="{StaticResource Label}" Margin="0,0,8,0"
+                               Text="{app:ThreeDText Key=ThreeD.PadLabels.Group, Korean='그룹', English='Group'}" />
+                    <ComboBox x:Name="GroupChoice" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup, Mode=TwoWay}"
+                              IsEnabled="{Binding CanSelectGroup}" DisplayMemberPath="Title" AutomationProperties.LabeledBy="{Binding ElementName=GroupLabel}"
+                              ToolTip="{Binding SelectedGroup.Title}" />
+                </DockPanel>
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="1*" /><ColumnDefinition Width="3*" /></Grid.ColumnDefinitions>
+                    <ListBox Style="{StaticResource EditorList}" x:Name="SampleList" ItemsSource="{Binding Samples}"
+                             SelectedItem="{Binding SelectedSample, Mode=TwoWay}" SelectionChanged="SampleChanged"
+                             AutomationProperties.Name="{app:ThreeDText Key=ThreeD.PadLabels.Files, Korean='검사 파일', English='Files'}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="4,6">
+                                    <TextBlock Text="{Binding SourceName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SourceName}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Specimen}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Specimen}" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Specimen}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <Grid Grid.Column="1" Margin="14,0,0,0" IsEnabled="{Binding CanEditLabels}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="110" /><ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,8,0">
+                                <TextBlock x:Name="SpecimenLabel" Style="{StaticResource Label}" Margin="0,0,0,4"
+                                           Text="{app:ThreeDText Key=ThreeD.PadLabels.Specimen, Korean='시편', English='Specimen'}" />
+                                <TextBox x:Name="SpecimenValue" MinHeight="37" VerticalContentAlignment="Center" Text="{Binding SelectedSample.Specimen, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.LabeledBy="{Binding ElementName=SpecimenLabel}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                <TextBlock x:Name="LotLabel" Style="{StaticResource Label}" Margin="0,0,0,4" Text="Lot" />
+                                <TextBox x:Name="LotValue" MinHeight="37" VerticalContentAlignment="Center" Text="{Binding SelectedSample.Lot, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.LabeledBy="{Binding ElementName=LotLabel}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock x:Name="UsageLabel" Style="{StaticResource Label}" Margin="0,0,0,4"
+                                           Text="{app:ThreeDText Key=ThreeD.PadLabels.Usage, Korean='용도', English='Usage'}" />
+                                <ComboBox x:Name="UsageChoice" SelectedValuePath="Tag" SelectedValue="{Binding SelectedSample.Usage, Mode=TwoWay}"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=UsageLabel}">
+                                    <ComboBoxItem Tag="Tuning" Content="Tuning" />
+                                    <ComboBoxItem Tag="Test" Content="Test" />
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Grid.Column="3" Margin="8,0,0,0" Width="120" Visibility="{Binding IncludeFileLabels, Converter={StaticResource Show}}">
+                                <TextBlock x:Name="FileLabel" Style="{StaticResource Label}" Margin="0,0,0,4"
+                                           Text="{app:ThreeDText Key=ThreeD.PadLabels.File, Korean='파일 라벨', English='File labels'}" />
+                                <ComboBox x:Name="FileChoice" SelectedValuePath="Tag" SelectedValue="{Binding SelectedSample.FileExpected, Mode=TwoWay}"
+                                          AutomationProperties.LabeledBy="{Binding ElementName=FileLabel}">
+                                    <ComboBoxItem Tag="OK" Content="OK" />
+                                    <ComboBoxItem Tag="NG" Content="NG" />
+                                    <ComboBoxItem Tag="Unset" Content="{app:ThreeDText Key=ThreeD.PadLabels.Unset, Korean='미지정', English='Unset'}" />
+                                </ComboBox>
+                            </StackPanel>
+                        </Grid>
+                        <Grid Grid.Row="1" Margin="8,0,18,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="38" /><ColumnDefinition Width="*" /><ColumnDefinition Width="124" /><ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Label}" Text="#" />
+                            <TextBlock x:Name="NameHeading" Grid.Column="1" Style="{StaticResource Label}" Text="{app:ThreeDText Key=ThreeD.PadLabels.Name, Korean='패드 이름', English='Pad name'}" />
+                            <TextBlock x:Name="LabelHeading" Grid.Column="2" Style="{StaticResource Label}" Text="{app:ThreeDText Key=ThreeD.PadLabels.Label, Korean='라벨', English='Label'}" />
+                            <TextBlock x:Name="DefectHeading" Grid.Column="3" Style="{StaticResource Label}" Text="{app:ThreeDText Key=ThreeD.PadLabels.Defect, Korean='결함', English='Defect'}" />
+                        </Grid>
+                        <ListBox Grid.Row="2" Style="{StaticResource EditorList}" x:Name="SiteList" ItemsSource="{Binding Rows}"
+                                 SelectedItem="{Binding SelectedRow, Mode=TwoWay}" SelectionChanged="RowChanged"
+                                 GotKeyboardFocus="RowFocus" ScrollViewer.VerticalScrollBarVisibility="Visible"
+                                 AutomationProperties.Name="{app:ThreeDText Key=ThreeD.PadLabels.Title, Korean='패드 라벨 작성', English='Edit pad labels'}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,0,12,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="38" /><ColumnDefinition Width="*" /><ColumnDefinition Width="124" /><ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Number}" VerticalAlignment="Center" Foreground="{DynamicResource ThreeD.SecondaryTextBrush}" />
+                                        <TextBox x:Name="PadNameField" Grid.Column="1" MinHeight="37" VerticalContentAlignment="Center" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0"
+                                                 AutomationProperties.Name="{app:ThreeDText Key=ThreeD.PadLabels.Name, Korean='패드 이름', English='Pad name'}" />
+                                        <ComboBox x:Name="PadLabelField" Grid.Column="2" Margin="0,0,8,0" SelectedValuePath="Tag" SelectedValue="{Binding Expected, Mode=TwoWay}"
+                                                  AutomationProperties.Name="{app:ThreeDText Key=ThreeD.PadLabels.Label, Korean='라벨', English='Label'}">
+                                            <ComboBoxItem Tag="OK" Content="OK" />
+                                            <ComboBoxItem Tag="NG" Content="NG" />
+                                            <ComboBoxItem Tag="Unset" Content="{app:ThreeDText Key=ThreeD.PadLabels.Unset, Korean='미지정', English='Unset'}" />
+                                        </ComboBox>
+                                        <TextBox x:Name="DefectField" Grid.Column="3" MinHeight="37" VerticalContentAlignment="Center" Text="{Binding Defect, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanDefect}"
+                                                 AutomationProperties.Name="{app:ThreeDText Key=ThreeD.PadLabels.Defect, Korean='결함', English='Defect'}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Grid>
+            </Grid>
+            <DockPanel Grid.Row="2" Margin="16,12">
+                <ui:Button x:Name="SaveLabels" DockPanel.Dock="Right" Margin="8,0,0,0" Appearance="Primary" Click="Save_Click" IsEnabled="{Binding CanSave}"
+                           Content="{app:ThreeDText Key=ThreeD.PadLabels.Save, Korean='라벨 저장', English='Save labels'}" />
+                <ui:Button x:Name="SaveDraft" DockPanel.Dock="Right" Margin="8,0,0,0" Click="Save_Click" IsEnabled="{Binding CanSaveDraft}"
+                           Content="{app:ThreeDText Key=ThreeD.PadLabels.Draft, Korean='임시 저장', English='Save draft'}" />
+                <TextBlock Text="{Binding Status}" Style="{StaticResource Label}" AutomationProperties.LiveSetting="Polite" />
+            </DockPanel>
+        </Grid>
+    </Border>
+</Window>

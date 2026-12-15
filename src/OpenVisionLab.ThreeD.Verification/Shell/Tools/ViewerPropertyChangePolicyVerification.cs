@@ -540,6 +540,7 @@ internal static class ViewerPropertyChangePolicyVerification
             "presentation bar adapter forwards Host state and mutations",
             VerifyPresentationBarAdapter(),
             "Host-backed adapter forwards two-way display changes and releases its event subscription");
+        VerifyValidationPresentationBarNotifications(Check);
         Check(
             "height profile adapter projects Host state and releases subscription",
             VerifyHeightProfileAdapter(out var profileAdapterDetail),
@@ -588,12 +589,102 @@ internal static class ViewerPropertyChangePolicyVerification
             && host.ResetCount == 1
             && propertyChangedCount > initialCount;
 
+        var reads = host.HostReads;
+        var changes = propertyChangedCount;
+        adapter.PropertyChanged += (sender, args) =>
+        {
+            _ = adapter.SelectedColorMap;
+            _ = adapter.IsRoiMode;
+            _ = adapter.CanSelectHeightColorMap;
+        };
+        host.RaiseStateChanged(nameof(ViewerHostState.ViewerStatus));
+        var silent = changes == propertyChangedCount;
+        host.RaiseStateChanged(nameof(ViewerHostState.Presentation));
+        var shared = propertyChangedCount > changes && host.HostReads == reads;
+        _ = adapter.SelectedColorMap;
+        var fresh = host.HostReads > reads;
         var countBeforeDispose = propertyChangedCount;
         adapter.Dispose();
         host.RaiseStateChanged(nameof(ViewerHostState.Presentation));
-        return forwarded
+        return forwarded && silent && shared && fresh
             && !adapter.DecreaseHeightMinimumCommand.CanExecute(null)
             && propertyChangedCount == countBeforeDispose;
+    }
+
+    private static void VerifyValidationPresentationBarNotifications(Action<string, bool, string> check)
+    {
+        var host = new PresentationBarFakeHost();
+        using var adapter = new ViewerPresentationBarViewModel(host);
+        var bindings = new List<string?>();
+        var measureAvailability = new List<bool>();
+        adapter.PropertyChanged += (_, args) => bindings.Add(args.PropertyName);
+        adapter.MeasureCommand.CanExecuteChanged += (_, _) =>
+            measureAvailability.Add(adapter.MeasureCommand.CanExecute(null));
+
+        void Report(string name, bool passed) => check(name, passed,
+            $"bindings={bindings.Count}|measureCanExecuteChanged={measureAvailability.Count}");
+
+        void Publish(ViewerHostState state, string propertyName = nameof(ViewerHostState.Presentation))
+        {
+            bindings.Clear();
+            measureAvailability.Clear();
+            host.PublishState(state, propertyName);
+        }
+
+        var state = host.HostState;
+        state = state with
+        {
+            Presentation = state.Presentation with
+            {
+                HeightDisplayWorkspace = "validate",
+                C3DHeightColorRangeAuto = true
+            }
+        };
+        Publish(state);
+        Report("first validation presentation notifies bindings and commands",
+            bindings.Contains(nameof(ViewerPresentationBarViewModel.AvailableColorMaps))
+            && measureAvailability.SequenceEqual([true]));
+
+        Publish(state);
+        Report("repeated validation state is silent", bindings.Count == 0 && measureAvailability.Count == 0);
+
+        state = state with { Presentation = state.Presentation with { AvailableColorMaps = ["Height", "Solid"] } };
+        Publish(state);
+        Report("equivalent validation color-map list is silent", bindings.Count == 0 && measureAvailability.Count == 0);
+
+        state = state with { Presentation = state.Presentation with { AvailableColorMaps = ["Height", "Thermal"] } };
+        Publish(state);
+        Report("changed validation color-map list updates bindings",
+            bindings.Contains(nameof(ViewerPresentationBarViewModel.AvailableColorMaps))
+            && adapter.AvailableColorMaps.SequenceEqual(["Height", "Thermal"]));
+
+        state = state with { Presentation = state.Presentation with { C3DHeightColorMaximumRaw = 12 } };
+        Publish(state);
+        Report("changed validation height bound updates bindings",
+            bindings.Contains(nameof(ViewerPresentationBarViewModel.DefaultHeightRangeSummary))
+            && adapter.DefaultHeightRangeSummary == "0.00 - 12.00 raw-height");
+
+        state = state with { SelectionMode = "Move" };
+        Publish(state, nameof(ViewerHostState.SelectionMode));
+        Report("changed validation selection mode updates bindings",
+            bindings.Contains(nameof(ViewerPresentationBarViewModel.IsMoveMode))
+            && adapter.IsMoveMode && !adapter.IsRotateMode);
+
+        state = state with { C3DSampleVisible = false };
+        Publish(state, nameof(ViewerHostState.C3DSampleVisible));
+        Report("validation sample visibility updates bindings and command availability",
+            bindings.Contains(nameof(ViewerPresentationBarViewModel.ShowC3DViewControls))
+            && !adapter.ShowC3DViewControls && measureAvailability.SequenceEqual([false]));
+
+        Publish(state, nameof(ViewerHostState.C3DSampleVisible));
+        Report("repeated validation sample visibility is silent", bindings.Count == 0 && measureAvailability.Count == 0);
+
+        state = state with { Presentation = state.Presentation with { HeightDisplayWorkspace = "teach" } };
+        Publish(state);
+        Publish(state);
+        Report("repeated teaching presentation continues to notify bindings and commands",
+            bindings.Contains(nameof(ViewerPresentationBarViewModel.AvailableColorMaps))
+            && measureAvailability.SequenceEqual([false]));
     }
 
     private static bool VerifyProfilePlan(string reportPath, out string detail)
@@ -668,7 +759,16 @@ internal static class ViewerPropertyChangePolicyVerification
             && adapter.ProfileSummary == host.HostState.Profile.Summary
             && adapter.ProfilePathData == host.HostState.Profile.PathData;
 
-        host.SetProfile(host.HostState.Profile with
+        var currentProfile = host.HostState.Profile;
+        var readsBefore = host.HostReads;
+        string? deliveredSummary = null;
+        adapter.PropertyChanged += (_, _) =>
+        {
+            deliveredSummary = adapter.ProfileSummary;
+            _ = adapter.ProfileHasInput;
+            _ = adapter.ProfileActionCommand.CanExecute(ViewerHeightProfileAction.Begin);
+        };
+        host.SetProfile(currentProfile with
         {
             Visible = true,
             Summary = "P1-P2 profile | distance 2.000 viewer",
@@ -677,7 +777,9 @@ internal static class ViewerPropertyChangePolicyVerification
             LinkedCursorX = 120.0,
             LinkedCursorY = 27.0
         });
-        var updatedProjection = adapter.ProfileVisible
+        var updatedProjection = host.HostReads == readsBefore
+            && deliveredSummary == "P1-P2 profile | distance 2.000 viewer"
+            && adapter.ProfileVisible && host.HostReads > readsBefore
             && adapter.ProfileSummary.Contains("P1-P2", StringComparison.Ordinal)
             && adapter.ProfilePathData == "M 0,30 L 240,10"
             && adapter.ProfileLinkedCursorVisible
@@ -687,12 +789,24 @@ internal static class ViewerPropertyChangePolicyVerification
         var updatedSummary = adapter.ProfileSummary;
         var updatedPath = adapter.ProfilePathData;
 
+        var review = host.HostState;
+        review = review with { Presentation = review.Presentation with { HeightDisplayWorkspace = "validate" } };
+        host.PublishState(review, nameof(ViewerHostState.Profile));
+        var reviewChanges = propertyChangedCount;
+        host.PublishState(review, nameof(ViewerHostState.Profile));
+        var repeatedProfileSilent = propertyChangedCount == reviewChanges;
+        host.PublishState(review with { C3DSampleVisible = false }, nameof(ViewerHostState.C3DSampleVisible));
+        var inputChanged = propertyChangedCount > reviewChanges && !adapter.ProfileHasInput
+            && !adapter.ProfileActionCommand.CanExecute(ViewerHeightProfileAction.Begin);
+        host.SetProfile(review.Profile with { Summary = "next profile" });
+        var profileChanged = deliveredSummary == "next profile";
+
         var countBeforeDispose = propertyChangedCount;
         adapter.Dispose();
         host.SetProfile(host.HostState.Profile with { Summary = "ignored after dispose" });
         var postDisposeChangeCount = propertyChangedCount;
         var passed = initialProjection
-            && updatedProjection
+            && updatedProjection && repeatedProfileSilent && inputChanged && profileChanged
             && postDisposeChangeCount == countBeforeDispose;
         detail = $"initial={initialProjection};updated={updatedProjection};changes={postDisposeChangeCount};beforeDispose={countBeforeDispose};summary={updatedSummary};path={updatedPath}";
         return passed;
@@ -750,7 +864,11 @@ internal static class ViewerPropertyChangePolicyVerification
 
         public string HostApiVersion => "1.0-test";
 
-        public ViewerHostState HostState => state;
+        public int HostReads { get; private set; }
+        public ViewerHostState HostState
+        {
+            get { HostReads++; return state; }
+        }
 
         public event EventHandler<ViewerHostStateChangedEventArgs>? HostStateChanged;
 
@@ -761,6 +879,12 @@ internal static class ViewerPropertyChangePolicyVerification
         public bool ResultOverlayVisible => state.Presentation.ResultOverlayVisible;
 
         public bool MeasurementVisible => state.Presentation.MeasurementVisible;
+
+        public void PublishState(ViewerHostState next, string propertyName)
+        {
+            state = next;
+            RaiseStateChanged(propertyName);
+        }
 
         public void SetSampleVisible(bool visible)
         {

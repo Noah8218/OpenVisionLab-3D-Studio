@@ -20,14 +20,14 @@ internal static class PathSectionExecution
         try
         {
             PathSectionReport.Write(plan, recipe, report);
-            Console.WriteLine("경로별 단면 보고서 저장 완료");
+            Console.WriteLine("경로별 Profile 보고서 저장 완료");
             return 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
             or JsonException or ArgumentException or NotSupportedException or OverflowException or InvalidOperationException)
         {
             Console.Error.WriteLine(ex is IOException or UnauthorizedAccessException
-                ? "입력 읽기 또는 보고서 저장 실패" : "단면 경로·원본·피치·폭·간격 확인 필요");
+                ? "입력 읽기 또는 보고서 저장 실패" : "Profile 경로·원본·피치·폭·간격 확인 필요");
             return 1;
         }
 
